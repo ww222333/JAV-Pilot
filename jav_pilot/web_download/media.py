@@ -62,7 +62,7 @@ class MediaTransportDisposition(Enum):
 @contextmanager
 def media_provider_scope(provider: object, *, allowed_hosts: tuple[str, ...] = ()):
     clean = str(provider or "").strip().lower()
-    if clean not in {"missav", "jable", "av123"}:
+    if clean not in {"missav", "jable", "av123", "javday"}:
         raise SafeMediaError("media provider was rejected")
     token = _ACTIVE_MEDIA_PROVIDER.set(clean)
     hosts_token = _SESSION_MEDIA_HOSTS.set(allowed_hosts if clean in {'av123'} else ())
@@ -277,6 +277,8 @@ def require_allowed_media_url(
         allowed_host = hostname in MISSAV_MEDIA_HOSTS
     elif provider == "jable":
         allowed_host = hostname == "mushroomtrack.com" or hostname.endswith(".mushroomtrack.com")
+    elif provider == "javday":
+        allowed_host = hostname == "javday.homes" or hostname.endswith(".javday.homes")
     else:
         allowed_host = provider == "av123" and hostname in _SESSION_MEDIA_HOSTS.get()
     if (

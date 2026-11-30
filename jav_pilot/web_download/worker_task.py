@@ -81,7 +81,7 @@ class WorkerTask:
         )
         if provider == "auto" and payload.get("manifest_url") in (None, ""):
             provider = "missav"
-        if provider not in {"missav", "jable", "av123"}:
+        if provider not in {"missav", "jable", "av123", "javday"}:
             raise WebDownloadWorkerError("invalid worker provider")
         if provider != "missav" and payload.get("manifest_url") in (None, ""):
             raise WebDownloadWorkerError("catalog providers require a verified media manifest")

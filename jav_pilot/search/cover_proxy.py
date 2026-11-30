@@ -617,7 +617,7 @@ def _policy_for_source(
             continue
         if site.get("id") != source:
             continue
-        if not site.get("enabled") or (site.get("parser_profile") not in METADATA_PROFILES and source not in {"av123", "jable", "missav"}):
+        if not site.get("enabled") or (site.get("parser_profile") not in METADATA_PROFILES and source not in {"av123", "jable", "missav", "javday"}):
             break
         selected = site
         break
@@ -655,6 +655,16 @@ def _policy_for_source(
             raise CoverRequestError("cover URL host must resolve to a public address")
         return _CoverPolicy(origin=_origin(target), referer="https://123av.com/",
                             path_pattern=_AV123_PREVIEW_PATH if _AV123_PREVIEW_PATH.fullmatch(target.path) else _AV123_COVER_PATH)
+    if source == "javday":
+        if target.scheme != "https" or target.hostname != "img.javday.app" or (target.port or 443) != 443:
+            raise CoverRequestError("cover URL is outside the configured source")
+        if not PublicHostResolver(max_hosts=1).is_public(target.hostname):
+            raise CoverRequestError("cover URL host must resolve to a public address")
+        return _CoverPolicy(
+            origin=_origin(target),
+            referer=base_url + "/",
+            path_pattern=re.compile(r"/upload/vod/\d{8}-\d+/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp)"),
+        )
     if profile == "javbus":
         return _javbus_cover_policy(parsed, target, referer=base_url + "/")
     if profile == "fc2":

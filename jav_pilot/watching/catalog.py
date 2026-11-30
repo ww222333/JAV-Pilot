@@ -48,6 +48,7 @@ def detail_url(source: str, origin: str, value: object) -> str:
     parsed = urlsplit(raw)
     patterns = {
         "jable": r"/videos/[a-z0-9][a-z0-9._-]{1,150}/?",
+        "javday": r"/videos/[a-z0-9][a-z0-9._-]{1,150}/?",
         "av123": r"/cn/v/[a-z0-9][a-z0-9_-]{1,120}",
         "missav": r"/(?:dm\d*/)?(?:cn/)?[a-z0-9][a-z0-9._-]{1,150}",
     }
@@ -80,9 +81,15 @@ def parse_catalog(source: str, origin: str, document: str, query: str = "", page
     if is_challenge(document):
         raise WebDownloadProviderError("站点验证尚未完成", code="challenge_active")
     soup = BeautifulSoup(document, "html.parser")
-    selectors = {"jable": ".video-img-box", "missav": ".thumbnail", "av123": ".card"}
+    selectors = {
+        "jable": ".video-img-box",
+        "javday": "a.videoBox",
+        "missav": ".thumbnail",
+        "av123": ".card",
+    }
     preview_selector, preview_attr = {
         "jable": ("img[data-preview]", "data-preview"),
+        "javday": ("img[data-preview]", "data-preview"),
         "missav": ("video[data-src]", "data-src"),
         "av123": (".card__poster[data-preview]", "data-preview"),
     }[source]
@@ -92,6 +99,8 @@ def parse_catalog(source: str, origin: str, document: str, query: str = "", page
     exact = canonical_catalog_code(query)
     for card in cards:
         anchors = card.select(".detail a[href], h3 a[href], a.text-secondary[href], a[href]")
+        if getattr(card, "name", "") == "a" and card.get("href"):
+            anchors = [card, *anchors]
         for anchor in anchors:
             target = urljoin(origin + "/", str(anchor.get("href") or ""))
             try:
@@ -112,6 +121,11 @@ def parse_catalog(source: str, origin: str, document: str, query: str = "", page
             if exact and canonical_catalog_code(code) != exact:
                 continue
             cover = str((image.get("data-original") or image.get("data-src") or image.get("data-lazy-src") or image.get("src") or "") if image else "")
+            if source == "javday" and not cover:
+                from .javday import extract_cover
+
+                cover_node = card.select_one(".videoBox-cover")
+                cover = extract_cover(str(cover_node.get("style") or "")) if cover_node else ""
             preview_node = card.select_one(preview_selector)
             preview = urljoin(origin, str(preview_node[preview_attr])) if preview_node and preview_node.get(preview_attr) else ""
             if source == "av123" and not cover:
@@ -131,9 +145,10 @@ def parse_catalog(source: str, origin: str, document: str, query: str = "", page
     if cards and not valid_cards:
         raise WebDownloadProviderError("站点作品暂时无法解析", code="response_invalid")
     has_more = bool(soup.select_one(
-        '.pagination a.next, .pagination .next a, a[rel="next"], a[aria-label="Next"]'
+        '.pagination a.next, .pagination .next a, a[rel="next"], a[aria-label="Next"], '
+        'a.layui-laypage-next'
     )) or any(a.get_text(strip=True).isdigit() and int(a.get_text(strip=True)) > page
-              for a in soup.select(".pagination a[href]"))
+              for a in soup.select(".pagination a[href], .layui-laypage a[href]"))
     return {"items": entries[:48], "has_more": has_more, "source": source}
 
 
@@ -143,6 +158,11 @@ def browse(source: str, query: str, page: int) -> dict:
     encoded = quote(query, safe="")
     if source == "jable":
         path = (f"/search/{encoded}/" if query else "/latest-updates/") + (f"{page}/" if page > 1 else "")
+    elif source == "javday":
+        if query:
+            path = f"/search/?wd={encoded}" + (f"&page={page}" if page > 1 else "")
+        else:
+            path = "/label/new/" if page <= 1 else f"/label/new/page/{page}/"
     elif source == "av123":
         path = (f"/cn/search?keyword={encoded}&sort=relevant&" if query else "/cn/recent?") + f"page={page}"
     else:
@@ -160,6 +180,9 @@ def capture(source: str, url: str) -> ProviderManifest:
     if source == "av123":
         from .av123 import capture as capture_av123
         return capture_av123(session, document, url)
+    if source == "javday":
+        from .javday import capture as capture_javday
+        return capture_javday(document, url)
     if source == "missav":
         manifest = _extract_missav_manifest(document)
     else:

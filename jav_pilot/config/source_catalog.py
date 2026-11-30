@@ -21,6 +21,7 @@ WEB_CATALOG = {
     "jable": ("JableTV", "https://fs1.app"),
     "missav": ("MissAV", "https://missav.ai"),
     "av123": ("123AV", "https://123av.com"),
+    "javday": ("JAVDAY", "https://javday.app"),
 }
 SUBTITLE_CATALOG = {
     "xunlei": ("迅雷字幕", "https://api-shoulei-ssl.xunlei.com"),

@@ -29,7 +29,7 @@ import type {
 } from '../types'
 import { t } from '../lib/i18n'
 
-const BUILTIN_WEB_SITE_IDS = ['jable', 'missav', 'av123'] as const
+const BUILTIN_WEB_SITE_IDS = ['jable', 'missav', 'av123', 'javday'] as const
 const BUILTIN_SUBTITLE_SITE_IDS = ['xunlei', 'subtitlecat'] as const
 const DEFAULT_METADATA_SEARCH_PRIORITY = ['javbus', 'javdb', 'fc2'] as const
 const DEFAULT_METADATA_SCRAPER_PRIORITY = ['javbus', 'javdb', 'fc2'] as const
@@ -60,6 +60,7 @@ const DIAGNOSTIC_SITES: Array<{ id: SiteDiagnosticSite; label: string; stages: S
   { id: 'jable', label: 'JableTV', stages: ['configuration', 'dns', 'connection', 'search', 'detail', 'manifest'] },
   { id: 'missav', label: 'MissAV', stages: ['configuration', 'dns', 'connection', 'quality', 'manifest'] },
   { id: 'av123', label: '123AV', stages: ['configuration', 'dns', 'connection', 'search', 'detail', 'manifest'] },
+  { id: 'javday', label: 'JAVDAY', stages: ['configuration', 'dns', 'connection', 'search', 'detail', 'manifest'] },
   { id: 'xunlei', label: t('迅雷字幕'), stages: ['configuration', 'dns', 'connection', 'search'] },
   { id: 'subtitlecat', label: 'SubtitleCat', stages: ['configuration', 'dns', 'connection', 'search'] },
 ]

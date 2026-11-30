@@ -227,6 +227,16 @@ class PriorityWebDownloadProvider:
                     return _capture_av123(code, str(site.get("base_url") or ""), variant=str(variant),
                         timeout_seconds=timeout_seconds, requested_height=requested_height,
                         quality_strategy=quality_strategy, cancel_event=cancel_event)
+                if provider_id == "javday":
+                    return _capture_javday(
+                        code,
+                        str(site.get("base_url") or ""),
+                        variant=str(variant),
+                        timeout_seconds=timeout_seconds,
+                        requested_height=requested_height,
+                        quality_strategy=quality_strategy,
+                        cancel_event=cancel_event,
+                    )
                 if str(variant) != "original" and provider_id != JABLE_SITE_ID:
                     raise WebDownloadProviderNotFound()
                 if provider_id == JABLE_SITE_ID:
@@ -423,6 +433,15 @@ def probe_exact_web_download_provider(
         if provider_id == "av123":
             return _capture_av123(code, str(base_url or ""), variant="original",
                 timeout_seconds=timeout_seconds, requested_height=None, quality_strategy="legacy")
+        if provider_id == "javday":
+            return _capture_javday(
+                code,
+                str(base_url or ""),
+                variant="original",
+                timeout_seconds=timeout_seconds,
+                requested_height=None,
+                quality_strategy="legacy",
+            )
         if provider_id == JABLE_SITE_ID:
             return _capture_jable(
                 code,
@@ -714,6 +733,8 @@ def _resource_search_url(
     encoded = quote(query, safe="")
     if source_id == "av123":
         return f"{origin}/cn/search?keyword={encoded}&sort=relevant&page={page}"
+    if source_id == "javday":
+        return f"{origin}/search/?wd={encoded}" + (f"&page={page}" if page > 1 else "")
     if source_id == JABLE_SITE_ID:
         return (
             f"{origin}/search/?q={encoded}"
@@ -733,7 +754,7 @@ def _parse_resource_search_page(
     work: ResourceSearchWork,
     page: int,
 ) -> tuple[tuple[ResourceSearchItem, ...], int]:
-    if source_id == "av123":
+    if source_id in {"av123", "javday"}:
         # Share the validated card/identity parser with online browsing.
         from ..watching.catalog import parse_catalog
 
@@ -1005,6 +1026,86 @@ def _safe_resource_title(value: object) -> str | None:
     if not clean or len(clean) > 512 or contains_sensitive_transport_text(clean):
         return None
     return clean
+
+
+def _capture_javday(
+    code: object,
+    base_url: str,
+    *,
+    variant: str,
+    timeout_seconds: float,
+    requested_height: object | None,
+    quality_strategy: object,
+    cancel_event: threading.Event | None = None,
+) -> ProviderManifest:
+    from ..watching.catalog import detail_url, parse_catalog
+    from ..watching.javday import capture
+    from .media import fetch_safe_media_resource, media_provider_scope
+
+    origin = _safe_origin(base_url, expected_profile="javday")
+    session = _session()
+    deadline = time.monotonic() + timeout_seconds
+    wanted = canonical_catalog_code(code)
+    labels = {
+        "original": "原片",
+        "chinese_subtitle": "中文字幕",
+        "uncensored_leak": "无码流出",
+    }
+    for page in range(1, 6):
+        if cancel_event is not None and cancel_event.is_set():
+            raise WebDownloadProviderError("Capture cancelled", code="interrupted")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise WebDownloadProviderError("Capture timed out", code="timeout")
+        document = _bounded_page(
+            session,
+            _resource_search_url("javday", origin, str(code), page),
+            remaining,
+            allowed_hosts={urlsplit(origin).hostname or ""},
+        )
+        result = parse_catalog("javday", origin, document, query=str(code), page=page)
+        for entry in result["items"]:
+            if canonical_catalog_code(entry["code"]) != wanted:
+                continue
+            editions = entry["editions"]
+            if labels.get(variant) not in editions and not (
+                variant == "uncensored_leak" and "无码" in editions
+            ):
+                continue
+            target = detail_url("javday", origin, entry["url"])
+            body = _bounded_page(
+                session,
+                target,
+                max(1, deadline - time.monotonic()),
+                allowed_hosts={urlsplit(origin).hostname or ""},
+            )
+            manifest = capture(body, target)
+            with media_provider_scope("javday"):
+                playlist = fetch_safe_media_resource(
+                    manifest.url,
+                    manifest.headers,
+                    max_bytes=_MAX_PAGE_BYTES,
+                    timeout_seconds=max(1, deadline - time.monotonic()),
+                )
+                text = playlist.body.decode("utf-8-sig")
+                if "#EXT-X-STREAM-INF:" in text:
+                    url, height = _select_media_playlist(
+                        manifest.url,
+                        text,
+                        requested_height=requested_height,
+                        quality_strategy=quality_strategy,
+                    )
+                    return ProviderManifest(
+                        "javday", url, manifest.headers, target, height
+                    )
+                if requested_height is not None:
+                    raise WebDownloadProviderError(
+                        "Requested quality is unavailable", code="quality_unavailable"
+                    )
+            return manifest
+        if not result["has_more"]:
+            break
+    raise WebDownloadProviderNotFound()
 
 
 def _capture_av123(
@@ -1600,4 +1701,5 @@ def _provider_label(provider: str) -> str:
         MISSAV_SITE_ID: "MissAV",
         JABLE_SITE_ID: "JableTV",
         "av123": "123AV",
+        "javday": "JAVDAY",
     }.get(provider, "Web")

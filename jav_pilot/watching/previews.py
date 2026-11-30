@@ -12,6 +12,7 @@ _ASSETS = {
     "missav": ("fourhoi.com", re.compile(r"/[a-z0-9._-]+/preview\.(?:mp4|gif)")),
     "jable": ("assets.fs1.app", re.compile(r"/contents/videos_screenshots/\d+/(\d+)/\1_preview\.(?:mp4|gif)")),
     "av123": ("icdn.123av.me", re.compile(r"/preview/[a-f0-9]{2}/[a-z0-9_-]+/preview\.png")),
+    "javday": ("img.javday.app", re.compile(r"/upload/vod/\d{8}-\d+/[A-Za-z0-9._-]+\.webp")),
 }
 
 

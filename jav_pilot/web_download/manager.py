@@ -1012,7 +1012,7 @@ class WebDownloadManager:
             return self.store.update(job_id, **fields)
         if event_type == "source":
             provider = str(event.get("provider") or "").strip().lower()
-            if provider not in {"missav", "jable", "av123"}:
+            if provider not in {"missav", "jable", "av123", "javday"}:
                 raise WebDownloadRunnerError("download source provider is invalid")
             return self.store.update(job_id, resolved_provider=provider)
         if event_type == "progress":

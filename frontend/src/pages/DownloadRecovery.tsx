@@ -397,6 +397,8 @@ export function useDownloadReselection() {
 const recoveryProviderLabels: Record<string, string> = {
   missav: 'MissAV',
   jable: 'JableTV',
+  av123: '123AV',
+  javday: 'JAVDAY',
   supjav: 'SupJav',
 }
 

@@ -740,3 +740,21 @@ def migrate_web_download_providers(connection: sqlite3.Connection) -> None:
     connection.execute("ALTER TABLE web_download_jobs ADD COLUMN resolved_provider TEXT CHECK (resolved_provider IS NULL OR resolved_provider IN ('missav', 'jable', 'supjav', 'av123'))")
     connection.execute("UPDATE web_download_jobs SET resolved_provider = previous_resolved_provider")
     connection.execute("ALTER TABLE web_download_jobs DROP COLUMN previous_resolved_provider")
+
+
+def migrate_web_download_javday_provider(connection: sqlite3.Connection) -> None:
+    """Allow JAVDAY as a resolved web-download provider."""
+    connection.execute(
+        "ALTER TABLE web_download_jobs RENAME COLUMN resolved_provider TO previous_resolved_provider"
+    )
+    connection.execute(
+        "ALTER TABLE web_download_jobs ADD COLUMN resolved_provider TEXT CHECK ("
+        "resolved_provider IS NULL OR resolved_provider IN "
+        "('missav', 'jable', 'supjav', 'av123', 'javday'))"
+    )
+    connection.execute(
+        "UPDATE web_download_jobs SET resolved_provider = previous_resolved_provider"
+    )
+    connection.execute(
+        "ALTER TABLE web_download_jobs DROP COLUMN previous_resolved_provider"
+    )

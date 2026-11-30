@@ -84,6 +84,8 @@ const siteLabels: Record<string, string> = {
   javbus: 'JavBus',
   javdb: 'JavDB',
   missav: 'MissAV',
+  av123: '123AV',
+  javday: 'JAVDAY',
   supjav: 'SupJav',
 }
 

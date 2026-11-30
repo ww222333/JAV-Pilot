@@ -11,11 +11,12 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.10
+ARG PT_VERSION=0.3.16-pt.11
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
 COPY jav_pilot/__init__.py /app/jav_pilot/__init__.py
+COPY jav_pilot/cli.py /app/jav_pilot/cli.py
 COPY jav_pilot/api/routes/settings.py /app/jav_pilot/api/routes/settings.py
 COPY jav_pilot/api/routes/system.py /app/jav_pilot/api/routes/system.py
 COPY jav_pilot/api/services/enrichment.py /app/jav_pilot/api/services/enrichment.py
@@ -27,8 +28,20 @@ COPY jav_pilot/indexers/torznab_private.py /app/jav_pilot/indexers/torznab_priva
 COPY jav_pilot/api/services/torrents.py /app/jav_pilot/api/services/torrents.py
 COPY jav_pilot/search/engine.py /app/jav_pilot/search/engine.py
 COPY jav_pilot/search/cover_proxy.py /app/jav_pilot/search/cover_proxy.py
+COPY jav_pilot/sites/smoke_adapters.py /app/jav_pilot/sites/smoke_adapters.py
 COPY jav_pilot/torrent/qbittorrent.py /app/jav_pilot/torrent/qbittorrent.py
 COPY jav_pilot/torrent/private_cache.py /app/jav_pilot/torrent/private_cache.py
+COPY jav_pilot/watching/catalog.py /app/jav_pilot/watching/catalog.py
+COPY jav_pilot/watching/javday.py /app/jav_pilot/watching/javday.py
+COPY jav_pilot/watching/previews.py /app/jav_pilot/watching/previews.py
+COPY jav_pilot/web_download/job_schema.py /app/jav_pilot/web_download/job_schema.py
+COPY jav_pilot/web_download/job_store.py /app/jav_pilot/web_download/job_store.py
+COPY jav_pilot/web_download/jobs.py /app/jav_pilot/web_download/jobs.py
+COPY jav_pilot/web_download/manager.py /app/jav_pilot/web_download/manager.py
+COPY jav_pilot/web_download/media.py /app/jav_pilot/web_download/media.py
+COPY jav_pilot/web_download/providers.py /app/jav_pilot/web_download/providers.py
+COPY jav_pilot/web_download/runner.py /app/jav_pilot/web_download/runner.py
+COPY jav_pilot/web_download/worker_task.py /app/jav_pilot/web_download/worker_task.py
 
 # Corner badge on every page (including /results) so updates are obvious.
 RUN PT_VERSION="${PT_VERSION}" python - <<'PY'

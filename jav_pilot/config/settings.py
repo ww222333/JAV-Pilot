@@ -241,6 +241,12 @@ DEFAULT_SETTINGS["sites"].append({
     "capabilities": list(WEB_RESOURCE_CAPABILITIES),
     "search": {"url_template": "{base_url}/"}, "filters": [],
 })
+DEFAULT_SETTINGS["sites"].append({
+    "id": "javday", "name": "JAVDAY", "base_url": "https://javday.app",
+    "parser_profile": "javday", "enabled": True,
+    "capabilities": list(WEB_RESOURCE_CAPABILITIES),
+    "search": {"url_template": "{base_url}/search/?wd={query}"}, "filters": [],
+})
 DEFAULT_SETTINGS["workflow_defaults"] = copy.deepcopy(DEFAULT_WORKFLOW_DEFAULTS)
 
 _LEGACY_BUILTIN_SEARCH_TEMPLATES: dict[str, set[str]] = {

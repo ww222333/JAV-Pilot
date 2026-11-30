@@ -620,7 +620,7 @@ def _manifest_payload_for_worker(manifest: object) -> dict[str, object]:
                 "MissAV browser capture returned invalid headers"
             )
         clean_headers[name] = value
-    if provider not in {"missav", "jable", "av123"}:
+    if provider not in {"missav", "jable", "av123", "javday"}:
         raise WebDownloadRunnerError("Web source provider is invalid")
     if media_kind not in {"hls", "progressive"}:
         raise WebDownloadRunnerError("Web source media kind is invalid")

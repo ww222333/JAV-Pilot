@@ -23,6 +23,7 @@ export type WebDownloadActionName = 'pause' | 'resume' | 'cancel' | 'retry' | 'r
 function webProviderLabel(provider: WebDownloadJob['provider'] | WebDownloadJob['resolved_provider']): string {
   if (provider === 'jable') return 'JableTV'
   if (provider === 'av123') return '123AV'
+  if (provider === 'javday') return 'JAVDAY'
   if (provider === 'missav') return 'MissAV'
   return provider && provider !== 'auto' ? provider : t('自动选择')
 }

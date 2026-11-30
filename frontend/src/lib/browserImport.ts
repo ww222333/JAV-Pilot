@@ -6,7 +6,7 @@ export function browserImportScript(origin: string) {
     '// @name JAV Pilot 浏览器入库',
     '// @namespace jav-pilot',
     '// @version 1.2',
-    ...['javdb.com', 'www.javbus.com', 'missav.ws', 'missav.ai', 'jable.tv', '123av.com'].map(
+    ...['javdb.com', 'www.javbus.com', 'missav.ws', 'missav.ai', 'jable.tv', '123av.com', 'javday.app'].map(
       (host) => '// @match https://' + host + '/*',
     ),
     '// @match ' + app.protocol + '//' + app.hostname + '/*',
