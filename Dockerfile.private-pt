@@ -3,18 +3,64 @@
 ARG BASE_IMAGE=drdon1234/jav-pilot:latest
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.2
+ARG PT_VERSION=0.3.16-pt.3
 
 USER root
 COPY jav_pilot/__init__.py /app/jav_pilot/__init__.py
+COPY jav_pilot/api/routes/settings.py /app/jav_pilot/api/routes/settings.py
+COPY jav_pilot/api/routes/system.py /app/jav_pilot/api/routes/system.py
 COPY jav_pilot/indexers/torznab.py /app/jav_pilot/indexers/torznab.py
 COPY jav_pilot/api/services/torrents.py /app/jav_pilot/api/services/torrents.py
 COPY jav_pilot/search/engine.py /app/jav_pilot/search/engine.py
 COPY jav_pilot/torrent/qbittorrent.py /app/jav_pilot/torrent/qbittorrent.py
 COPY jav_pilot/torrent/private_cache.py /app/jav_pilot/torrent/private_cache.py
 
+# Corner badge on every page (including /results) so updates are obvious.
+RUN PT_VERSION="${PT_VERSION}" python - <<'PY'
+from pathlib import Path
+import os
+
+version = os.environ["PT_VERSION"].strip()
+path = Path("/app/frontend/dist/index.html")
+text = path.read_text(encoding="utf-8")
+snippet = f"""
+<div id="jav-pilot-pt-version" title="JAV Pilot private-PT fork"
+  style="position:fixed;right:10px;bottom:10px;z-index:99999;padding:6px 10px;
+  border-radius:8px;font:12px/1.4 ui-sans-serif,system-ui,sans-serif;
+  background:rgba(15,23,42,.88);color:#e2e8f0;box-shadow:0 2px 8px rgba(0,0,0,.25)">
+  jav-pilot-pt {version}
+</div>
+<script>
+(function () {{
+  var el = document.getElementById('jav-pilot-pt-version');
+  if (!el) return;
+  fetch('/healthz', {{ credentials: 'same-origin' }})
+    .then(function (r) {{ return r.json(); }})
+    .then(function (data) {{
+      if (!data) return;
+      var app = data.app || 'jav-pilot-pt';
+      var ver = data.version || '{version}';
+      el.textContent = app + ' ' + ver;
+      document.title = 'JAV Pilot PT ' + ver;
+    }})
+    .catch(function () {{}});
+}})();
+</script>
+"""
+if "jav-pilot-pt-version" not in text:
+    if "</body>" in text:
+        text = text.replace("</body>", snippet + "</body>", 1)
+    else:
+        text += snippet
+text = text.replace("<title>JAV Pilot</title>", f"<title>JAV Pilot PT {version}</title>")
+path.write_text(text, encoding="utf-8")
+print(f"injected version badge: {version}")
+PY
+
 LABEL org.opencontainers.image.title="JAV Pilot (private PT)" \
       org.opencontainers.image.version="${PT_VERSION}" \
       org.opencontainers.image.source="https://github.com/ww222333/JAV-Pilot"
+
+ENV JAV_PILOT_FORK_VERSION=${PT_VERSION}
 
 USER pwuser

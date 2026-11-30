@@ -12,7 +12,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +31,7 @@ jobs:
           version=$(sed -n 's/^__version__ = "\([^"]*\)"/\1/p' jav_pilot/__init__.py | head -n1)
           echo "image=${{ env.REGISTRY }}/${owner}/jav-pilot-pt" >> "$GITHUB_OUTPUT"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         uses: docker/build-push-action@v6
@@ -44,3 +45,32 @@ jobs:
             ${{ steps.meta.outputs.image }}:latest
             ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
             ${{ steps.meta.outputs.image }}:${{ github.sha }}
+
+      - name: Publish GitHub Release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          IMAGE: ${{ steps.meta.outputs.image }}
+        run: |
+          notes=$(cat <<EOF
+          ## JAV Pilot private-PT ${VERSION}
+
+          Docker 镜像（网页右下角会显示此版本号）：
+
+          \`\`\`
+          ${IMAGE}:${VERSION}
+          ${IMAGE}:latest
+          \`\`\`
+
+          \`\`\`sh
+          docker pull ${IMAGE}:${VERSION}
+          docker compose up -d --force-recreate
+          \`\`\`
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "JAV Pilot v${VERSION}" --notes "$notes"
+          else
+            gh release create "$TAG" --title "JAV Pilot v${VERSION}" --notes "$notes" --target "$GITHUB_SHA"
+          fi

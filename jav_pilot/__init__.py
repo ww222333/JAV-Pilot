@@ -1,4 +1,6 @@
 """JAV Pilot: search, download management, and media organization."""
 
 # Official base is 0.3.16; -pt.N marks this private-tracker fork build.
-__version__ = "0.3.16-pt.2"
+# Bump -pt.N on every fork release. Settings page and corner badge show it.
+__version__ = "0.3.16-pt.3"
+APP_NAME = "jav-pilot-pt"

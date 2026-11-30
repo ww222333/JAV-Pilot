@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from http import HTTPStatus
 
-from ... import __version__
+from ... import APP_NAME, __version__
 from ...config.app_config import AppConfig
 from ...config.runtime_config import (
     RuntimeConfigError,
@@ -39,7 +39,7 @@ class SettingsRoutes(BaseHandler):
         settings = load_settings()
         self._send_json(
             {
-                "app": "jav-pilot",
+                "app": APP_NAME,
                 "version": __version__,
                 "config": config.public_dict(),
                 "cache": state.SEARCH_CACHE.stats(),

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 
-from ... import __version__
+from ... import APP_NAME, __version__
 from ...core.observability import emit_json_log
 from ..base import BaseHandler
 from ..services.environment import app_revision
@@ -17,7 +17,7 @@ class SystemRoutes(BaseHandler):
         self._send_json(
             {
                 "ok": True,
-                "app": "jav-pilot",
+                "app": APP_NAME,
                 "version": __version__,
                 "revision": app_revision(),
             }
