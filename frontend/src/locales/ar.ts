@@ -1,4 +1,4 @@
-// Interface translations keyed by the Simplified Chinese source text.
+﻿// Interface translations keyed by the Simplified Chinese source text.
 // Keep {placeholders} unchanged; check with `python tools/i18n_catalog.py check`.
 const messages: Record<string, string> = {
   "服务响应格式无效，请重试": "استجابة الخادم غير صالحة. يرجى المحاولة مجددًا.",

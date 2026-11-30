@@ -67,6 +67,25 @@ export function canonicalMagnetAction(magnet: WorkMagnet): CanonicalMagnetAction
   return { primary, trackers, uri: replaceTrackers(primary.uri, trackers) }
 }
 
+/** Private PT magnets are internal download handles (cached .torrent), not shareable. */
+export function isPrivateTorrentMagnet(
+  magnet: WorkMagnet,
+  sites: readonly SiteSettings[] = [],
+): boolean {
+  const privateSiteIds = new Set(
+    sites.filter((site) => site.parser_profile === 'torznab-private').map((site) => site.id),
+  )
+  return magnet.source_refs.some((source) => {
+    if (privateSiteIds.has(source.source_id)) return true
+    try {
+      const parsed = new URL(source.uri)
+      return parsed.protocol === 'magnet:' && parsed.searchParams.has('x.ptlisting')
+    } catch {
+      return /(?:^|[?&])x\.ptlisting=/i.test(source.uri)
+    }
+  })
+}
+
 /** The qBittorrent request for one magnet of a work, or null when the magnet has no usable source. */
 export function magnetDownloadRequest(work: WorkResult, magnet: WorkMagnet): DownloadRequest | null {
   const action = canonicalMagnetAction(magnet)
@@ -302,6 +321,7 @@ export function WorkMagnetList({
         const probe = probeItems?.[magnet.info_hash]
         const selection = selectionItems?.[magnet.info_hash]
         const accessibleName = magnet.display_name || primary?.display_name || magnet.info_hash.slice(0, 12)
+        const privateListing = isPrivateTorrentMagnet(magnet, sites)
         return (
           <div className="work-magnet-row" key={magnet.info_hash}>
             <div className="work-magnet-main">
@@ -310,7 +330,7 @@ export function WorkMagnetList({
               </strong>
               <div className="work-magnet-meta">
                 <span>{magnet.size_bytes ? `${magnet.size_is_exact === false ? t('约 ') : ''}${formatBytes(magnet.size_bytes)}` : primary?.reported_size_text || t('大小未知')}</span>
-                {action.trackers.length ? <span>{t('{count} 个 Tracker', { count: action.trackers.length })}</span> : null}
+                {!privateListing && action.trackers.length ? <span>{t('{count} 个 Tracker', { count: action.trackers.length })}</span> : null}
                 {sourceIds.map((sourceId) => <StatusBadge key={sourceId}>{sourceName(sourceId, sites)}</StatusBadge>)}
                 {magnet.source_refs.filter((source) => source.reported_seeders != null).map((source) => (
                   <span key={`${source.source_id}:activity`} title={t('索引站报告，非 qB 实测；观测时间：{value}', { value: source.reported_at ?? t('未知') })}>
@@ -319,6 +339,7 @@ export function WorkMagnetList({
                   </span>
                 ))}
                 {badges.map((badge) => <StatusBadge tone="info" key={badge}>{badge}</StatusBadge>)}
+                {privateListing ? <StatusBadge tone="info">{t('私有种子文件')}</StatusBadge> : null}
                 {probe ? (
                   <StatusBadge tone={probe.seed_status === 'available' ? 'success' : probe.seed_status === 'none_observed' ? 'warning' : 'neutral'}>
                     {probe.seed_status === 'available'
@@ -342,7 +363,9 @@ export function WorkMagnetList({
               </div>
             </div>
             <div className="work-magnet-actions">
-              <CopyTextButton text={action.uri} label={t('复制磁链：{accessibleName}', { accessibleName })} />
+              {!privateListing ? (
+                <CopyTextButton text={action.uri} label={t('复制磁链：{accessibleName}', { accessibleName })} />
+              ) : null}
               <Button
                 type="button"
                 size="small"

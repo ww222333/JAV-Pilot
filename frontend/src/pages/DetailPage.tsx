@@ -20,7 +20,7 @@ import { parseStatusLabel, serviceErrorMessage } from '../lib/presentation'
 import { METADATA_PROFILES } from '../lib/sources'
 import { createWebDownloadIntentKey, currentWebDownloadJob, WEB_DOWNLOAD_HISTORY_QUERY_ROOT, webDownloadCanReselect, webDownloadContinueHint, webDownloadIsActive, webDownloadPollInterval, webDownloadProgress, webDownloadQualityLabel, webDownloadRetryStatus, webDownloadStatusLabel, webDownloadStatusTone, webDownloadVariantLabel } from '../lib/webDownloads'
 import type { DownloadReselection, MagnetProbePayload, MagnetSelectionPayload, RelatedRef, SiteSettings, WebDownloadBatch, WebDownloadJob, WebDownloadListPayload, WorkMagnet, WorkResult, WorkSource, WorkSourceDetails } from '../types'
-import { canonicalMagnetAction, magnetDownloadAddedMessage, magnetDownloadRequest, sourceName, type DownloadState, uniqueSampleImages, WorkMagnetList, workCover } from './WorkUi'
+import { canonicalMagnetAction, isPrivateTorrentMagnet, magnetDownloadAddedMessage, magnetDownloadRequest, sourceName, type DownloadState, uniqueSampleImages, WorkMagnetList, workCover } from './WorkUi'
 import { t } from '../lib/i18n'
 import { artworkUrls, DetailGalleries, DetailImage, readyArtworkSources } from './DetailArtwork'
 import '../styles/detail.css'
@@ -806,7 +806,10 @@ export function DetailPage() {
   async function startMagnetProbe() {
     if (!work?.magnets.length || probeActive) return
     const magnets = Array.from(new Set(
-      work.magnets.map((magnet) => canonicalMagnetAction(magnet).uri).filter(Boolean),
+      work.magnets
+        .filter((magnet) => !isPrivateTorrentMagnet(magnet, sites))
+        .map((magnet) => canonicalMagnetAction(magnet).uri)
+        .filter(Boolean),
     ))
     if (!magnets.length) return
     const requestedWorkId = workId
@@ -833,7 +836,10 @@ export function DetailPage() {
   async function startMagnetSelection() {
     if (!work?.magnets.length || probeActive || selectionActive) return
     const magnets = Array.from(new Set(
-      work.magnets.map((magnet) => canonicalMagnetAction(magnet).uri).filter(Boolean),
+      work.magnets
+        .filter((magnet) => !isPrivateTorrentMagnet(magnet, sites))
+        .map((magnet) => canonicalMagnetAction(magnet).uri)
+        .filter(Boolean),
     ))
     if (!magnets.length) return
     const requestedWorkId = workId
