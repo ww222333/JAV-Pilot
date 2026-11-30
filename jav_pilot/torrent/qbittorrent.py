@@ -7,6 +7,7 @@ import re
 import threading
 import time
 import unicodedata
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -266,6 +267,60 @@ class QbittorrentClient:
             "category": category,
             "save_path": save_path,
             "tags": tags,
+        }
+
+    def add_torrent_file(
+        self,
+        torrent_body: bytes,
+        request: AddDownloadRequest,
+        *,
+        before_submit: Callable[[str], None] | None = None,
+    ) -> dict[str, object]:
+        """Upload a private .torrent file to qBittorrent (multipart)."""
+        self._require_config()
+        if not isinstance(torrent_body, bytes) or not 1 <= len(torrent_body) <= 4 * 1024 * 1024:
+            raise DownloaderError("Torrent file payload is invalid")
+        try:
+            parsed = parse_magnet(request.magnet)
+        except MagnetError as exc:
+            raise DownloaderError(str(exc)) from exc
+
+        category, save_path = resolve_download_destination(request, self.config)
+        tags = request.tags or self.config.tags
+        form_fields: dict[str, str] = {
+            "paused": "true" if request.paused else "false",
+            "root_folder": "true",
+        }
+        if category:
+            form_fields["category"] = category
+        if save_path:
+            form_fields["savepath"] = save_path
+        if tags:
+            form_fields["tags"] = tags
+        name = str(request.name or "").strip()
+        if name:
+            form_fields["rename"] = name[:255]
+
+        if before_submit is not None:
+            before_submit(parsed.info_hash)
+
+        self._login_if_needed()
+        outcome = self._request_add_torrent_file(
+            form_fields,
+            torrent_body,
+            parsed.info_hash,
+        )
+        if outcome == "failed":
+            raise DownloaderError("qBittorrent did not accept the torrent file")
+
+        return {
+            "ok": True,
+            "info_hash": parsed.info_hash,
+            "display_name": request.name or parsed.display_name,
+            "category": category,
+            "save_path": save_path,
+            "tags": tags,
+            "mode": "private_torrent_file",
         }
 
     def list_torrents(
@@ -912,6 +967,64 @@ class QbittorrentClient:
         except DownloaderError as exc:
             raise DownloaderError("qBittorrent add request failed") from exc
         return _parse_add_response(response, expected_hashes)
+
+    def _request_add_torrent_file(
+        self,
+        form_fields: dict[str, str],
+        torrent_body: bytes,
+        info_hash: str,
+        *,
+        timeout_seconds: float = 30.0,
+    ) -> str:
+        boundary = f"----javpilot{uuid.uuid4().hex}"
+        chunks: list[bytes] = []
+        for key, value in form_fields.items():
+            chunks.append(f"--{boundary}\r\n".encode())
+            chunks.append(
+                f'Content-Disposition: form-data; name="{key}"\r\n\r\n'.encode()
+            )
+            chunks.append(str(value).encode("utf-8"))
+            chunks.append(b"\r\n")
+        filename = f"{info_hash}.torrent"
+        chunks.append(f"--{boundary}\r\n".encode())
+        chunks.append(
+            (
+                f'Content-Disposition: form-data; name="torrents"; '
+                f'filename="{filename}"\r\n'
+                "Content-Type: application/x-bittorrent\r\n\r\n"
+            ).encode()
+        )
+        chunks.append(torrent_body)
+        chunks.append(b"\r\n")
+        chunks.append(f"--{boundary}--\r\n".encode())
+        body = b"".join(chunks)
+
+        url = urljoin(self.config.url.rstrip("/") + "/", "api/v2/torrents/add")
+        request = Request(
+            url,
+            data=body,
+            headers={
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "User-Agent": f"jav-pilot/{__version__}",
+                "Accept": "application/json, text/plain, */*",
+            },
+            method="POST",
+        )
+        try:
+            with self._opener.open(
+                request, timeout=max(0.5, min(float(timeout_seconds), 30.0))
+            ) as response:
+                raw = response.read(8192)
+        except HTTPError as exc:
+            exc.close()
+            if exc.code == 409:
+                return "failed"
+            raise DownloaderHttpError(exc.code) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise DownloaderError(
+                f"qBittorrent torrent upload failed: {type(exc).__name__}"
+            ) from exc
+        return _parse_add_response(raw.decode("utf-8", errors="replace"), (info_hash,))
 
     def start_owned_probe_torrents(
         self,

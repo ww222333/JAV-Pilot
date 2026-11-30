@@ -1,0 +1,11 @@
+# Thin overlay on the official image: only private-PT Python changes.
+# Build/push your own tag; official drdon1234/jav-pilot stays untouched.
+ARG BASE_IMAGE=drdon1234/jav-pilot:latest
+FROM ${BASE_IMAGE}
+
+USER root
+COPY jav_pilot/indexers/torznab.py /app/jav_pilot/indexers/torznab.py
+COPY jav_pilot/api/services/torrents.py /app/jav_pilot/api/services/torrents.py
+COPY jav_pilot/torrent/qbittorrent.py /app/jav_pilot/torrent/qbittorrent.py
+COPY jav_pilot/torrent/private_cache.py /app/jav_pilot/torrent/private_cache.py
+USER pwuser

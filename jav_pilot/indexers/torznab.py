@@ -575,14 +575,21 @@ def parse_torrent(body: bytes, *, secret: str = "") -> MagnetInfo:
         or len(pieces) // 20 != (size + piece_length - 1) // piece_length
     ):
         raise TorznabError("Torrent size and piece count do not agree")
-    if info.get(b"private") == 1:
-        # Converting private metainfo to a public DHT magnet loses its access
-        # contract. The first supported indexers publish public torrents only.
-        raise TorznabError(
-            "Private torrent files require a dedicated download workflow"
-        )
+    is_private = info.get(b"private") == 1
     start, end = reader.info_span
     info_hash = hashlib.sha1(body[start:end], usedforsecurity=False).hexdigest()
+    if is_private:
+        # Keep the original .torrent for qB; a public-style magnet would drop
+        # the private access contract (passkey trackers).
+        try:
+            from jav_pilot.torrent.private_cache import store_torrent
+
+            store_torrent(info_hash, body)
+        except Exception:
+            pass
+        pairs = [("xt", "urn:btih:" + info_hash), ("dn", name), ("xl", str(size))]
+        magnet = _safe_magnet("magnet:?" + urlencode(pairs), name, secret)
+        return replace(magnet, exact_length=size)
     trackers: list[str] = []
     announce = _torrent_text(payload.get(b"announce"))
     if announce:

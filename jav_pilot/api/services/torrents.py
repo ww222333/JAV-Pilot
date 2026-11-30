@@ -161,7 +161,20 @@ def submit_qb_download(
 
         before_submit = persist_metadata
     downloader = client or QbittorrentClient(AppConfig.from_env().qbittorrent)
-    result = downloader.add_magnet(request, before_submit=before_submit)
+    result = None
+    try:
+        from ...torrent.magnet import parse_magnet
+        from ...torrent.private_cache import load_torrent
+
+        cached = load_torrent(parse_magnet(request.magnet).info_hash)
+        if cached:
+            result = downloader.add_torrent_file(
+                cached, request, before_submit=before_submit
+            )
+    except Exception:
+        result = None
+    if result is None:
+        result = downloader.add_magnet(request, before_submit=before_submit)
     invalidate_torrent_history_cache()
     if organize_match:
         result["organize"] = organize_match
