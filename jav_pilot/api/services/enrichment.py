@@ -344,10 +344,13 @@ def stream_source_work(work: WorkResult, source_id: str) -> WorkResult | None:
 
 
 def stream_work_needs_enrichment(work: WorkResult) -> bool:
+    # Private Torznab rows often expose cover/title before any magneturl exists.
+    # They still need a .torrent fetch even when detail_url is missing (guid may
+    # carry a passkey and be stripped by _public_result_url).
     return any(
-        bool(source.detail_url)
-        and source.magnet_hint != "unavailable"
+        source.magnet_hint != "unavailable"
         and source.parse_status != "resolved"
+        and (bool(source.detail_url) or source.magnet_hint == "unknown")
         for source in work.sources
     )
 

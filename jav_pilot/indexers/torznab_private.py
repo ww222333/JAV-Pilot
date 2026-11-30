@@ -220,8 +220,10 @@ class PrivateTorznabIndexer(Indexer):
                 self.config,
             )
             if cover:
+                # Cover from the feed is enough for the card; do NOT mark
+                # images_resolved here — that would set parse_status=resolved
+                # and skip torrent enrichment (private feeds have no magneturl).
                 metadata["cover"] = cover
-                metadata["images_resolved"] = True
             magnet: MagnetInfo | None = None
             declared_hash = attributes.get("infohash", "")
             torrent_url: str | None = None
