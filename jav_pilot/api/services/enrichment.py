@@ -180,9 +180,22 @@ def _enrich_stream_result(
     if cancelled is not None and cancelled():
         return result
     indexer = registry.get(result.source)
+    if isinstance(indexer, PrivateTorznabIndexer):
+        # One work can map to several same-title PT listings; allow enough
+        # .torrent fetches so the first enrichment pass fills all of them.
+        enriched = indexer.enrich_results(
+            (result,),
+            bounds,
+            include_images=include_images,
+            detail_limit=max(5, bounds.detail_limit or 0),
+            cancelled=cancelled,
+        )
+        if cancelled is not None and cancelled():
+            return result
+        return enriched[0] if enriched else result
     if isinstance(
         indexer,
-        (Fc2Indexer, MetadataCatalogIndexer, TorznabIndexer, PrivateTorznabIndexer),
+        (Fc2Indexer, MetadataCatalogIndexer, TorznabIndexer),
     ):
         enriched = indexer.enrich_results(
             (result,),

@@ -181,12 +181,14 @@ class PrivateTorznabIndexer(Indexer):
         output: list[SearchResult] = []
         seen: set[str] = set()
         # Private feeds usually lack magneturl/infohash; each listing needs a
-        # .torrent fetch. Budget by page size so same-title PT rows are kept.
-        download_budget = (
-            min(bounds.detail_limit, max(bounds.limit, 5), 20)
-            if bounds.fetch_magnets
-            else 0
-        )
+        # .torrent fetch. The search stream lists with fetch_magnets=False and
+        # detail_limit=0, then enriches later — that leaves the first search
+        # without downloadable magnets. Always fetch a page-sized budget here
+        # so the first result cards already carry seeds.
+        if bounds.fetch_magnets:
+            download_budget = min(bounds.detail_limit, max(bounds.limit, 5), 20)
+        else:
+            download_budget = min(max(bounds.limit, 5), 10)
         for item in items[:200]:
             title = _text(item.findtext("title"), 1000)
             if (
