@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import io
+import ipaddress
 import posixpath
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -10,10 +12,10 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from dataclasses import dataclass, replace
 from email.utils import parsedate_to_datetime
-from http.client import HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import SplitResult, unquote, urlsplit
+from urllib.parse import SplitResult, parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from .fc2_images import fc2_image_path_pattern, fc2_image_referer
@@ -24,6 +26,20 @@ from ..net.pinned_http import PinnedHTTPHandler, PinnedHTTPSHandler
 from ..config.settings import load_settings
 from ..config.source_catalog import METADATA_CATALOG, METADATA_PROFILES
 from ..indexers.metadata_catalog import image_url_allowed
+
+_SECRET_QUERY_KEYS = frozenset(
+    {
+        "apikey",
+        "api_key",
+        "jackett_apikey",
+        "token",
+        "password",
+        "passkey",
+        "auth",
+        "authorization",
+        "secret",
+    }
+)
 
 
 MAX_COVER_BYTES = 5 * 1024 * 1024
@@ -216,6 +232,14 @@ def open_cover(
         raise ValueError("max_bytes must be positive")
 
     active_settings = settings if settings is not None else load_settings()
+    private_site = _torznab_private_site(source, active_settings)
+    if private_site is not None:
+        return _open_torznab_private_cover(
+            private_site,
+            url,
+            timeout=timeout,
+            max_bytes=max_bytes,
+        )
     policy = _policy_for_source(source, url, active_settings)
     _validate_cover_url(url, policy)
     origin_slot = _origin_limiter(policy.origin)
@@ -240,6 +264,223 @@ def open_cover(
     # The stream owns the slot from here and releases it when closed.
     stream.release_slot = origin_slot.release
     return stream
+
+
+def _torznab_private_site(source: str, settings: dict[str, Any]) -> dict[str, Any] | None:
+    sites = settings.get("sites", []) if isinstance(settings, dict) else []
+    if not isinstance(sites, list):
+        return None
+    for site in sites:
+        if not isinstance(site, dict):
+            continue
+        if site.get("id") != source:
+            continue
+        if not site.get("enabled") or site.get("parser_profile") != "torznab-private":
+            return None
+        return site
+    return None
+
+
+def _open_torznab_private_cover(
+    site: dict[str, Any],
+    url: str,
+    *,
+    timeout: float,
+    max_bytes: int,
+) -> CoverStream:
+    """Fetch Jackett /img covers for private PT (LAN allowed; apikey server-side)."""
+    torznab = site.get("torznab")
+    if not isinstance(torznab, dict):
+        raise CoverRequestError("cover source is unavailable")
+    endpoint = str(torznab.get("endpoint") or "").strip()
+    api_key = str(torznab.get("api_key") or "").strip()
+    if not endpoint or not api_key:
+        raise CoverRequestError("cover source is unavailable")
+    try:
+        endpoint_parts = _split_http_url(endpoint)
+        target = _split_http_url(url)
+    except CoverRequestError as exc:
+        raise CoverRequestError("cover URL is outside the configured source") from exc
+    endpoint_host = str(endpoint_parts.hostname or "").rstrip(".").lower()
+    target_host = str(target.hostname or "").rstrip(".").lower()
+    if (
+        not endpoint_host
+        or target_host != endpoint_host
+        or target.scheme.lower() not in {"http", "https"}
+        or not (target.path or "").startswith("/img/")
+    ):
+        raise CoverRequestError("cover URL is outside the configured source")
+    try:
+        pairs = [
+            (key, value)
+            for key, value in parse_qsl(
+                target.query, keep_blank_values=True, max_num_fields=64
+            )
+            if key.lower() not in _SECRET_QUERY_KEYS
+        ]
+    except ValueError as exc:
+        raise CoverRequestError("cover URL is outside the configured source") from exc
+    pairs.append(("jackett_apikey", api_key))
+    fetch_url = urlunsplit(
+        (target.scheme, target.netloc, target.path, urlencode(pairs), "")
+    )
+    origin = _origin(target)
+    origin_slot = _origin_limiter(origin)
+    if not origin_slot.acquire(timeout=COVER_ORIGIN_QUEUE_TIMEOUT_SECONDS):
+        raise CoverUpstreamError("cover upstream is busy; retry later")
+    try:
+        stream = _fetch_service_cover(
+            fetch_url,
+            host=target_host,
+            port=target.port or (443 if target.scheme == "https" else 80),
+            tls=target.scheme == "https",
+            timeout=timeout,
+            max_bytes=max_bytes,
+            pinned=tuple(
+                str(value)
+                for value in (torznab.get("pinned_addresses") or ())
+                if isinstance(value, str) and value.strip()
+            ),
+        )
+    except BaseException:
+        origin_slot.release()
+        raise
+    stream.release_slot = origin_slot.release
+    return stream
+
+
+def _fetch_service_cover(
+    url: str,
+    *,
+    host: str,
+    port: int,
+    tls: bool,
+    timeout: float,
+    max_bytes: int,
+    pinned: tuple[str, ...] = (),
+) -> CoverStream:
+    addresses = pinned or _service_cover_addresses(host, port)
+    if not addresses:
+        raise CoverUpstreamError("cover upstream request failed")
+    parsed = urlsplit(url)
+    request_path = parsed.path or "/"
+    if parsed.query:
+        request_path = f"{request_path}?{parsed.query}"
+    deadline = time.monotonic() + timeout
+    last_error: BaseException | None = None
+    for address in addresses[:8]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        connection: HTTPConnection | HTTPSConnection | None = None
+        response = None
+        try:
+            sock = socket.create_connection((address, port), remaining)
+            if tls:
+                import ssl as _ssl
+
+                context = _ssl.create_default_context()
+                sock = context.wrap_socket(sock, server_hostname=host)
+                connection = HTTPSConnection(host, port, timeout=remaining)
+            else:
+                connection = HTTPConnection(host, port, timeout=remaining)
+            connection.sock = sock
+            connection.request(
+                "GET",
+                request_path,
+                headers={
+                    **DEFAULT_HEADERS,
+                    "Accept": _IMAGE_ACCEPT,
+                    "Accept-Encoding": "identity",
+                },
+            )
+            response = connection.getresponse()
+            if response.status != 200:
+                raise CoverUpstreamError(
+                    f"cover upstream returned HTTP {response.status}"
+                )
+            content_type = _response_content_type(response.headers)
+            if content_type not in _RASTER_IMAGE_TYPES:
+                raise CoverUpstreamError(
+                    "cover upstream did not return a supported raster image"
+                )
+            content_length = _content_length(response.headers)
+            if content_length is not None and content_length > max_bytes:
+                raise CoverUpstreamError(
+                    f"cover response exceeded {max_bytes} bytes"
+                )
+            body = response.read(max_bytes + 1)
+            if not body or len(body) > max_bytes:
+                raise CoverUpstreamError(
+                    f"cover response exceeded {max_bytes} bytes"
+                )
+            return CoverStream(
+                response=io.BytesIO(body),
+                content_type=content_type,
+                source_url=urlunsplit(
+                    (parsed.scheme, parsed.netloc, parsed.path, "", "")
+                ),
+                content_length=len(body),
+                max_bytes=max_bytes,
+            )
+        except CoverProxyError as exc:
+            last_error = exc
+        except (TimeoutError, OSError, HTTPException, ValueError) as exc:
+            last_error = CoverUpstreamError("cover upstream request failed")
+            last_error.__cause__ = exc
+        finally:
+            if response is not None:
+                try:
+                    response.close()
+                except Exception:
+                    pass
+            if connection is not None:
+                try:
+                    connection.close()
+                except Exception:
+                    pass
+    if isinstance(last_error, CoverProxyError):
+        raise last_error
+    raise CoverUpstreamError("cover upstream request failed") from last_error
+
+
+def _service_cover_addresses(hostname: str, port: int) -> tuple[str, ...]:
+    try:
+        address = ipaddress.ip_address(hostname)
+        return (address.compressed,) if _service_cover_address_allowed(address) else ()
+    except ValueError:
+        pass
+    try:
+        resolved = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return ()
+    if not resolved or len(resolved) > 32:
+        return ()
+    try:
+        addresses = {
+            ipaddress.ip_address(str(item[4][0]).split("%", 1)[0]) for item in resolved
+        }
+    except ValueError:
+        return ()
+    if not addresses or not all(
+        _service_cover_address_allowed(address) for address in addresses
+    ):
+        return ()
+    return tuple(
+        address.compressed
+        for address in sorted(addresses, key=lambda item: (item.version, int(item)))
+    )
+
+
+def _service_cover_address_allowed(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    return address.is_loopback or not (
+        address.is_unspecified
+        or address.is_multicast
+        or address.is_link_local
+        or address.is_reserved
+    )
 
 
 def _preview_image(stream: CoverStream) -> CoverStream:

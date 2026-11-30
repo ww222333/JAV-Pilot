@@ -14,6 +14,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Callable
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
@@ -21,7 +22,7 @@ from jav_pilot.core.catalog_code import canonical_catalog_code, normalize_catalo
 from jav_pilot.core.guards import looks_like_catalog_query, normalize_query
 from jav_pilot.net.http_client import FetchError
 from jav_pilot.torrent.magnet import MagnetError, parse_magnet
-from jav_pilot.core.models import MagnetInfo, SearchBounds, SearchResult
+from jav_pilot.core.models import MagnetInfo, SearchBounds, SearchResult, SourceDetails
 from jav_pilot.net.network_guard import resolve_public_addresses
 
 from .base import Indexer
@@ -179,7 +180,13 @@ class PrivateTorznabIndexer(Indexer):
         items = parse_torznab_feed(response.body, max_bytes=bounds.max_response_bytes)
         output: list[SearchResult] = []
         seen: set[str] = set()
-        download_budget = min(bounds.detail_limit, 5) if bounds.fetch_magnets else 0
+        # Private feeds usually lack magneturl/infohash; each listing needs a
+        # .torrent fetch. Budget by page size so same-title PT rows are kept.
+        download_budget = (
+            min(bounds.detail_limit, max(bounds.limit, 5), 20)
+            if bounds.fetch_magnets
+            else 0
+        )
         for item in items[:200]:
             title = _text(item.findtext("title"), 1000)
             if (
@@ -193,14 +200,28 @@ class PrivateTorznabIndexer(Indexer):
                 for entry in item.findall(_ATTR_NAMESPACE)
             }
             code = _title_code(title)
+            description = _text(item.findtext("description"), 2000)
+            if description and _contains_secret(description, self.config.api_key):
+                description = ""
+            display_title = description or title
             metadata: dict[str, Any] = {
                 "indexer": self.source_id,
                 "indexer_name": self.config.display_name or self.source_id,
                 "details_resolved": False,
+                "release_name": title,
             }
             published = _text(item.findtext("pubDate"), 100)
+            release_date = None
             if published and not _contains_secret(published, self.config.api_key):
                 metadata["indexed_at"] = published
+                release_date = _iso_date_from_pubdate(published)
+            cover = _safe_cover_url(
+                attributes.get("coverurl") or attributes.get("cover") or "",
+                self.config,
+            )
+            if cover:
+                metadata["cover"] = cover
+                metadata["images_resolved"] = True
             magnet: MagnetInfo | None = None
             declared_hash = attributes.get("infohash", "")
             torrent_url: str | None = None
@@ -366,9 +387,15 @@ class PrivateTorznabIndexer(Indexer):
             output.append(
                 SearchResult(
                     source=self.source_id,
-                    title=title,
+                    title=display_title,
                     url=detail_url,
                     code=code,
+                    date=release_date,
+                    details=SourceDetails(
+                        title=display_title,
+                        original_title=description or None,
+                        release_date=release_date,
+                    ),
                     magnet_hint="available" if magnet else "unknown",
                     magnets=(magnet,) if magnet else (),
                     metadata=metadata,
@@ -957,6 +984,57 @@ def _listing_identity(item: ET.Element) -> str | None:
         if match:
             return match.group(1)
     return None
+
+
+def _iso_date_from_pubdate(value: str) -> str | None:
+    """Convert RSS pubDate into YYYY-MM-DD for WorkResult.release_date."""
+    clean = _text(value, 100)
+    if not clean:
+        return None
+    try:
+        parsed = parsedate_to_datetime(clean)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.date().isoformat()
+
+
+def _safe_cover_url(value: str, config: TorznabConfig) -> str | None:
+    """Keep Jackett /img covers without embedding the API key in search JSON."""
+    raw = _text(value, 4096)
+    if not raw:
+        return None
+    try:
+        parsed = _checked_url(raw)
+        endpoint = _checked_url(config.endpoint)
+    except TorznabError:
+        return None
+    host = (parsed.hostname or "").rstrip(".").lower()
+    endpoint_host = (endpoint.hostname or "").rstrip(".").lower()
+    if not host or host != endpoint_host:
+        return None
+    if parsed.scheme not in {"http", "https"}:
+        return None
+    path = parsed.path or ""
+    if not path.startswith("/img/"):
+        return None
+    try:
+        pairs = parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=64)
+    except ValueError:
+        return None
+    cleaned = [
+        (key, item)
+        for key, item in pairs
+        if key.lower() not in _SECRET_KEYS
+        and not _contains_secret(item, config.api_key)
+    ]
+    rebuilt = urlunsplit(
+        (parsed.scheme, parsed.netloc, path, urlencode(cleaned), "")
+    )
+    if _contains_secret(rebuilt, config.api_key):
+        return None
+    return rebuilt
 
 
 def _with_private_listing(magnet: MagnetInfo, listing_id: str) -> MagnetInfo:
