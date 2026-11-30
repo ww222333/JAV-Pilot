@@ -24,11 +24,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Image name
+      - name: Image name and version
         id: meta
         run: |
           owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          version=$(sed -n 's/^__version__ = "\([^"]*\)"/\1/p' jav_pilot/__init__.py | head -n1)
           echo "image=${{ env.REGISTRY }}/${owner}/jav-pilot-pt" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         uses: docker/build-push-action@v6
@@ -36,6 +38,9 @@ jobs:
           context: .
           file: Dockerfile.private-pt
           push: true
+          build-args: |
+            PT_VERSION=${{ steps.meta.outputs.version }}
           tags: |
             ${{ steps.meta.outputs.image }}:latest
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
             ${{ steps.meta.outputs.image }}:${{ github.sha }}
