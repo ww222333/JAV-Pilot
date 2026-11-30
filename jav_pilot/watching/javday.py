@@ -57,7 +57,10 @@ def extract_manifest(document: str) -> str:
         raise WebDownloadProviderError("JAVDAY has no playback source", code="not_found")
     if len(matches) > 8:
         raise WebDownloadProviderError("JAVDAY player data is invalid", code="response_invalid")
-    return matches[0]
+    # HTML embeds both `index.m3u8?line=...` (CDN gate, often 403) and a clean
+    # `index.m3u8` used by the player config. Prefer the clean playlist.
+    clean = [url for url in matches if "?" not in url]
+    return clean[0] if clean else matches[0].split("?", 1)[0]
 
 
 def extract_cover(style: str) -> str:
@@ -73,9 +76,11 @@ def capture(document: str, page_url: str) -> ProviderManifest:
     with media_provider_scope(SITE_ID):
         require_allowed_media_url(manifest, resolver=PublicHostResolver(max_hosts=1))
     origin = f"{urlsplit(page_url).scheme}://{urlsplit(page_url).netloc}"
+    # CDN segments are on rotating *.javday.homes hosts and check site referer.
     return ProviderManifest(
         SITE_ID,
         manifest,
-        {"Referer": page_url, "Origin": origin},
+        {"Referer": f"{origin}/", "Origin": origin},
         page_url,
+        allowed_media_hosts=tuple(MEDIA_HOSTS),
     )
