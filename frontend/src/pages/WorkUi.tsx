@@ -1,5 +1,5 @@
 import { Check, Download, ImageOff, LoaderCircle } from 'lucide-react'
-import { type ImgHTMLAttributes, useEffect, useRef, useState } from 'react'
+import { type ImgHTMLAttributes, useEffect, useMemo, useRef, useState } from 'react'
 
 import { CopyTextButton } from '../components/CopyTextButton'
 import { Button, StatusBadge } from '../components/ui'
@@ -8,6 +8,93 @@ import type { DownloadRequest, DownloadResult, MagnetProbeItem, MagnetSelectionI
 import { t, tc } from '../lib/i18n'
 
 export type DownloadState = 'adding' | 'added' | 'error'
+
+export type MagnetSort =
+  | 'discovered'
+  | 'seeders_desc'
+  | 'size_desc'
+  | 'size_asc'
+  | 'private_first'
+
+const MAGNET_SORT_STORAGE_KEY = 'jav-pilot-magnet-sort'
+const MAGNET_SORT_OPTIONS: { value: MagnetSort; label: string }[] = [
+  { value: 'discovered', label: t('发现顺序') },
+  { value: 'seeders_desc', label: t('做种数（高到低）') },
+  { value: 'size_desc', label: t('文件大小（大到小）') },
+  { value: 'size_asc', label: t('文件大小（小到大）') },
+  { value: 'private_first', label: t('私有站优先') },
+]
+
+function loadMagnetSort(): MagnetSort {
+  try {
+    const value = globalThis.localStorage?.getItem(MAGNET_SORT_STORAGE_KEY)
+    if (MAGNET_SORT_OPTIONS.some((option) => option.value === value)) {
+      return value as MagnetSort
+    }
+  } catch {
+    /* Storage is optional. */
+  }
+  return 'discovered'
+}
+
+function rememberMagnetSort(value: MagnetSort) {
+  try {
+    globalThis.localStorage?.setItem(MAGNET_SORT_STORAGE_KEY, value)
+  } catch {
+    /* Storage is optional. */
+  }
+}
+
+function magnetReportedSeeders(magnet: WorkMagnet): number {
+  let best = -1
+  for (const source of magnet.source_refs) {
+    if (typeof source.reported_seeders === 'number' && source.reported_seeders > best) {
+      best = source.reported_seeders
+    }
+  }
+  return best
+}
+
+function magnetSortSize(magnet: WorkMagnet): number {
+  if (typeof magnet.size_bytes === 'number' && magnet.size_bytes > 0) return magnet.size_bytes
+  for (const source of magnet.source_refs) {
+    if (typeof source.reported_size_bytes === 'number' && source.reported_size_bytes > 0) {
+      return source.reported_size_bytes
+    }
+  }
+  return -1
+}
+
+function sortWorkMagnets(
+  magnets: readonly WorkMagnet[],
+  sort: MagnetSort,
+  sites: readonly SiteSettings[],
+): WorkMagnet[] {
+  if (sort === 'discovered' || magnets.length < 2) return [...magnets]
+  return magnets
+    .map((magnet, index) => ({ magnet, index }))
+    .sort((left, right) => {
+      if (sort === 'seeders_desc') {
+        const delta = magnetReportedSeeders(right.magnet) - magnetReportedSeeders(left.magnet)
+        return delta || left.index - right.index
+      }
+      if (sort === 'size_desc' || sort === 'size_asc') {
+        const leftSize = magnetSortSize(left.magnet)
+        const rightSize = magnetSortSize(right.magnet)
+        if (leftSize < 0 && rightSize < 0) return left.index - right.index
+        if (leftSize < 0) return 1
+        if (rightSize < 0) return -1
+        const delta = sort === 'size_desc' ? rightSize - leftSize : leftSize - rightSize
+        return delta || left.index - right.index
+      }
+      const leftPrivate = isPrivateTorrentMagnet(left.magnet, sites) ? 0 : 1
+      const rightPrivate = isPrivateTorrentMagnet(right.magnet, sites) ? 0 : 1
+      if (leftPrivate !== rightPrivate) return leftPrivate - rightPrivate
+      const delta = magnetReportedSeeders(right.magnet) - magnetReportedSeeders(left.magnet)
+      return delta || left.index - right.index
+    })
+    .map(({ magnet }) => magnet)
+}
 
 export interface CanonicalMagnetAction {
   primary: WorkMagnet['source_refs'][number] | null
@@ -306,12 +393,38 @@ export function WorkMagnetList({
   selectionItems?: Record<string, MagnetSelectionItem>
 }) {
   const [expanded, setExpanded] = useState(false)
-  const visible = initialLimit && !expanded ? magnets.slice(0, initialLimit) : magnets
+  const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
+  const ordered = useMemo(
+    () => sortWorkMagnets(magnets, magnetSort, sites),
+    [magnetSort, magnets, sites],
+  )
+  const visible = initialLimit && !expanded ? ordered.slice(0, initialLimit) : ordered
 
   if (!magnets.length) return <div className="magnet-empty">{t('暂未发现磁链')}</div>
 
   return (
     <div className="work-magnet-list">
+      {magnets.length > 1 ? (
+        <div className="work-magnet-toolbar">
+          <label className="work-magnet-sort">
+            <span>{t('种子排序')}</span>
+            <select
+              value={magnetSort}
+              aria-label={t('种子排序')}
+              onChange={(event) => {
+                const next = event.target.value as MagnetSort
+                if (!MAGNET_SORT_OPTIONS.some((option) => option.value === next)) return
+                setMagnetSort(next)
+                rememberMagnetSort(next)
+              }}
+            >
+              {MAGNET_SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : null}
       {visible.map((magnet) => {
         const action = canonicalMagnetAction(magnet)
         const primary = action.primary
