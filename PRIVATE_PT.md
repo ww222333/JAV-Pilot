@@ -1,41 +1,27 @@
 # 私有 PT 分支说明
 
-本仓库是 [twobirdsfly/JAV-Pilot](https://github.com/twobirdsfly/JAV-Pilot) 的 fork，在源码里直接支持 Jackett 私有种子（`private=1`），**不是**运行时挂载补丁。
+本仓库是 [twobirdsfly/JAV-Pilot](https://github.com/twobirdsfly/JAV-Pilot) 的 fork。
 
-## 改了什么
+## 与官方的区别
 
-1. Torznab 解析私有 `.torrent` 时缓存到 `/app/data/private-torrents/`
-2. 下载时若有缓存，向 qBittorrent **上传种子文件**；否则仍走磁链
+| | 官方种子索引 | 本分支第 9 个：私有 PT 索引 |
+|---|---|---|
+| 站点 ID | `sukebei` / `tokyotoshokan` | `private-pt` |
+| 解析器 | `torznab` | `torznab-private` |
+| Jackett | 可用内置 Jackett | **必须**填外部 Jackett/Prowlarr |
+| 私有种 | 拒绝 `private=1` | 缓存 `.torrent` 并上传给 qB |
 
-## 镜像（与官方互不影响）
+两者互不覆盖，可同时启用。
 
-推送到 `main` 后，GitHub Actions 会构建并推送：
+## 使用
 
-`ghcr.io/<你的用户名小写>/jav-pilot-pt:latest`
+1. 打开 **站点**，找到 **私有PT索引**（或解析器选「私有 PT 索引」）
+2. 填写 Jackett 的 **pttime**（或其他私有站）Torznab 地址与 API Key  
+   例：`http://192.168.1.4:9117/api/v2.0/indexers/pttime/results/torznab/api`
+3. 启用该站点；搜索时勾选它，并打开 **解析磁链**
 
-本地也可构建：
+## 镜像
 
-```bash
-docker build -f Dockerfile.private-pt -t ghcr.io/<user>/jav-pilot-pt:latest .
-docker push ghcr.io/<user>/jav-pilot-pt:latest
-```
+`ghcr.io/ww222333/jav-pilot-pt:0.3.16-pt.4`
 
-## NAS compose 只改一行 image
-
-```yaml
-    image: ghcr.io/<user>/jav-pilot-pt:latest
-```
-
-**删掉**之前的：
-
-- `entrypoint: ["python", "/patches/apply_and_run.py"]`
-- `./patches:/patches:ro`
-
-其余 volumes / env 不变。然后：
-
-```bash
-docker compose pull
-docker compose up -d
-```
-
-搜索时打开 **解析磁链**。
+页面右下角显示 `jav-pilot-pt 0.3.16-pt.4` 即为本分支。

@@ -457,6 +457,8 @@ const messages: Record<string, string> = {
   "载入期间又有新的修改，已保留当前草稿，请重新载入": "載入期間又有新的修改，已保留目前草稿，請重新載入",
   "FC2（AVSOX + 官方 + PPV DataBank）": "FC2（AVSOX + 官方 + PPV DataBank）",
   "Torznab 种子索引": "Torznab 種子索引",
+  "私有 PT 索引": "私有 PT 索引",
+  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。": "私有 PT 索引與官方 Sukebei/Tokyo 種子索引分開；必須填寫 Jackett/Prowlarr 的站點 Torznab 地址和 API 金鑰，不使用內建 Jackett。",
   "全部状态": "全部狀態",
   "等待中": "等待中",
   "获取中": "取得中",

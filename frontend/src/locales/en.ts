@@ -457,6 +457,8 @@ const messages: Record<string, string> = {
   "载入期间又有新的修改，已保留当前草稿，请重新载入": "New changes were made while loading. Your draft is kept; please reload",
   "FC2（AVSOX + 官方 + PPV DataBank）": "FC2 (AVSOX + official + PPV DataBank)",
   "Torznab 种子索引": "Torznab torrent indexer",
+  "私有 PT 索引": "Private PT indexer",
+  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。": "Separate from official Sukebei/Tokyo. Enter the Jackett/Prowlarr Torznab URL and API key; bundled Jackett is not used.",
   "全部状态": "All statuses",
   "等待中": "Waiting",
   "获取中": "Fetching",

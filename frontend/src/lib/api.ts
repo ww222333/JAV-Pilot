@@ -406,7 +406,10 @@ export const api = {
     }),
   validateSettings: async (settings: AppSettings) => {
     const enteredKeys = new Map(settings.sites
-      .filter((site) => site.parser_profile === 'torznab' && typeof site.torznab?.api_key === 'string')
+      .filter((site) => (
+        (site.parser_profile === 'torznab' || site.parser_profile === 'torznab-private')
+        && typeof site.torznab?.api_key === 'string'
+      ))
       .map((site) => [site.id, site.torznab!.api_key!]))
     const payload = await requestJson<{ ok: boolean; settings: AppSettings }>('/api/settings/validate', {
       method: 'POST',
@@ -414,7 +417,11 @@ export const api = {
     })
     // Validation responses redact secrets; retain only values entered in this draft.
     for (const site of payload.settings.sites) {
-      if (site.parser_profile === 'torznab' && site.torznab && enteredKeys.has(site.id)) {
+      if (
+        (site.parser_profile === 'torznab' || site.parser_profile === 'torznab-private')
+        && site.torznab
+        && enteredKeys.has(site.id)
+      ) {
         site.torznab.api_key = enteredKeys.get(site.id)
       }
     }

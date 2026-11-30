@@ -12,6 +12,11 @@ TORRENT_CATALOG = {
     "sukebei": ("Sukebei", "https://sukebei.nyaa.si"),
     "tokyotoshokan": ("Tokyo Toshokan", "https://www.tokyotosho.se"),
 }
+# Separate from official public Torznab (Sukebei / Tokyo). Always needs an
+# explicit Jackett/Prowlarr endpoint + API key — never uses bundled Jackett.
+PRIVATE_TORRENT_CATALOG = {
+    "private-pt": ("私有PT索引", "http://127.0.0.1:9117"),
+}
 WEB_CATALOG = {
     "jable": ("JableTV", "https://fs1.app"),
     "missav": ("MissAV", "https://missav.ai"),
@@ -22,8 +27,13 @@ SUBTITLE_CATALOG = {
     "subtitlecat": ("SubtitleCat", "https://www.subtitlecat.com"),
 }
 METADATA_PROFILES = frozenset({"javbus", "javdb", "fc2", *METADATA_CATALOG})
-SEARCH_PROFILES = METADATA_PROFILES | {"torznab"}
+TORZNAB_PROFILES = frozenset({"torznab", "torznab-private"})
+SEARCH_PROFILES = METADATA_PROFILES | TORZNAB_PROFILES
 MAX_SEARCH_SOURCES = 128
+
+
+def is_torznab_profile(profile: object) -> bool:
+    return str(profile or "").strip() in TORZNAB_PROFILES
 
 
 def additional_sites() -> list[dict]:
@@ -41,6 +51,15 @@ def additional_sites() -> list[dict]:
             "id": source_id, "name": name, "base_url": origin,
             # On by default only where the bundled Jackett serves them.
             "parser_profile": "torznab", "enabled": bundled_jackett_site(source_id),
+            "capabilities": ["torrent_search"],
+            "search": {"url_template": "{base_url}/"}, "filters": [],
+            "torznab": {"endpoint": "", "api_key": "", "pinned_addresses": [],
+                        "categories": []},
+        })
+    for source_id, (name, origin) in PRIVATE_TORRENT_CATALOG.items():
+        sites.append({
+            "id": source_id, "name": name, "base_url": origin,
+            "parser_profile": "torznab-private", "enabled": False,
             "capabilities": ["torrent_search"],
             "search": {"url_template": "{base_url}/"}, "filters": [],
             "torznab": {"endpoint": "", "api_key": "", "pinned_addresses": [],

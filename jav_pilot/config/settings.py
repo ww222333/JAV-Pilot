@@ -31,6 +31,7 @@ from .source_catalog import (
     SUBTITLE_CATALOG,
     WEB_CATALOG,
     additional_sites,
+    is_torznab_profile,
 )
 from .workflow_defaults import (
     DEFAULT_WORKFLOW_DEFAULTS,
@@ -365,17 +366,23 @@ def prepare_settings_update(payload: dict[str, Any], current: dict[str, Any] | N
             raise SettingsError("site must be an object")
         site["id"] = _safe_id(site.get("id"))
         config = site.get("torznab")
-        if site.get("parser_profile") == "torznab" and isinstance(config, dict):
+        if is_torznab_profile(site.get("parser_profile")) and isinstance(config, dict):
             old = previous.get(site.get("id"), {}).get("torznab", {})
             if "api_key" not in config:
                 config["api_key"] = old.get("api_key", "")
             config.pop("api_key_configured", None)
             config.pop("bundled_jackett", None)
+            profile = str(site.get("parser_profile") or "")
+            # Official torznab may leave both empty for bundled Jackett.
+            # Private PT profile always requires an explicit endpoint + key.
+            allow_empty_bundled = (
+                profile == "torznab" and bundled_jackett_site(site.get("id"))
+            )
             if (
                 site.get("enabled")
                 and not str(config.get("endpoint") or "").strip()
                 and not str(config.get("api_key") or "").strip()
-                and not bundled_jackett_site(site.get("id"))
+                and not allow_empty_bundled
             ):
                 raise SettingsError(TORZNAB_REQUIRED_MESSAGE)
     return updated
@@ -531,6 +538,7 @@ def _settings_migrations() -> tuple[JSONMigration, ...]:
         JSONMigration(11, _add_catalog_sources),
         JSONMigration(12, _add_workflow_defaults),
         JSONMigration(13, _add_catalog_sources),
+        JSONMigration(14, _add_catalog_sources),  # private-pt / torznab-private
     )
 
 
@@ -1134,17 +1142,19 @@ def _normalize_sites(
             )
         if parser_profile in SUBTITLE_CATALOG:
             normalized_site["capabilities"] = [SUBTITLE_CAPABILITY]
-        if parser_profile == "torznab":
+        if is_torznab_profile(parser_profile):
             normalized_site["capabilities"] = [TORRENT_SEARCH_CAPABILITY]
             normalized_site["torznab"] = _normalize_torznab(site.get("torznab", {}))
             filled = [
                 bool(normalized_site["torznab"][key]) for key in ("endpoint", "api_key")
             ]
-            # Both left empty selects the bundled Jackett. Whether it exists
-            # depends on the deployment, so only saving checks that
-            # (prepare_settings_update); loading must not drop the settings.
+            # Official torznab: both empty selects bundled Jackett for known IDs.
+            # torznab-private never uses bundled Jackett.
+            allow_empty_bundled = (
+                parser_profile == "torznab" and site_id in JACKETT_INDEXERS
+            )
             if normalized_site["enabled"] and not all(filled) and (
-                any(filled) or site_id not in JACKETT_INDEXERS
+                any(filled) or not allow_empty_bundled
             ):
                 raise SettingsError(TORZNAB_REQUIRED_MESSAGE)
         if parser_profile in RULE_BASED_SEARCH_PROFILES:

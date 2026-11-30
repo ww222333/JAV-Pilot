@@ -108,9 +108,15 @@ def default_indexers(settings: dict | None = None) -> dict[str, Indexer]:
             registry[site_id] = _METADATA_INDEXERS[profile](
                 base_url=base_url, source_id=site_id,
             )
-        elif profile == "torznab":
+        elif profile in {"torznab", "torznab-private"}:
             config = site.get("torznab", {})
-            if not config.get("endpoint") and not config.get("api_key"):
+            # Only the official public Torznab profile may fall back to the
+            # bundled Jackett (Sukebei / Tokyo). Private PT is always explicit.
+            if (
+                profile == "torznab"
+                and not config.get("endpoint")
+                and not config.get("api_key")
+            ):
                 registry[site_id] = bundled_torznab_indexer(
                     site_id, site.get("name", site_id), config, bundled,
                 )

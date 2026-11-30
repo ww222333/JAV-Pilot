@@ -12,7 +12,7 @@ import { useToast } from '../components/ToastProvider'
 import { Button, EmptyState, Field, IconButton, InlineNotice, PageHeader, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { errorCodeLabel } from '../lib/presentation'
-import { METADATA_PROFILES, PROFILE_LABELS, SEARCH_CAPABILITIES, profileCapabilities } from '../lib/sources'
+import { METADATA_PROFILES, PROFILE_LABELS, SEARCH_CAPABILITIES, isTorznabProfile, profileCapabilities } from '../lib/sources'
 import '../styles/sites.css'
 import type {
   AppSettings,
@@ -893,7 +893,7 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
                 ...site,
                 parser_profile: parserProfile,
                 capabilities: profileCapabilities(parserProfile),
-                torznab: parserProfile === 'torznab' ? torznab : undefined,
+                torznab: isTorznabProfile(parserProfile) ? torznab : undefined,
                 parser_rules_mode: 'inherit',
                 parser_rules: undefined,
               })
@@ -915,11 +915,15 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
             <textarea value={search.url_template} onChange={(event) => set('search', { url_template: event.target.value })} rows={3} spellCheck={false} maxLength={1024} />
           </Field>
         ) : null}
-        {site.parser_profile === 'torznab' ? <>
+        {isTorznabProfile(site.parser_profile) ? <>
           <Field label={t('Torznab API 地址')} className="field-span-full">
             <input type="url" value={torznab.endpoint} maxLength={1024}
               onChange={(event) => set('torznab', { ...torznab, endpoint: event.target.value })}
-              placeholder={torznab.bundled_jackett ? t('留空使用内置 Jackett') : t('http://索引服务:9117/api/v2.0/indexers/站点/results/torznab/api')} />
+              placeholder={
+                site.parser_profile === 'torznab' && torznab.bundled_jackett
+                  ? t('留空使用内置 Jackett')
+                  : t('http://索引服务:9117/api/v2.0/indexers/站点/results/torznab/api')
+              } />
           </Field>
           <Field label={torznab.api_key_configured ? t('API 密钥（已保存，留空保留）') : t('API 密钥')}>
             <input type="password" autoComplete="new-password" value={torznab.api_key ?? ''} maxLength={512}
@@ -938,6 +942,9 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
       </div>
       {site.parser_profile === 'torznab' && torznab.bundled_jackett ? (
         <InlineNotice>{t('地址和 API 密钥都留空时使用内置 Jackett：自动读取密钥、添加索引，就绪前搜索会跳过此来源。')}</InlineNotice>
+      ) : null}
+      {site.parser_profile === 'torznab-private' ? (
+        <InlineNotice>{t('私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。')}</InlineNotice>
       ) : null}
       {site.id === 'subtitlecat' && subtitleSource ? (
         <InlineNotice>{t('SubtitleCat 的字幕由机器翻译生成，只在找不到人工字幕时使用。')}</InlineNotice>
