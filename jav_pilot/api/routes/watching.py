@@ -1,6 +1,7 @@
 """Authenticated application browsing, bookmarks and same-origin playback."""
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 from http import HTTPStatus
@@ -92,10 +93,17 @@ class WatchingRoutes(BaseHandler):
         try:
             source = _param(query, "source")
             term = _param(query, "q").strip()
+            section = _param(query, "section").strip().lower()
             page = int(_param(query, "page", "1"))
-            if len(term) > 120 or not 1 <= page <= 9999 or any(ord(c) < 32 for c in term):
+            if (
+                len(term) > 120
+                or len(section) > 64
+                or (section and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", section))
+                or not 1 <= page <= 9999
+                or any(ord(c) < 32 for c in term)
+            ):
                 raise ValueError("检索条件无效")
-            result = catalog.browse(source, term, page)
+            result = catalog.browse(source, term, page, section=section)
             if term and page == 1:
                 from ..services.search_history import record_search_history
                 record_search_history("resource", term, {"source_id": source, "query": term})

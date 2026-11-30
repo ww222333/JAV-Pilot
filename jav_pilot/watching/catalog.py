@@ -25,12 +25,25 @@ _EDITION_SUFFIX = re.compile(r"(?:-(?:chinese-subtitle|english-subtitle|uncensor
 
 
 def sites() -> list[dict]:
-    return [
-        {"id": site["id"], "name": site["name"], "enabled": bool(site["enabled"]),
-         "base_url": site["base_url"]}
-        for site in load_settings()["sites"]
-        if site["id"] in PROVIDERS and (site_has_capability(site, "resource_search") or site_has_capability(site, "online_watch"))
-    ]
+    rows = []
+    for site in load_settings()["sites"]:
+        if site["id"] not in PROVIDERS:
+            continue
+        if not (site_has_capability(site, "resource_search") or site_has_capability(site, "online_watch")):
+            continue
+        row = {
+            "id": site["id"],
+            "name": site["name"],
+            "enabled": bool(site["enabled"]),
+            "base_url": site["base_url"],
+        }
+        if site["id"] == "javday":
+            from .javday import DEFAULT_SECTION, section_options
+
+            row["sections"] = section_options()
+            row["default_section"] = DEFAULT_SECTION
+        rows.append(row)
+    return rows
 
 
 def enabled_site(source: object) -> dict:
@@ -121,11 +134,15 @@ def parse_catalog(source: str, origin: str, document: str, query: str = "", page
             if exact and canonical_catalog_code(code) != exact:
                 continue
             cover = str((image.get("data-original") or image.get("data-src") or image.get("data-lazy-src") or image.get("src") or "") if image else "")
-            if source == "javday" and not cover:
-                from .javday import extract_cover
+            if source == "javday":
+                title_node = card.select_one(".videoBox-info .title")
+                if title_node is not None:
+                    title = title_node.get_text(" ", strip=True)[:500] or title
+                if not cover:
+                    from .javday import extract_cover
 
-                cover_node = card.select_one(".videoBox-cover")
-                cover = extract_cover(str(cover_node.get("style") or "")) if cover_node else ""
+                    cover_node = card.select_one(".videoBox-cover")
+                    cover = extract_cover(str(cover_node.get("style") or "")) if cover_node else ""
             preview_node = card.select_one(preview_selector)
             preview = urljoin(origin, str(preview_node[preview_attr])) if preview_node and preview_node.get(preview_attr) else ""
             if source == "av123" and not cover:
@@ -149,10 +166,18 @@ def parse_catalog(source: str, origin: str, document: str, query: str = "", page
         'a.layui-laypage-next'
     )) or any(a.get_text(strip=True).isdigit() and int(a.get_text(strip=True)) > page
               for a in soup.select(".pagination a[href], .layui-laypage a[href]"))
+    if source == "javday" and not has_more and entries:
+        # Category pages often expose only numbered page links under /page/N/.
+        page_numbers = []
+        for anchor in soup.select("a[href]"):
+            match = re.search(r"/page/(\d+)/?", str(anchor.get("href") or ""))
+            if match:
+                page_numbers.append(int(match.group(1)))
+        has_more = any(number > page for number in page_numbers) or len(entries) >= 20
     return {"items": entries[:48], "has_more": has_more, "source": source}
 
 
-def browse(source: str, query: str, page: int) -> dict:
+def browse(source: str, query: str, page: int, section: str = "") -> dict:
     site = enabled_site(source)
     origin = site["base_url"]
     encoded = quote(query, safe="")
@@ -162,13 +187,20 @@ def browse(source: str, query: str, page: int) -> dict:
         if query:
             path = f"/search/?wd={encoded}" + (f"&page={page}" if page > 1 else "")
         else:
-            path = "/label/new/" if page <= 1 else f"/label/new/page/{page}/"
+            from .javday import browse_path, normalize_section
+
+            path = browse_path(normalize_section(section), page)
     elif source == "av123":
         path = (f"/cn/search?keyword={encoded}&sort=relevant&" if query else "/cn/recent?") + f"page={page}"
     else:
         path = (f"/cn/search/{encoded}" if query else "/cn/new") + f"?page={page}"
     document = _bounded_page(_session(), origin + path, 40, allowed_hosts={urlsplit(origin).hostname})
-    return {**parse_catalog(source, origin, document, query, page), "page": page}
+    result = {**parse_catalog(source, origin, document, query, page), "page": page}
+    if source == "javday" and not query:
+        from .javday import normalize_section
+
+        result["section"] = normalize_section(section)
+    return result
 
 
 def capture(source: str, url: str) -> ProviderManifest:

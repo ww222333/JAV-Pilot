@@ -1,7 +1,15 @@
 import { requestJson } from './api'
 import { t } from './i18n'
 
-export interface WatchSite { id: string; name: string; enabled: boolean; base_url: string }
+export interface WatchSiteSection { id: string; label: string }
+export interface WatchSite {
+  id: string
+  name: string
+  enabled: boolean
+  base_url: string
+  sections?: WatchSiteSection[]
+  default_section?: string
+}
 export interface WatchEntry {
   source: string
   url: string
@@ -16,7 +24,7 @@ export interface WatchEntry {
 export type BookmarkKind = 'detail' | 'work' | 'playback'
 export interface Bookmark extends WatchEntry { id: string; kind: BookmarkKind; created_at: number }
 export interface Playback { session: string; media_url: string; media_kind: string; height: number | null; expires_in: number }
-export interface WatchCatalog { items: WatchEntry[]; has_more: boolean; source: string; page: number }
+export interface WatchCatalog { items: WatchEntry[]; has_more: boolean; source: string; page: number; section?: string }
 
 export const bookmarkLabels: Record<BookmarkKind, string> = { detail: t('资料页'), work: t('站点作品'), playback: t('播放链接') }
 export const bookmarkActionLabels: Record<BookmarkKind, string> = { detail: t('收藏资料页'), work: t('收藏站点作品'), playback: t('收藏播放链接') }
@@ -37,9 +45,11 @@ export const watching = {
     `/api/watch/recommendations?${new URLSearchParams({ source, url })}`, { signal, timeoutMs: 45_000 },
   ),
   sites: () => requestJson<{ sites: WatchSite[] }>('/api/watch/sites'),
-  catalog: (source: string, q: string, page: number, signal?: AbortSignal) => requestJson<WatchCatalog>(
-    `/api/watch/catalog?${new URLSearchParams({ source, q, page: String(page) })}`, { signal, timeoutMs: 65_000 },
-  ),
+  catalog: (source: string, q: string, page: number, signal?: AbortSignal, section = '') => {
+    const params = new URLSearchParams({ source, q, page: String(page) })
+    if (section) params.set('section', section)
+    return requestJson<WatchCatalog>(`/api/watch/catalog?${params}`, { signal, timeoutMs: 65_000 })
+  },
   detail: (source: string, url: string, signal?: AbortSignal) => requestJson<WatchEntry>(
     `/api/watch/detail?${new URLSearchParams({ source, url })}`, { signal, timeoutMs: 65_000 },
   ),

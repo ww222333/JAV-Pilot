@@ -57,10 +57,11 @@ function DownloadWork({ entry }: { entry: WatchEntry }) {
   return <Button type="button" size="small" disabled={!entry.code || download.isPending} onClick={() => download.mutate()}><Download aria-hidden="true" />{download.isPending ? t('正在提交') : t('下载')}</Button>
 }
 
-function useSiteCatalog(site: WatchSite, query: string) {
+function useSiteCatalog(site: WatchSite, query: string, section = '') {
+  const catalogSection = query ? '' : section
   return useInfiniteQuery({
-    queryKey: ['watch-catalog-scroll', site.id, query], initialPageParam: 1,
-    queryFn: ({ signal, pageParam }) => watching.catalog(site.id, query, pageParam, signal),
+    queryKey: ['watch-catalog-scroll', site.id, query, catalogSection], initialPageParam: 1,
+    queryFn: ({ signal, pageParam }) => watching.catalog(site.id, query, pageParam, signal, catalogSection),
     getNextPageParam: (last, pages) => {
       if (!last.has_more || last.page >= 9999) return undefined
       const previous = new Set(pages.slice(0, -1).flatMap(page => page.items.map(entry => entry.url)))
@@ -82,7 +83,7 @@ function AutoLoad({ enabled, loading, onLoad }: { enabled: boolean; loading: boo
 }
 
 function SiteShelf({ site, query, href }: { site: WatchSite; query: string; href: string }) {
-  const result = useSiteCatalog(site, query)
+  const result = useSiteCatalog(site, query, site.default_section || '')
   const entries = Array.from(new Map(result.data?.pages.flatMap(page => page.items).map(entry => [entry.url, entry]) ?? []).values())
   const rail = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ start: true, end: true })
@@ -110,10 +111,14 @@ function SiteShelf({ site, query, href }: { site: WatchSite; query: string; href
 function SiteResults({ site, query }: { site: WatchSite; query: string }) {
   const [params, setParams] = useSearchParams()
   const keyword = params.get('filter') ?? '', edition = params.get('edition') ?? '', order = params.get('order') ?? ''
+  const sections = site.sections ?? []
+  const defaultSection = site.default_section || sections[0]?.id || ''
+  const requestedSection = params.get('section') ?? ''
+  const section = sections.some(item => item.id === requestedSection) ? requestedSection : defaultSection
   const filter = (name: string, value: string) => setParams(previous => { const next = new URLSearchParams(previous); if (value) next.set(name, value); else next.delete(name); return next }, { replace: true })
-  const selection = useSelection(`${site.id}:${query}`)
+  const selection = useSelection(`${site.id}:${query}:${section}`)
   const toast = useToast()
-  const result = useSiteCatalog(site, query)
+  const result = useSiteCatalog(site, query, section)
   const allEntries = Array.from(new Map(result.data?.pages.flatMap(page => page.items).map(entry => [entry.url, entry]) ?? []).values())
   const entries = allEntries.filter(entry => (!edition || entry.editions.includes(edition)) && (!keyword || `${entry.code} ${entry.title}`.toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))
   if (order) entries.sort((a, b) => (order === 'desc' ? -1 : 1) * a.code.localeCompare(b.code, undefined, { numeric: true }))
@@ -128,6 +133,9 @@ function SiteResults({ site, query }: { site: WatchSite; query: string }) {
   return <section className="watch-site-results" aria-label={site.name}>
     <header className="watch-section-heading"><h2>{site.name}</h2><div className="watch-inline-actions"><span className="watch-help">{t('已加载 {count} 个作品', { count: allEntries.length })}</span><Button type="button" size="small" disabled={result.isFetching} onClick={() => void result.refetch()}><RefreshCw aria-hidden="true" />{t('刷新')}</Button></div></header>
     <fieldset className="web-site-filters"><legend>{t('筛选当前站点已加载作品')}</legend>
+      {sections.length && !query ? (
+        <label>{t('分类')}<select aria-label={t('分类')} value={section} onChange={event => filter('section', event.target.value === defaultSection ? '' : event.target.value)}>{sections.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+      ) : null}
       <label>{t('关键词')}<input value={keyword} onChange={event => filter('filter', event.target.value)} placeholder={t('番号或标题')} /></label>
       <label>{t('版本')}<select aria-label={t('版本')} value={edition} onChange={event => filter('edition', event.target.value)}><option value="">{t('全部')}</option>{['原片', '中文字幕', '无码', '无码流出', '英文字幕'].map(value => <option key={value} value={value}>{editionLabel(value)}</option>)}</select></label>
       <label>{t('排序')}<select aria-label={t('排序')} value={order} onChange={event => filter('order', event.target.value)}><option value="">{t('站点默认')}</option><option value="asc">{t('番号升序')}</option><option value="desc">{t('番号降序')}</option></select></label>
@@ -196,7 +204,7 @@ export function WebCatalogWorkspace() {
         <label className="sr-only" htmlFor="watch-query">{t('搜索番号、作品名或演员')}</label><Search aria-hidden="true" /><input id="watch-query" value={draft} maxLength={120} onChange={event => setDraft(event.target.value)} placeholder={t('搜索番号、作品名或演员')} /><Button type="submit" variant="primary">{t('检索站点')}</Button>
       </form>
       <nav className="watch-source-tabs" aria-label={t('Web 站点')}><Link className={`button button-small ${!selectedSource ? 'button-primary' : 'button-ghost'}`} aria-current={!selectedSource ? 'page' : undefined} to={href()}>{t('全部站点')}</Link>{enabled.map(site => <Link key={site.id} className={`button button-small ${selectedSource === site.id ? 'button-primary' : 'button-ghost'}`} aria-current={selectedSource === site.id ? 'page' : undefined} to={href(site.id)}>{site.name}</Link>)}</nav>
-      {sites.isPending ? <SkeletonRows /> : sites.isError ? <InlineNotice tone="danger">{sites.error.message} <Button onClick={() => void sites.refetch()}>{t('重试')}</Button></InlineNotice> : !active.length ? <EmptyState title={t('没有启用的站点')} action={<Link className="button button-primary" to="/sites">{t('前往站点设置')}</Link>} /> : selectedSource ? active.map(site => <SiteResults key={`${site.id}:${query}`} site={site} query={query} />) : active.map(site => <SiteShelf key={`${site.id}:${query}`} site={site} query={query} href={href(site.id)} />)}
+      {sites.isPending ? <SkeletonRows /> : sites.isError ? <InlineNotice tone="danger">{sites.error.message} <Button onClick={() => void sites.refetch()}>{t('重试')}</Button></InlineNotice> : !active.length ? <EmptyState title={t('没有启用的站点')} action={<Link className="button button-primary" to="/sites">{t('前往站点设置')}</Link>} /> : selectedSource ? active.map(site => <SiteResults key={`${site.id}:${query}:${params.get('section') || site.default_section || ''}`} site={site} query={query} />) : active.map(site => <SiteShelf key={`${site.id}:${query}`} site={site} query={query} href={href(site.id)} />)}
     </>}
   </div>
 }

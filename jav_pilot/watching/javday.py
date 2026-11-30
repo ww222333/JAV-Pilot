@@ -10,14 +10,45 @@ from ..web_download.providers import ProviderManifest, WebDownloadProviderError
 
 SITE_ID = "javday"
 MEDIA_HOSTS = frozenset({"javday.homes"})
+# Site nav categories → browse paths. Default section is "new".
+SECTIONS: tuple[tuple[str, str, str], ...] = (
+    ("home", "首页", "/"),
+    ("new", "最新更新", "/label/new/"),
+    ("censored", "有码", "/category/censored/"),
+    ("uncensored-leaked", "无码流出", "/category/uncensored-leaked/"),
+    ("chinese-av", "国产AV", "/category/chinese-av/"),
+    ("aiav", "AI 换脸", "/category/aiav/"),
+    ("realhshorts", "色情短片", "/category/realhshorts/"),
+)
+DEFAULT_SECTION = "new"
+_SECTION_IDS = frozenset(item[0] for item in SECTIONS)
 _M3U8 = re.compile(
     r"https://javday\.homes/[^\s\"'<>]+\.m3u8(?:\?[^\s\"'<>]*)?",
     re.IGNORECASE,
 )
 _COVER = re.compile(
-    r"url\(\s*['\"]?(https://img\.javday\.app/[^)'\"\s]+)['\"]?\s*\)",
+    r"url\(\s*(?:['\"]|&quot;)?(https://img\.javday\.app/[^)'\"\s&]+)(?:['\"]|&quot;)?\s*\)",
     re.IGNORECASE,
 )
+
+
+def section_options() -> list[dict[str, str]]:
+    return [{"id": item[0], "label": item[1]} for item in SECTIONS]
+
+
+def normalize_section(value: object) -> str:
+    section = str(value or "").strip().lower()
+    return section if section in _SECTION_IDS else DEFAULT_SECTION
+
+
+def browse_path(section: object, page: int) -> str:
+    section_id = normalize_section(section)
+    path = next(item[2] for item in SECTIONS if item[0] == section_id)
+    if path == "/":
+        return "/" if page <= 1 else f"/?page={page}"
+    if page <= 1:
+        return path
+    return f"{path.rstrip('/')}/page/{page}/"
 
 
 def extract_manifest(document: str) -> str:
