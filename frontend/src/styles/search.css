@@ -26,8 +26,13 @@
   flex: 0 1 150px;
 }
 
-.result-filter-bar > .result-sort-filter {
+.result-filter-bar > .result-sort-filter,
+.result-filter-bar > .result-magnet-sort-filter {
   flex: 0 1 220px;
+}
+
+.result-filter-bar > .result-magnet-sort-filter select {
+  width: 100%;
 }
 
 .result-filter-bar > span {

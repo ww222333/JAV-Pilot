@@ -7,7 +7,7 @@ import { InventoryStatus } from '../components/WorkStatus'
 import { WatchLink } from '../components/WatchActions'
 import { coverImageUrl } from '../lib/api'
 import type { SiteSettings, WorkMagnet, WorkResult } from '../types'
-import { sourceName, StableImage, type DownloadState, WorkMagnetList, workCover } from './WorkUi'
+import { sourceName, StableImage, type DownloadState, type MagnetSort, WorkMagnetList, workCover } from './WorkUi'
 import { t } from '../lib/i18n'
 
 export interface SearchResultCardProps {
@@ -19,6 +19,7 @@ export interface SearchResultCardProps {
   downloadStates: Record<string, DownloadState>
   onDownload: (magnet: WorkMagnet) => void
   onOpenDownloads: () => void
+  magnetSort?: MagnetSort
   /** Extra actions beside 查看详情, such as 从 Web 下载. */
   actions?: ReactNode
   /** Replaces the title text, e.g. with a translated title. */
@@ -37,6 +38,7 @@ export function SearchResultCard({
   detailState,
   rating,
   downloadStates,
+  magnetSort,
   onDownload,
   onOpenDownloads,
   actions,
@@ -98,6 +100,7 @@ export function SearchResultCard({
         sites={sites}
         initialLimit={3}
         states={downloadStates}
+        sort={magnetSort}
         onDownload={onDownload}
         onOpenDownloads={onOpenDownloads}
       />

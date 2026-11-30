@@ -17,7 +17,7 @@ export type MagnetSort =
   | 'private_first'
 
 const MAGNET_SORT_STORAGE_KEY = 'jav-pilot-magnet-sort'
-const MAGNET_SORT_OPTIONS: { value: MagnetSort; label: string }[] = [
+export const MAGNET_SORT_OPTIONS: { value: MagnetSort; label: string }[] = [
   { value: 'discovered', label: t('发现顺序') },
   { value: 'seeders_desc', label: t('做种数（高到低）') },
   { value: 'size_desc', label: t('文件大小（大到小）') },
@@ -25,7 +25,7 @@ const MAGNET_SORT_OPTIONS: { value: MagnetSort; label: string }[] = [
   { value: 'private_first', label: t('私有站优先') },
 ]
 
-function loadMagnetSort(): MagnetSort {
+export function loadMagnetSort(): MagnetSort {
   try {
     const value = globalThis.localStorage?.getItem(MAGNET_SORT_STORAGE_KEY)
     if (MAGNET_SORT_OPTIONS.some((option) => option.value === value)) {
@@ -37,12 +37,50 @@ function loadMagnetSort(): MagnetSort {
   return 'discovered'
 }
 
-function rememberMagnetSort(value: MagnetSort) {
+export function rememberMagnetSort(value: MagnetSort) {
   try {
     globalThis.localStorage?.setItem(MAGNET_SORT_STORAGE_KEY, value)
   } catch {
     /* Storage is optional. */
   }
+}
+
+export function MagnetSortSelect({
+  value,
+  onChange,
+  className,
+  showLabel = true,
+}: {
+  value: MagnetSort
+  onChange: (value: MagnetSort) => void
+  className?: string
+  showLabel?: boolean
+}) {
+  const select = (
+    <select
+      value={value}
+      aria-label={t('种子排序')}
+      onChange={(event) => {
+        const next = event.target.value as MagnetSort
+        if (!MAGNET_SORT_OPTIONS.some((option) => option.value === next)) return
+        onChange(next)
+        rememberMagnetSort(next)
+      }}
+    >
+      {MAGNET_SORT_OPTIONS.map((option) => (
+        <option key={option.value} value={option.value}>{option.label}</option>
+      ))}
+    </select>
+  )
+  if (!showLabel) {
+    return className ? <div className={className}>{select}</div> : select
+  }
+  return (
+    <label className={className ? `work-magnet-sort ${className}` : 'work-magnet-sort'}>
+      <span>{t('种子排序')}</span>
+      {select}
+    </label>
+  )
 }
 
 function magnetReportedSeeders(magnet: WorkMagnet): number {
@@ -382,6 +420,7 @@ export function WorkMagnetList({
   onOpenDownloads,
   probeItems,
   selectionItems,
+  sort,
 }: {
   magnets: WorkMagnet[]
   sites: readonly SiteSettings[]
@@ -391,9 +430,12 @@ export function WorkMagnetList({
   onOpenDownloads: () => void
   probeItems?: Record<string, MagnetProbeItem>
   selectionItems?: Record<string, MagnetSelectionItem>
+  /** When set by the page toolbar, hide the per-list sort row. */
+  sort?: MagnetSort
 }) {
   const [expanded, setExpanded] = useState(false)
-  const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
+  const [localSort, setLocalSort] = useState<MagnetSort>(() => loadMagnetSort())
+  const magnetSort = sort ?? localSort
   const ordered = useMemo(
     () => sortWorkMagnets(magnets, magnetSort, sites),
     [magnetSort, magnets, sites],
@@ -404,25 +446,9 @@ export function WorkMagnetList({
 
   return (
     <div className="work-magnet-list">
-      {magnets.length > 1 ? (
+      {sort == null && magnets.length > 1 ? (
         <div className="work-magnet-toolbar">
-          <label className="work-magnet-sort">
-            <span>{t('种子排序')}</span>
-            <select
-              value={magnetSort}
-              aria-label={t('种子排序')}
-              onChange={(event) => {
-                const next = event.target.value as MagnetSort
-                if (!MAGNET_SORT_OPTIONS.some((option) => option.value === next)) return
-                setMagnetSort(next)
-                rememberMagnetSort(next)
-              }}
-            >
-              {MAGNET_SORT_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
+          <MagnetSortSelect value={localSort} onChange={setLocalSort} />
         </div>
       ) : null}
       {visible.map((magnet) => {

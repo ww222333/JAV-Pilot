@@ -20,7 +20,20 @@ import { parseStatusLabel, serviceErrorMessage } from '../lib/presentation'
 import { METADATA_PROFILES } from '../lib/sources'
 import { createWebDownloadIntentKey, currentWebDownloadJob, WEB_DOWNLOAD_HISTORY_QUERY_ROOT, webDownloadCanReselect, webDownloadContinueHint, webDownloadIsActive, webDownloadPollInterval, webDownloadProgress, webDownloadQualityLabel, webDownloadRetryStatus, webDownloadStatusLabel, webDownloadStatusTone, webDownloadVariantLabel } from '../lib/webDownloads'
 import type { DownloadReselection, MagnetProbePayload, MagnetSelectionPayload, RelatedRef, SiteSettings, WebDownloadBatch, WebDownloadJob, WebDownloadListPayload, WorkMagnet, WorkResult, WorkSource, WorkSourceDetails } from '../types'
-import { canonicalMagnetAction, isPrivateTorrentMagnet, magnetDownloadAddedMessage, magnetDownloadRequest, sourceName, type DownloadState, uniqueSampleImages, WorkMagnetList, workCover } from './WorkUi'
+import {
+  canonicalMagnetAction,
+  isPrivateTorrentMagnet,
+  loadMagnetSort,
+  MagnetSortSelect,
+  type MagnetSort,
+  magnetDownloadAddedMessage,
+  magnetDownloadRequest,
+  sourceName,
+  type DownloadState,
+  uniqueSampleImages,
+  WorkMagnetList,
+  workCover,
+} from './WorkUi'
 import { t } from '../lib/i18n'
 import { artworkUrls, DetailGalleries, DetailImage, readyArtworkSources } from './DetailArtwork'
 import '../styles/detail.css'
@@ -439,6 +452,7 @@ export function DetailPage() {
   const [activeSourceSelection, setActiveSourceSelection] = useState({ workId: '', sourceId: '' })
   const [imageRetry, setImageRetry] = useState(0)
   const [downloadStates, setDownloadStates] = useState<Record<string, DownloadState>>({})
+  const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
   const [probeId, setProbeId] = useState('')
   const [probeOwnerWorkId, setProbeOwnerWorkId] = useState(workId)
   const [probeSeed, setProbeSeed] = useState<MagnetProbePayload | null>(null)
@@ -1256,6 +1270,9 @@ export function DetailPage() {
             <span>{t('{count} 条去重资源', { count: work.magnets.length })}</span>
           </div>
           <div className="detail-section-actions">
+            {work.magnets.length > 1 ? (
+              <MagnetSortSelect value={magnetSort} onChange={setMagnetSort} />
+            ) : null}
             <Button
               type="button"
               size="small"
@@ -1294,6 +1311,7 @@ export function DetailPage() {
           magnets={work.magnets}
           sites={sites}
           states={downloadStates}
+          sort={magnetSort}
           probeItems={probeItems}
           selectionItems={selectionItems}
           onDownload={(magnet) => void addDownload(magnet)}

@@ -39,7 +39,14 @@ import { QuickWebDownload } from './QuickWebDownload'
 import { SearchResultCard } from './SearchResultCard'
 import { SearchSourceSummary, summarizeSources } from './SearchSourceSummary'
 import '../styles/search.css'
-import { type DownloadState, magnetDownloadAddedMessage, magnetDownloadRequest } from './WorkUi'
+import {
+  type DownloadState,
+  loadMagnetSort,
+  MagnetSortSelect,
+  type MagnetSort,
+  magnetDownloadAddedMessage,
+  magnetDownloadRequest,
+} from './WorkUi'
 import { t } from '../lib/i18n'
 
 const WebCatalogWorkspace = lazy(() => recoverableImport(
@@ -409,6 +416,7 @@ export function SearchPage() {
   const [minimumRating, setMinimumRating] = useState(initialParams.get('min_rating')?.trim() ?? '')
   const [continuationLimit, setContinuationLimit] = useState(200)
   const [resultSort, setResultSort] = useState<ResultSort>(() => routeResultSort(initialParams))
+  const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
   const [match, setMatch] = useState<SearchMatch>(() => (
     isResultsRoute ? routeMatch(initialParams) : storedPreferences.exactMatch ? 'exact' : 'auto'
   ))
@@ -1367,6 +1375,9 @@ export function SearchPage() {
                       .map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
                   </select>
                 </Field>
+                <Field label={t('种子排序')} className="result-magnet-sort-filter">
+                  <MagnetSortSelect value={magnetSort} onChange={setMagnetSort} showLabel={false} />
+                </Field>
                 <div className="result-translation-controls">
                   <Button
                     type="button"
@@ -1483,6 +1494,7 @@ export function SearchPage() {
                       detailState={{ work: result, returnTo: detailTarget.returnTo, fromSearch: true }}
                       rating={fivePointRating(result, javDbSourceIds)}
                       downloadStates={downloadStates}
+                      magnetSort={magnetSort}
                       onDownload={(magnet) => void addDownload(result, magnet)}
                       onOpenDownloads={() => navigate('/downloads')}
                     />

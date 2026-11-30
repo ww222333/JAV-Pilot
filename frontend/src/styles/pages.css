@@ -710,6 +710,10 @@
   flex-wrap: wrap;
 }
 
+.detail-section-actions > .work-magnet-sort {
+  margin-inline-end: 4px;
+}
+
 .detail-section-heading > div {
   display: flex;
   align-items: baseline;
