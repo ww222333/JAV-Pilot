@@ -28,6 +28,10 @@ from ..indexers.avbase import AvBaseIndexer
 from ..indexers.fc2db import Fc2DbIndexer
 from ..indexers.jackett import bundled_torznab_indexer
 from ..indexers.torznab import TorznabConfig, TorznabIndexer
+from ..indexers.torznab_private import (
+    PrivateTorznabIndexer,
+    TorznabConfig as PrivateTorznabConfig,
+)
 from ..core.models import (
     MagnetGroup,
     MagnetInfo,
@@ -108,20 +112,24 @@ def default_indexers(settings: dict | None = None) -> dict[str, Indexer]:
             registry[site_id] = _METADATA_INDEXERS[profile](
                 base_url=base_url, source_id=site_id,
             )
-        elif profile in {"torznab", "torznab-private"}:
+        elif profile == "torznab":
+            # Official public Torznab only (byte-identical upstream module).
             config = site.get("torznab", {})
-            # Only the official public Torznab profile may fall back to the
-            # bundled Jackett (Sukebei / Tokyo). Private PT is always explicit.
-            if (
-                profile == "torznab"
-                and not config.get("endpoint")
-                and not config.get("api_key")
-            ):
+            if not config.get("endpoint") and not config.get("api_key"):
                 registry[site_id] = bundled_torznab_indexer(
                     site_id, site.get("name", site_id), config, bundled,
                 )
                 continue
             registry[site_id] = TorznabIndexer(TorznabConfig(
+                endpoint=config["endpoint"], api_key=config["api_key"],
+                source_id=site_id, display_name=site.get("name", site_id),
+                pinned_addresses=tuple(config.get("pinned_addresses", [])),
+                categories=tuple(config.get("categories", [])),
+            ))
+        elif profile == "torznab-private":
+            # 9th parser: private PT only — never shares code with official torznab.
+            config = site.get("torznab", {})
+            registry[site_id] = PrivateTorznabIndexer(PrivateTorznabConfig(
                 endpoint=config["endpoint"], api_key=config["api_key"],
                 source_id=site_id, display_name=site.get("name", site_id),
                 pinned_addresses=tuple(config.get("pinned_addresses", [])),
@@ -209,8 +217,9 @@ def search(
     errors: dict[str, str] = {}
     skipped: dict[str, str] = {}
     jobs: dict[str, Indexer] = {}
+    _torrent_types = (TorznabIndexer, PrivateTorznabIndexer)
     torrent_only = all(
-        isinstance(registry.get(source), TorznabIndexer) for source in selected
+        isinstance(registry.get(source), _torrent_types) for source in selected
     )
 
     for source in selected:
@@ -223,7 +232,7 @@ def search(
             reason is None
             and not include_torrent_sources
             and not torrent_only
-            and isinstance(indexer, TorznabIndexer)
+            and isinstance(indexer, _torrent_types)
         ):
             reason = "未开启解析磁链"
         if reason is not None:
@@ -246,7 +255,7 @@ def search(
     supplementary = frozenset(
         source
         for source, indexer in jobs.items()
-        if isinstance(indexer, TorznabIndexer)
+        if isinstance(indexer, _torrent_types)
     )
     if supplementary == frozenset(jobs):
         supplementary = frozenset()

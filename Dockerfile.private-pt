@@ -11,17 +11,19 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.4
+ARG PT_VERSION=0.3.16-pt.5
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
 COPY jav_pilot/__init__.py /app/jav_pilot/__init__.py
 COPY jav_pilot/api/routes/settings.py /app/jav_pilot/api/routes/settings.py
 COPY jav_pilot/api/routes/system.py /app/jav_pilot/api/routes/system.py
+COPY jav_pilot/api/services/enrichment.py /app/jav_pilot/api/services/enrichment.py
 COPY jav_pilot/config/schema.py /app/jav_pilot/config/schema.py
 COPY jav_pilot/config/source_catalog.py /app/jav_pilot/config/source_catalog.py
 COPY jav_pilot/config/settings.py /app/jav_pilot/config/settings.py
 COPY jav_pilot/indexers/torznab.py /app/jav_pilot/indexers/torznab.py
+COPY jav_pilot/indexers/torznab_private.py /app/jav_pilot/indexers/torznab_private.py
 COPY jav_pilot/api/services/torrents.py /app/jav_pilot/api/services/torrents.py
 COPY jav_pilot/search/engine.py /app/jav_pilot/search/engine.py
 COPY jav_pilot/torrent/qbittorrent.py /app/jav_pilot/torrent/qbittorrent.py

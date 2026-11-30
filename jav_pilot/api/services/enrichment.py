@@ -21,6 +21,7 @@ from ...indexers import Fc2Indexer, JavBusIndexer, JavDbIndexer
 from ...indexers.html_parsers import merge_magnet_info
 from ...indexers.metadata_catalog import MetadataCatalogIndexer
 from ...indexers.torznab import TorznabIndexer
+from ...indexers.torznab_private import PrivateTorznabIndexer
 from ...search.engine import merge_work_records, sanitize_source_error
 from .. import state
 from .search_stream import work_cache_key
@@ -179,7 +180,10 @@ def _enrich_stream_result(
     if cancelled is not None and cancelled():
         return result
     indexer = registry.get(result.source)
-    if isinstance(indexer, (Fc2Indexer, MetadataCatalogIndexer, TorznabIndexer)):
+    if isinstance(
+        indexer,
+        (Fc2Indexer, MetadataCatalogIndexer, TorznabIndexer, PrivateTorznabIndexer),
+    ):
         enriched = indexer.enrich_results(
             (result,),
             bounds,
