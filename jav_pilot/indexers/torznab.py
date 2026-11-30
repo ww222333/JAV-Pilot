@@ -234,6 +234,7 @@ class TorznabIndexer(Indexer):
                     continue
                 if magnet.info_hash != declared:
                     continue
+            listing_id_early = _listing_identity(item)
             if magnet is None and torrent_url and download_budget:
                 download_budget -= 1
                 metadata["magnet_checked"] = True
@@ -247,7 +248,11 @@ class TorznabIndexer(Indexer):
                     magnet = (
                         _safe_magnet(download.magnet, title, self.config.api_key)
                         if download.magnet
-                        else parse_torrent(download.body, secret=self.config.api_key)
+                        else parse_torrent(
+                            download.body,
+                            secret=self.config.api_key,
+                            listing_id=listing_id_early,
+                        )
                     )
                 except (TorznabError, MagnetError):
                     metadata["magnet_error"] = "索引种子文件解析失败，尚未验证可下载性"
@@ -287,6 +292,9 @@ class TorznabIndexer(Indexer):
                 "reported_at": observed,
                 "verified_by_qb": False,
             }
+            listing_id = _listing_identity(item)
+            item_type = _text(item.findtext("type"), 32).casefold()
+            is_private_item = item_type == "private" or bool(listing_id)
             if magnet is not None:
                 size = _integer(
                     attributes.get("size") or item.findtext("size"), maximum=10**16
@@ -300,11 +308,24 @@ class TorznabIndexer(Indexer):
                         ),
                         None,
                     )
-                badges = (
-                    (f"索引报告 {seeders} 做种 · 未实测",)
-                    if seeders is not None
-                    else ()
-                )
+                badge_parts: list[str] = []
+                if seeders is not None:
+                    badge_parts.append(f"索引报告 {seeders} 做种 · 未实测")
+                factor = attributes.get("downloadvolumefactor")
+                if factor is not None and str(factor).strip() != "":
+                    try:
+                        factor_value = float(factor)
+                    except ValueError:
+                        factor_value = None
+                    if factor_value == 0:
+                        badge_parts.append("免费下载")
+                    elif factor_value is not None and factor_value < 1:
+                        badge_parts.append(f"{factor_value:g}x 下载")
+                if listing_id:
+                    badge_parts.append(f"种子 #{listing_id}")
+                badges = tuple(badge_parts)
+                if is_private_item and listing_id:
+                    magnet = _with_private_listing(magnet, listing_id)
                 magnet = replace(
                     magnet,
                     reported_size_bytes=size or magnet.reported_size_bytes,
@@ -313,9 +334,19 @@ class TorznabIndexer(Indexer):
                     reported_leechers=leechers,
                     reported_at=observed,
                 )
-                identity = magnet.info_hash
+                # Private tracker listings with the same title/hash are still
+                # distinct torrents (freeleech vs normal, different ids).
+                identity = (
+                    f"listing:{listing_id}"
+                    if is_private_item and listing_id
+                    else magnet.info_hash
+                )
             else:
-                identity = title.casefold()
+                identity = (
+                    f"listing:{listing_id}"
+                    if listing_id
+                    else title.casefold()
+                )
             if identity in seen:
                 continue
             seen.add(identity)
@@ -522,7 +553,9 @@ def parse_torznab_feed(
     return tuple(root.findall("./channel/item")[:200])
 
 
-def parse_torrent(body: bytes, *, secret: str = "") -> MagnetInfo:
+def parse_torrent(
+    body: bytes, *, secret: str = "", listing_id: str | None = None
+) -> MagnetInfo:
     """Compute the v1 BTIH from the original bencoded info bytes, not a re-encode."""
     reader = _BencodeReader(body)
     payload = reader.read()
@@ -581,14 +614,17 @@ def parse_torrent(body: bytes, *, secret: str = "") -> MagnetInfo:
     if is_private:
         # Keep the original .torrent for qB; a public-style magnet would drop
         # the private access contract (passkey trackers).
+        clean_listing = str(listing_id or "").strip() or None
         try:
             from jav_pilot.torrent.private_cache import store_torrent
 
-            store_torrent(info_hash, body)
+            store_torrent(info_hash, body, listing_id=clean_listing)
         except Exception:
             pass
         pairs = [("xt", "urn:btih:" + info_hash), ("dn", name), ("xl", str(size))]
         magnet = _safe_magnet("magnet:?" + urlencode(pairs), name, secret)
+        if clean_listing:
+            magnet = _with_private_listing(magnet, clean_listing)
         return replace(magnet, exact_length=size)
     trackers: list[str] = []
     announce = _torrent_text(payload.get(b"announce"))
@@ -899,7 +935,63 @@ def _safe_magnet(uri: str, title: str, secret: str) -> MagnetInfo:
         for tracker in parsed.trackers[:32]
         if _safe_tracker(tracker, secret)
     )
+    listing = _first_param(parsed.params, "x.ptlisting")
+    if listing and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", listing):
+        pairs.append(("x.ptlisting", listing))
     return parse_magnet("magnet:?" + urlencode(pairs))
+
+
+def _listing_identity(item: ET.Element) -> str | None:
+    """Stable private-tracker listing id (distinct torrents can share a title)."""
+    for value in (
+        item.findtext("guid", ""),
+        item.findtext("comments", ""),
+        item.findtext("link", ""),
+    ):
+        text = _text(value, 2048)
+        if not text:
+            continue
+        match = re.search(r"[?&]id=(\d{1,12})\b", text, re.I)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _with_private_listing(magnet: MagnetInfo, listing_id: str) -> MagnetInfo:
+    clean = str(listing_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", clean):
+        return magnet
+    if _first_param(magnet.params, "x.ptlisting") == clean:
+        return magnet
+    pairs = [("xt", "urn:btih:" + magnet.info_hash)]
+    if magnet.display_name:
+        pairs.append(("dn", magnet.display_name[:1000]))
+    if magnet.exact_length is not None and 0 < magnet.exact_length <= 10**16:
+        pairs.append(("xl", str(magnet.exact_length)))
+    pairs.extend(("tr", tracker) for tracker in magnet.trackers[:32])
+    pairs.append(("x.ptlisting", clean))
+    try:
+        enriched = parse_magnet("magnet:?" + urlencode(pairs))
+    except MagnetError:
+        return magnet
+    return replace(
+        enriched,
+        exact_length=magnet.exact_length,
+        reported_size_text=magnet.reported_size_text,
+        reported_size_bytes=magnet.reported_size_bytes,
+        badges=magnet.badges,
+        reported_seeders=magnet.reported_seeders,
+        reported_leechers=magnet.reported_leechers,
+        reported_at=magnet.reported_at,
+    )
+
+
+def _first_param(params: dict[str, list[str]], key: str) -> str | None:
+    values = params.get(key) or []
+    if not values:
+        return None
+    value = str(values[0] or "").strip()
+    return value or None
 
 
 def _safe_tracker(value: str, secret: str) -> bool:

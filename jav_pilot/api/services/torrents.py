@@ -166,7 +166,10 @@ def submit_qb_download(
         from ...torrent.magnet import parse_magnet
         from ...torrent.private_cache import load_torrent
 
-        cached = load_torrent(parse_magnet(request.magnet).info_hash)
+        parsed_magnet = parse_magnet(request.magnet)
+        listing_values = (parsed_magnet.params or {}).get("x.ptlisting") or []
+        listing_id = str(listing_values[0] or "").strip() if listing_values else None
+        cached = load_torrent(parsed_magnet.info_hash, listing_id=listing_id)
         if cached:
             result = downloader.add_torrent_file(
                 cached, request, before_submit=before_submit

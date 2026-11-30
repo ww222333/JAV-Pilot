@@ -1169,10 +1169,19 @@ class _WorkBuilder:
             info_hash = str(magnet.info_hash or "").strip().lower()
             if not info_hash:
                 continue
-            builder = self.magnets.get(info_hash)
+            # Private tracker listings can share an infohash (same files,
+            # different freeleech / torrent id). Keep them as separate rows.
+            listing_values = (magnet.params or {}).get("x.ptlisting") or []
+            listing_id = str(listing_values[0] or "").strip() if listing_values else ""
+            group_key = (
+                f"{info_hash}:{listing_id}"
+                if listing_id
+                else info_hash
+            )
+            builder = self.magnets.get(group_key)
             if builder is None:
-                builder = _MagnetBuilder(info_hash=info_hash)
-                self.magnets[info_hash] = builder
+                builder = _MagnetBuilder(info_hash=group_key)
+                self.magnets[group_key] = builder
             builder.add(source_id, magnet)
 
     def build(self) -> WorkResult:
