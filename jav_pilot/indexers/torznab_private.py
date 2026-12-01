@@ -54,6 +54,15 @@ _PLACEHOLDER_ACTIVITY_SOURCES = frozenset(
     {"onejav", "freejavtorrent", "freejav", "fjt"}
 )
 _URL_IN_TEXT_RE = re.compile(r"(?:https?|wss?|ftp)://\S+", re.IGNORECASE)
+_TRANSIENT_TRANSPORT = (
+    TimeoutError,
+    ConnectionError,
+    ConnectionResetError,
+    BrokenPipeError,
+    socket.timeout,
+    http.client.IncompleteRead,
+    http.client.RemoteDisconnected,
+)
 
 
 class TorznabError(FetchError):
@@ -274,9 +283,12 @@ class PrivateTorznabIndexer(Indexer):
                 download_budget -= 1
                 metadata["magnet_checked"] = True
                 try:
+                    # Jackett /dl waits on the tracker; keep a dedicated budget so
+                    # the shared search deadline does not abort mid-download.
+                    download_deadline = max(deadline, time.monotonic() + 40.0)
                     download = self._request(
                         urljoin(self.config.endpoint, torrent_url),
-                        deadline,
+                        download_deadline,
                         _MAX_TORRENT_BYTES,
                         download=True,
                     )
@@ -778,7 +790,12 @@ def _request_bytes(
     initial_origin = _origin(url)
     if initial_origin != configured_origin and not download:
         raise TorznabError("Torznab request left its configured service")
-    for _ in range(3):
+    if download:
+        # Tracker-backed /dl fetches often need longer than a search page.
+        deadline = max(deadline, time.monotonic() + 40.0)
+    redirects = 0
+    transport_attempts = 0
+    while redirects < 3 and transport_attempts < 4:
         parsed = _checked_url(url)
         service_request = _origin(url) == configured_origin
         # Jackett /dl often 302s to the tracker CDN. That hop is public HTTPS and
@@ -788,6 +805,12 @@ def _request_bytes(
                 url, deadline=deadline, max_bytes=max_bytes
             )
         is_jackett_dl = bool(re.search(r"(?:^|/)dl/", parsed.path or ""))
+        if download and service_request and is_jackett_dl:
+            # Prefer urllib on the LAN Jackett hop: no env proxy, no watchdog abort
+            # that looks like RemoteDisconnected when Jackett is slow upstream.
+            return _lan_jackett_download(
+                config, url, deadline=deadline, max_bytes=max_bytes
+            )
         pairs = parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=64)
         if service_request:
             if is_jackett_dl and download:
@@ -832,29 +855,42 @@ def _request_bytes(
         response = None
         watchdog = None
         try:
-            connection.connect()
-            transport_socket = connection.sock
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TorznabError("Torznab request timed out")
-            # A per-read timeout alone permits slow header/body trickles to
-            # exceed the overall search budget. Interrupt the pinned socket
-            # at the absolute deadline as well, then cancel the bounded timer.
-            watchdog = threading.Timer(
-                remaining, _abort_socket, args=(transport_socket,)
-            )
-            watchdog.daemon = True
-            watchdog.start()
-            connection.request(
-                "GET",
-                target,
-                headers={
-                    "Accept": "application/x-bittorrent,application/rss+xml,application/xml,*/*",
-                    "Accept-Encoding": "identity",
-                    "User-Agent": "JAV-Pilot/Torznab",
-                },
-            )
-            response = connection.getresponse()
+            try:
+                connection.connect()
+                transport_socket = connection.sock
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TorznabError("Torznab request timed out")
+                # A per-read timeout alone permits slow header/body trickles to
+                # exceed the overall search budget. Interrupt the pinned socket
+                # at the absolute deadline as well, then cancel the bounded timer.
+                watchdog = threading.Timer(
+                    remaining, _abort_socket, args=(transport_socket,)
+                )
+                watchdog.daemon = True
+                watchdog.start()
+                connection.request(
+                    "GET",
+                    target,
+                    headers={
+                        "Accept": "application/x-bittorrent,application/rss+xml,application/xml,*/*",
+                        "Accept-Encoding": "identity",
+                        "User-Agent": "JAV-Pilot/Torznab",
+                    },
+                )
+                response = connection.getresponse()
+            except _TRANSIENT_TRANSPORT as exc:
+                # Jackett drops idle/concurrent LAN sockets under load; retry a
+                # couple of times before surfacing "暂时无法访问".
+                if not service_request or transport_attempts >= 2:
+                    raise TorznabError(
+                        f"Torznab request failed ({_transport_error_message(exc)})"
+                    ) from None
+                transport_attempts += 1
+                pause = min(0.35 * transport_attempts, max(0.0, deadline - time.monotonic()) / 4)
+                if pause > 0:
+                    time.sleep(pause)
+                continue
             if response.status in {301, 302, 303, 307, 308}:
                 location = response.getheader("Location", "")
                 if download and location.lower().startswith("magnet:?"):
@@ -872,6 +908,7 @@ def _request_bytes(
                             "Torznab cross-origin redirect was rejected"
                         )
                 url = redirected
+                redirects += 1
                 continue
             if response.status != 200:
                 raise TorznabError(f"Torznab HTTP {response.status}")
@@ -895,7 +932,21 @@ def _request_bytes(
                 # response is complete; the next read1() then returns b"".
                 if transport_socket is not None and transport_socket.fileno() != -1:
                     transport_socket.settimeout(remaining)
-                chunk = response.read1(min(64 * 1024, max_bytes + 1 - size))
+                try:
+                    chunk = response.read1(min(64 * 1024, max_bytes + 1 - size))
+                except _TRANSIENT_TRANSPORT as exc:
+                    if not service_request or transport_attempts >= 2:
+                        raise TorznabError(
+                            f"Torznab request failed ({_transport_error_message(exc)})"
+                        ) from None
+                    transport_attempts += 1
+                    pause = min(
+                        0.35 * transport_attempts,
+                        max(0.0, deadline - time.monotonic()) / 4,
+                    )
+                    if pause > 0:
+                        time.sleep(pause)
+                    break
                 if not chunk:
                     body = b"".join(chunks)
                     if download:
@@ -903,13 +954,17 @@ def _request_bytes(
                     return _Response(body=body)
                 chunks.append(chunk)
                 size += len(chunk)
-            raise TorznabError("Torznab response exceeds the byte limit")
+            else:
+                raise TorznabError("Torznab response exceeds the byte limit")
+            continue
         finally:
             if watchdog is not None:
                 watchdog.cancel()
             if response is not None:
                 response.close()
             connection.close()
+    if transport_attempts >= 3:
+        raise TorznabError("Torznab request failed (repeated transport disconnect)")
     raise TorznabError("Torznab redirect limit exceeded")
 
 
@@ -961,6 +1016,150 @@ def _transport_error_message(exc: BaseException) -> str:
     return text or "transport error"
 
 
+def _lan_jackett_download(
+    config: TorznabConfig, url: str, *, deadline: float, max_bytes: int
+) -> _Response:
+    """Fetch Jackett /dl on the LAN without env proxy or pinned-socket watchdogs.
+
+    Pinned sockets abort at the shared search deadline and surface that as
+    RemoteDisconnected when Jackett is still waiting on the tracker. urllib with
+    an explicit no-proxy opener lets the dedicated download budget finish.
+    """
+    configured_origin = _origin(config.endpoint)
+    current = url
+    opener = build_opener(ProxyHandler({}), _NoRedirect())
+    headers = {
+        "Accept": "application/x-bittorrent,application/rss+xml,application/xml,*/*",
+        "Accept-Encoding": "identity",
+        "User-Agent": "JAV-Pilot/Torznab",
+    }
+    redirects = 0
+    transport_attempts = 0
+    while redirects < 3 and transport_attempts < 4:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TorznabError("Torznab request timed out")
+        if current.lower().startswith("magnet:?"):
+            return _Response(magnet=current)
+        parsed = _checked_url(current)
+        if _origin(current) != configured_origin:
+            if _public_https_download_target(current):
+                return _proxy_https_download(
+                    current, deadline=deadline, max_bytes=max_bytes
+                )
+            raise TorznabError("Torznab cross-origin redirect was rejected")
+        host = parsed.hostname or ""
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        addresses = config.pinned_addresses or _service_addresses(host, port)
+        if not addresses:
+            raise TorznabError("Torznab request target is not allowed")
+        target = _jackett_dl_request_target(parsed, config.api_key)
+        # target is "/path?query"; join onto origin without re-encoding.
+        request_url = f"{parsed.scheme}://{parsed.netloc}{target}"
+        request = Request(request_url, headers=headers)
+        response = None
+        try:
+            try:
+                response = opener.open(request, timeout=remaining)
+            except HTTPError as exc:
+                if exc.code in {301, 302, 303, 307, 308}:
+                    location = exc.headers.get("Location") or ""
+                    try:
+                        exc.close()
+                    except Exception:
+                        pass
+                    if not location:
+                        raise TorznabError(
+                            "Torznab cross-origin redirect was rejected"
+                        ) from None
+                    if location.lower().startswith("magnet:?"):
+                        return _Response(magnet=location)
+                    redirected = urljoin(current, location)
+                    if _origin(redirected) != configured_origin:
+                        if _public_https_download_target(redirected):
+                            return _proxy_https_download(
+                                redirected, deadline=deadline, max_bytes=max_bytes
+                            )
+                        raise TorznabError(
+                            "Torznab cross-origin redirect was rejected"
+                        ) from None
+                    current = redirected
+                    redirects += 1
+                    continue
+                try:
+                    exc.close()
+                except Exception:
+                    pass
+                raise TorznabError(f"Torznab HTTP {exc.code}") from None
+            except (URLError, *_TRANSIENT_TRANSPORT) as exc:
+                reason = (
+                    exc.reason
+                    if isinstance(exc, URLError)
+                    and isinstance(exc.reason, BaseException)
+                    else exc
+                )
+                if transport_attempts >= 2:
+                    raise TorznabError(
+                        f"Torznab request failed ({_transport_error_message(reason)})"
+                    ) from None
+                transport_attempts += 1
+                pause = min(
+                    0.45 * transport_attempts,
+                    max(0.0, deadline - time.monotonic()) / 4,
+                )
+                if pause > 0:
+                    time.sleep(pause)
+                continue
+            encoding = str(
+                response.headers.get("Content-Encoding") or "identity"
+            ).lower()
+            if encoding not in {"", "identity"}:
+                raise TorznabError("Torznab response encoding is unsupported")
+            declared = response.headers.get("Content-Length")
+            if declared is not None:
+                size = _integer(declared, maximum=10**20)
+                if size is not None and size > max_bytes:
+                    raise TorznabError("Torznab response exceeds the byte limit")
+            chunks: list[bytes] = []
+            total = 0
+            while total <= max_bytes:
+                if deadline - time.monotonic() <= 0:
+                    raise TorznabError("Torznab request timed out")
+                try:
+                    chunk = response.read(min(64 * 1024, max_bytes + 1 - total))
+                except _TRANSIENT_TRANSPORT as exc:
+                    if transport_attempts >= 2:
+                        raise TorznabError(
+                            f"Torznab request failed ({_transport_error_message(exc)})"
+                        ) from None
+                    transport_attempts += 1
+                    pause = min(
+                        0.45 * transport_attempts,
+                        max(0.0, deadline - time.monotonic()) / 4,
+                    )
+                    if pause > 0:
+                        time.sleep(pause)
+                    break
+                if not chunk:
+                    body = b"".join(chunks)
+                    _ensure_torrent_payload(body)
+                    return _Response(body=body)
+                chunks.append(chunk)
+                total += len(chunk)
+            else:
+                raise TorznabError("Torznab response exceeds the byte limit")
+            continue
+        finally:
+            if response is not None:
+                try:
+                    response.close()
+                except Exception:
+                    pass
+    if transport_attempts >= 3:
+        raise TorznabError("Torznab request failed (repeated transport disconnect)")
+    raise TorznabError("Torznab redirect limit exceeded")
+
+
 def _proxy_https_download(
     url: str, *, deadline: float, max_bytes: int
 ) -> _Response:
@@ -972,7 +1171,9 @@ def _proxy_https_download(
         "Accept-Encoding": "identity",
         "User-Agent": "JAV-Pilot/Torznab",
     }
-    for _ in range(3):
+    redirects = 0
+    transport_attempts = 0
+    while redirects < 3 and transport_attempts < 4:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TorznabError("Torznab request timed out")
@@ -999,17 +1200,32 @@ def _proxy_https_download(
                     if location.lower().startswith("magnet:?"):
                         return _Response(magnet=location)
                     current = urljoin(current, location)
+                    redirects += 1
                     continue
                 try:
                     exc.close()
                 except Exception:
                     pass
                 raise TorznabError(f"Torznab HTTP {exc.code}") from None
-            except URLError as exc:
-                reason = exc.reason if isinstance(exc.reason, BaseException) else exc
-                raise TorznabError(
-                    f"Torznab request failed ({_transport_error_message(reason)})"
-                ) from None
+            except (URLError, *_TRANSIENT_TRANSPORT) as exc:
+                reason = (
+                    exc.reason
+                    if isinstance(exc, URLError)
+                    and isinstance(exc.reason, BaseException)
+                    else exc
+                )
+                if transport_attempts >= 2:
+                    raise TorznabError(
+                        f"Torznab request failed ({_transport_error_message(reason)})"
+                    ) from None
+                transport_attempts += 1
+                pause = min(
+                    0.45 * transport_attempts,
+                    max(0.0, deadline - time.monotonic()) / 4,
+                )
+                if pause > 0:
+                    time.sleep(pause)
+                continue
             encoding = str(response.headers.get("Content-Encoding") or "identity").lower()
             if encoding not in {"", "identity"}:
                 raise TorznabError("Torznab response encoding is unsupported")
@@ -1023,20 +1239,38 @@ def _proxy_https_download(
             while total <= max_bytes:
                 if deadline - time.monotonic() <= 0:
                     raise TorznabError("Torznab request timed out")
-                chunk = response.read(min(64 * 1024, max_bytes + 1 - total))
+                try:
+                    chunk = response.read(min(64 * 1024, max_bytes + 1 - total))
+                except _TRANSIENT_TRANSPORT as exc:
+                    if transport_attempts >= 2:
+                        raise TorznabError(
+                            f"Torznab request failed ({_transport_error_message(exc)})"
+                        ) from None
+                    transport_attempts += 1
+                    pause = min(
+                        0.45 * transport_attempts,
+                        max(0.0, deadline - time.monotonic()) / 4,
+                    )
+                    if pause > 0:
+                        time.sleep(pause)
+                    break
                 if not chunk:
                     body = b"".join(chunks)
                     _ensure_torrent_payload(body)
                     return _Response(body=body)
                 chunks.append(chunk)
                 total += len(chunk)
-            raise TorznabError("Torznab response exceeds the byte limit")
+            else:
+                raise TorznabError("Torznab response exceeds the byte limit")
+            continue
         finally:
             if response is not None:
                 try:
                     response.close()
                 except Exception:
                     pass
+    if transport_attempts >= 3:
+        raise TorznabError("Torznab request failed (repeated transport disconnect)")
     raise TorznabError("Torznab redirect limit exceeded")
 
 
