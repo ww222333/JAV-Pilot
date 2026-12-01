@@ -217,10 +217,11 @@ def search(
 ) -> SearchResponse:
     """Search the selected sources and aggregate them into works.
 
-    Torrent indexers only supply magnets: in an aggregate search their records
-    merge into works found by metadata sources and never decide a work's title,
-    first source, or a result slot ahead of metadata results. When magnets are
-    not requested (``include_torrent_sources=False``) they are skipped entirely
+    Official public Torznab (Sukebei/Tokyo) only supplies magnets: in a mixed
+    search those records merge into works found by metadata sources. Private PT
+    indexers are first-class discovery sources and keep their own result rows
+    even when JavBus/JavDB find nothing. When magnets are not requested
+    (``include_torrent_sources=False``) torrent sources are skipped entirely
     unless they are the only selected source.
     """
 
@@ -235,7 +236,10 @@ def search(
     errors: dict[str, str] = {}
     skipped: dict[str, str] = {}
     jobs: dict[str, Indexer] = {}
+    # Public + private torrent adapters (for skip / torrent-only checks).
     _torrent_types = (TorznabIndexer, PrivateTorznabIndexer)
+    # Only official public Torznab stays magnet-supplementary.
+    _supplementary_types = (TorznabIndexer,)
     torrent_only = all(
         isinstance(registry.get(source), _torrent_types) for source in selected
     )
@@ -285,7 +289,7 @@ def search(
     supplementary = frozenset(
         source
         for source, indexer in jobs.items()
-        if isinstance(indexer, _torrent_types)
+        if isinstance(indexer, _supplementary_types)
     )
     if supplementary == frozenset(jobs):
         supplementary = frozenset()
