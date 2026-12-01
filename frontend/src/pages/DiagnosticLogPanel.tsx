@@ -62,11 +62,11 @@ export function DiagnosticLogPanel({ active }: { active: boolean }) {
   const clearLogs = useMutation({
     mutationFn: () => api.clearDiagnosticLogs(),
     onSuccess: (payload) => {
-      toast.success(t('已清空 {count} 条日志', { count: payload.removed }))
+      toast.push(t('已清空 {count} 条日志', { count: payload.removed }), 'success')
       void queryClient.invalidateQueries({ queryKey: ['diagnostic-logs'] })
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : t('清空日志失败'))
+      toast.push(error instanceof Error ? error.message : t('清空日志失败'), 'error')
     },
   })
 
@@ -155,7 +155,7 @@ export function DiagnosticLogPanel({ active }: { active: boolean }) {
       ) : null}
 
       {logs.isLoading ? (
-        <SkeletonRows rows={4} />
+        <SkeletonRows count={4} />
       ) : !entries.length ? (
         <EmptyState
           title={t('暂无诊断日志')}
