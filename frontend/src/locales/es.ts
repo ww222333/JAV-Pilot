@@ -1762,7 +1762,6 @@ const messages: Record<string, string> = {
   "请输入 FC2 番号": "Introduce un código FC2",
   "测试全部 {done} / {total}": "Probando todo {done} / {total}",
   "测试全部站点": "Probar todos los sitios",
-  "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "Los códigos de prueba confirman que un sitio encuentra una obra real: el código JAV se usa para JavBus, JavDB, FANZA y los sitios de vídeo web, y el código FC2 para FC2, FC2DB. Si un campo está vacío, se usa un código de prueba integrado. Los códigos introducidos se guardan automáticamente al probar y también los usan los diagnósticos programados.",
   "无法读取诊断历史：{error}": "No se puede leer el historial de diagnóstico: {error}",
   "站点诊断状态": "Estado del diagnóstico de sitios",
   "{label} 分阶段状态": "Estado por etapas de {label}",
@@ -2370,8 +2369,9 @@ const messages: Record<string, string> = {
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "Busca primero un título; los fallos de magnets aparecerán aquí.",
   "RSS 订阅地址（可选）": "URL del feed RSS (opcional)",
   "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://sitio/rss?passkey=… o un enlace RSS de Jackett/Prowlarr",
-  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "Los indexadores PT privados van aparte de Sukebei/Tokyo. Debes indicar la URL Torznab y la clave API de Jackett/Prowlarr; no se usa el Jackett integrado. La URL RSS es opcional para suscripciones; suele incluir passkey: no compartas capturas.",
   "诊断日志": "Registros de diagnóstico",
+  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。固定 IP 请填 Jackett 主机（与 Torznab 地址一致），不要填代理地址。RSS 订阅地址可选；链接里常含 passkey，请勿截图外传。": "Los indexadores PT privados van aparte de Sukebei/Tokyo. Indica la URL Torznab y la clave API de Jackett/Prowlarr; no se usa el Jackett integrado. La IP fija debe ser el host de Jackett (igual que la URL Torznab), no el proxy. El RSS es opcional y suele incluir passkey: no compartas capturas.",
+  "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA、私有 PT 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "Los códigos de prueba confirman que un sitio encuentra una obra real: el código JAV para JavBus, JavDB, FANZA, PT privados y sitios Web; el FC2 para FC2/FC2DB. Si quedan vacíos se usan muestras. Los códigos se guardan al probar y en diagnósticos programados.",
 }
 
 export default messages

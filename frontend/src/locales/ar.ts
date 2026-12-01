@@ -1762,7 +1762,6 @@ const messages: Record<string, string> = {
   "请输入 FC2 番号": "أدخل رمز FC2",
   "测试全部 {done} / {total}": "اختبار الكل {done} / {total}",
   "测试全部站点": "اختبار كل المواقع",
-  "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "تؤكد رموز الاختبار أن الموقع يجد عملًا حقيقيًا: يُستخدم رمز JAV مع JavBus وJavDB وFANZA ومواقع فيديو Web، ويُستخدم رمز FC2 مع FC2 وFC2DB. يستخدم الحقل الفارغ رمز اختبار مدمجًا. تُحفظ الرموز المدخلة تلقائيًا عند الاختبار ويستخدمها التشخيص الدوري في الخلفية أيضًا.",
   "无法读取诊断历史：{error}": "تعذّرت قراءة سجل التشخيص: {error}",
   "站点诊断状态": "حالة تشخيص المواقع",
   "{label} 分阶段状态": "حالة {label} حسب المراحل",
@@ -2370,8 +2369,9 @@ const messages: Record<string, string> = {
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "ابحث عن عنوان أولاً؛ ستظهر هنا أسباب فشل تحليل المغناطيس.",
   "RSS 订阅地址（可选）": "عنوان موجز RSS (اختياري)",
   "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://site/rss?passkey=… أو رابط RSS من Jackett/Prowlarr",
-  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "فهرسة PT الخاصة منفصلة عن Sukebei/Tokyo الرسميين. يجب إدخال عنوان Torznab ومفتاح API من Jackett/Prowlarr؛ لا يُستخدم Jackett المدمج. عنوان RSS اختياري للاشتراك لاحقًا وغالبًا يحتوي على passkey—لا تشارك لقطات الشاشة.",
   "诊断日志": "سجلات التشخيص",
+  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。固定 IP 请填 Jackett 主机（与 Torznab 地址一致），不要填代理地址。RSS 订阅地址可选；链接里常含 passkey，请勿截图外传。": "فهرسة PT الخاصة منفصلة عن Sukebei/Tokyo. أدخل عنوان Torznab ومفتاح API من Jackett/Prowlarr؛ لا يُستخدم Jackett المدمج. الـ IP الثابت يجب أن يكون مضيف Jackett (نفس عنوان Torznab) وليس الوكيل. RSS اختياري وغالبًا يحوي passkey—لا تشارك لقطات الشاشة.",
+  "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA、私有 PT 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "أكواد الاختبار تؤكد أن الموقع يجد عملاً حقيقياً: رمز JAV لـ JavBus وJavDB وFANZA وPT الخاص ومواقع الويب؛ ورمز FC2 لـ FC2/FC2DB. الحقول الفارغة تستخدم عينات مدمجة. تُحفظ الأكواد عند الاختبار وفي التشخيص الدوري.",
 }
 
 export default messages

@@ -50,7 +50,7 @@ const CAPABILITY_LABELS: Record<SiteCapability, string> = {
   subtitle: t('字幕'),
 }
 
-const DIAGNOSTIC_SITES: Array<{ id: SiteDiagnosticSite; label: string; stages: SiteDiagnosticStage[] }> = [
+const BUILTIN_DIAGNOSTIC_SITES: Array<{ id: SiteDiagnosticSite; label: string; stages: SiteDiagnosticStage[] }> = [
   { id: 'javbus', label: 'JavBus', stages: ['configuration', 'dns', 'connection', 'search', 'detail', 'image'] },
   { id: 'javdb', label: 'JavDB', stages: ['configuration', 'dns', 'connection', 'search', 'detail', 'image'] },
   ...(['fc2', 'fanza', 'mgs', 'avbase', 'fc2db'] as const).map((id) => ({
@@ -64,6 +64,19 @@ const DIAGNOSTIC_SITES: Array<{ id: SiteDiagnosticSite; label: string; stages: S
   { id: 'xunlei', label: t('迅雷字幕'), stages: ['configuration', 'dns', 'connection', 'search'] },
   { id: 'subtitlecat', label: 'SubtitleCat', stages: ['configuration', 'dns', 'connection', 'search'] },
 ]
+
+const PRIVATE_PT_DIAGNOSTIC_STAGES: SiteDiagnosticStage[] = ['configuration', 'connection', 'search']
+
+function diagnosticSitesForSettings(sites: readonly SiteSettings[]): Array<{ id: SiteDiagnosticSite; label: string; stages: SiteDiagnosticStage[] }> {
+  const privatePt = sites
+    .filter((site) => site.enabled && site.parser_profile === 'torznab-private')
+    .map((site) => ({
+      id: site.id,
+      label: site.name?.trim() || site.id,
+      stages: PRIVATE_PT_DIAGNOSTIC_STAGES,
+    }))
+  return [...BUILTIN_DIAGNOSTIC_SITES, ...privatePt]
+}
 
 const DIAGNOSTIC_STAGE_LABELS: Record<SiteDiagnosticStage, string> = {
   configuration: t('配置'),
@@ -293,10 +306,14 @@ export function SitesPage() {
         return
       }
       const failedStages = outcome.payload?.results.filter((result) => !result.ok).length ?? 0
+      const label =
+        diagnosticSitesForSettings(settings.data?.settings.sites ?? draft?.sites ?? []).find(
+          (site) => site.id === outcome.site,
+        )?.label ?? outcome.site
       toast.push(
         failedStages
-          ? t('{value} 诊断完成，{failedStages} 个阶段异常', { value: siteLabel(outcome.site), failedStages })
-          : t('{value} 诊断通过', { value: siteLabel(outcome.site) }),
+          ? t('{value} 诊断完成，{failedStages} 个阶段异常', { value: label, failedStages })
+          : t('{value} 诊断通过', { value: label }),
         failedStages ? 'error' : 'success',
       )
     },
@@ -576,6 +593,7 @@ export function SitesPage() {
       </AdaptiveDisclosure>
       <AdaptiveDisclosure title={t('站点诊断')}>
       <SiteDiagnosticsPanel
+        sites={diagnosticSitesForSettings(settings.data?.settings.sites ?? draft?.sites ?? [])}
         codes={diagnosticCodes}
         onCodesChange={setDiagnosticCodes}
         statuses={diagnostics.data?.statuses ?? []}
@@ -588,7 +606,19 @@ export function SitesPage() {
         results={diagnosticResults}
         attempted={diagnosticAttempted}
         onProbe={(site) => probe.mutate({ mode: 'single', sites: [site] })}
-        onProbeAll={() => probe.mutate({ mode: 'all', sites: DIAGNOSTIC_SITES.filter((site) => settings.data?.settings.sites.some((saved) => saved.id === site.id && saved.enabled)).map((site) => site.id) })}
+        onProbeAll={() => {
+          const catalog = diagnosticSitesForSettings(settings.data?.settings.sites ?? draft?.sites ?? [])
+          probe.mutate({
+            mode: 'all',
+            sites: catalog
+              .filter((site) =>
+                (settings.data?.settings.sites ?? draft?.sites ?? []).some(
+                  (saved) => saved.id === site.id && saved.enabled,
+                ),
+              )
+              .map((site) => site.id),
+          })
+        }}
         onRetry={() => void diagnostics.refetch()}
       />
 
@@ -652,11 +682,8 @@ export function SitesPage() {
   )
 }
 
-function siteLabel(site: SiteDiagnosticSite) {
-  return DIAGNOSTIC_SITES.find((item) => item.id === site)?.label ?? site
-}
-
 function SiteDiagnosticsPanel({
+  sites,
   codes,
   onCodesChange,
   statuses,
@@ -672,6 +699,7 @@ function SiteDiagnosticsPanel({
   onProbeAll,
   onRetry,
 }: {
+  sites: Array<{ id: SiteDiagnosticSite; label: string; stages: SiteDiagnosticStage[] }>
   codes: { jav: string; fc2: string }
   onCodesChange: (value: { jav: string; fc2: string }) => void
   statuses: SiteDiagnosticStatus[]
@@ -725,7 +753,7 @@ function SiteDiagnosticsPanel({
               disabled={busy}
             />
           </Field>
-          <Button onClick={onProbeAll} disabled={busy || historyPending}>
+          <Button onClick={onProbeAll} disabled={busy || historyPending || !sites.length}>
             <RefreshCw className={progress?.mode === 'all' ? 'spin' : ''} aria-hidden="true" />
             {progress?.mode === 'all'
               ? t('测试全部 {done} / {total}', { done: progress.done, total: progress.total })
@@ -734,7 +762,7 @@ function SiteDiagnosticsPanel({
         </div>
       </header>
       <p className="site-diagnostic-hint">
-        {t('验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。')}
+        {t('验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA、私有 PT 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。')}
       </p>
       {error ? (
         <InlineNotice tone="danger" role="alert">
@@ -744,7 +772,7 @@ function SiteDiagnosticsPanel({
       ) : null}
       {loading ? <SkeletonRows count={3} /> : (
         <div className="site-diagnostic-list" role="list" aria-label={t('站点诊断状态')}>
-          {DIAGNOSTIC_SITES.map((site) => (
+          {sites.map((site) => (
             <div className="site-diagnostic-row" role="listitem" key={site.id}>
               <span className="site-diagnostic-name">{site.label}
                 {(() => {
@@ -965,7 +993,7 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
         <InlineNotice>{t('地址和 API 密钥都留空时使用内置 Jackett：自动读取密钥、添加索引，就绪前搜索会跳过此来源。')}</InlineNotice>
       ) : null}
       {site.parser_profile === 'torznab-private' ? (
-        <InlineNotice>{t('私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。')}</InlineNotice>
+        <InlineNotice>{t('私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。固定 IP 请填 Jackett 主机（与 Torznab 地址一致），不要填代理地址。RSS 订阅地址可选；链接里常含 passkey，请勿截图外传。')}</InlineNotice>
       ) : null}
       {site.id === 'subtitlecat' && subtitleSource ? (
         <InlineNotice>{t('SubtitleCat 的字幕由机器翻译生成，只在找不到人工字幕时使用。')}</InlineNotice>

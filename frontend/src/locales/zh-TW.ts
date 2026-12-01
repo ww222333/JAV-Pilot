@@ -1763,7 +1763,6 @@ const messages: Record<string, string> = {
   "请输入 FC2 番号": "請輸入 FC2 番號",
   "测试全部 {done} / {total}": "測試全部 {done} / {total}",
   "测试全部站点": "測試全部站點",
-  "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "驗收番號用來確認站點能查到一部真實作品：JAV 番號用於 JavBus、JavDB、FANZA 和 Web 影片站點，FC2 番號用於 FC2、FC2DB。 留空時使用內建驗收番號。輸入的番號會在測試時自動儲存，後台定時診斷也會使用。",
   "无法读取诊断历史：{error}": "無法讀取診斷歷史：{error}",
   "站点诊断状态": "站點診斷狀態",
   "{label} 分阶段状态": "{label} 分階段狀態",
@@ -2371,8 +2370,9 @@ const messages: Record<string, string> = {
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "先搜尋一部作品；若磁力解析失敗，原因會記錄在這裡。",
   "RSS 订阅地址（可选）": "RSS 訂閱地址（可選）",
   "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://站點/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 連結",
-  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "私有 PT 索引與官方 Sukebei/Tokyo 種子索引分開；必須填寫 Jackett/Prowlarr 的站點 Torznab 地址和 API 金鑰，不使用內建 Jackett。RSS 訂閱地址可選，供後續訂閱拉取使用；連結裡常含 passkey，請勿截圖外傳。",
   "诊断日志": "診斷日誌",
+  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。固定 IP 请填 Jackett 主机（与 Torznab 地址一致），不要填代理地址。RSS 订阅地址可选；链接里常含 passkey，请勿截图外传。": "私有 PT 索引與官方 Sukebei/Tokyo 種子索引分開；必須填寫 Jackett/Prowlarr 的站點 Torznab 地址和 API 金鑰，不使用內建 Jackett。固定 IP 請填 Jackett 主機（與 Torznab 地址一致），不要填代理地址。RSS 訂閱地址可選；連結裡常含 passkey，請勿截圖外傳。",
+  "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA、私有 PT 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "驗收番號用來確認站點能查到一部真實作品：JAV 番號用於 JavBus、JavDB、FANZA、私有 PT 和 Web 影片站點，FC2 番號用於 FC2、FC2DB。留空時使用內建驗收番號。輸入的番號會在測試時自動保存，背景定時診斷也會使用。",
 }
 
 export default messages

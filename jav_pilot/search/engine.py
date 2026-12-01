@@ -31,6 +31,7 @@ from ..indexers.fc2db import Fc2DbIndexer
 from ..indexers.jackett import bundled_torznab_indexer
 from ..indexers.torznab import TorznabConfig, TorznabIndexer
 from ..indexers.torznab_private import (
+    PendingPrivateTorznabIndexer,
     PrivateTorznabIndexer,
     TorznabConfig as PrivateTorznabConfig,
 )
@@ -131,12 +132,27 @@ def default_indexers(settings: dict | None = None) -> dict[str, Indexer]:
         elif profile == "torznab-private":
             # 9th parser: private PT only — never shares code with official torznab.
             config = site.get("torznab", {})
-            registry[site_id] = PrivateTorznabIndexer(PrivateTorznabConfig(
-                endpoint=config["endpoint"], api_key=config["api_key"],
-                source_id=site_id, display_name=site.get("name", site_id),
-                pinned_addresses=tuple(config.get("pinned_addresses", [])),
-                categories=tuple(config.get("categories", [])),
-            ))
+            try:
+                registry[site_id] = PrivateTorznabIndexer(
+                    PrivateTorznabConfig(
+                        endpoint=config["endpoint"],
+                        api_key=config["api_key"],
+                        source_id=site_id,
+                        display_name=site.get("name", site_id),
+                        pinned_addresses=tuple(config.get("pinned_addresses", [])),
+                        categories=tuple(config.get("categories", [])),
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - keep other sources searchable
+                cleaned = sanitize_source_error(exc) or "私有 PT 索引配置无效"
+                record_diagnostic(
+                    level="error",
+                    component="source",
+                    event="source_config_invalid",
+                    message=cleaned,
+                    source_id=site_id,
+                )
+                registry[site_id] = PendingPrivateTorznabIndexer(site_id, cleaned)
     return registry
 
 
@@ -239,6 +255,18 @@ def search(
             reason = "未开启解析磁链"
         if reason is not None:
             skipped[source] = reason
+            if isinstance(indexer, PendingPrivateTorznabIndexer) or reason in {
+                "未开启解析磁链",
+            }:
+                record_diagnostic(
+                    level="warning",
+                    component="source",
+                    event="source_skipped",
+                    message=reason,
+                    source_id=source,
+                    detail=query,
+                    request_id=current_correlation_id(),
+                )
             continue
         jobs[source] = indexer
 

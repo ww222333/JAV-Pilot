@@ -118,7 +118,22 @@ export interface SiteSettings {
   }
 }
 
-export type SiteDiagnosticSite = 'javbus' | 'javdb' | 'fc2' | 'fanza' | 'mgs' | 'avbase' | 'fc2db' | 'jable' | 'missav' | 'av123' | 'javday' | 'xunlei' | 'subtitlecat'
+/** Built-in diagnostic targets, plus enabled private PT site ids (e.g. mteam). */
+export type SiteDiagnosticSite =
+  | 'javbus'
+  | 'javdb'
+  | 'fc2'
+  | 'fanza'
+  | 'mgs'
+  | 'avbase'
+  | 'fc2db'
+  | 'jable'
+  | 'missav'
+  | 'av123'
+  | 'javday'
+  | 'xunlei'
+  | 'subtitlecat'
+  | (string & {})
 
 export type SiteDiagnosticStage =
   | 'configuration'

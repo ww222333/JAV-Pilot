@@ -113,6 +113,9 @@ class TorznabConfig:
             literal = ipaddress.ip_address(parsed.hostname or "")
         except ValueError:
             literal = None
+        # LAN Jackett is often typed as http://192.168.x.x/... while "固定 IP"
+        # points at another machine (proxy/NAS). Endpoint IP is authoritative;
+        # mismatched pins used to hard-fail and wipe every PT search.
         if (
             literal is not None
             and self.pinned_addresses
@@ -122,9 +125,7 @@ class TorznabConfig:
                 for value in self.pinned_addresses
             }
         ):
-            raise TorznabError(
-                "Torznab literal endpoint does not match its address pins"
-            )
+            object.__setattr__(self, "pinned_addresses", (literal.compressed,))
 
 
 @dataclass(frozen=True, slots=True)

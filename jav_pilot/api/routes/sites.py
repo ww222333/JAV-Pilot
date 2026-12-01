@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from http import HTTPStatus
 
-from ...config.settings import SITE_DIAGNOSTIC_SITE_IDS, load_settings
+from ...config.settings import load_settings
 from ...core.guards import QueryError
 from ...sites.diagnostic_codes import (
     load_site_diagnostic_codes,
@@ -14,7 +14,10 @@ from ...sites.diagnostic_codes import (
 )
 from ...sites.diagnostic_store import SiteDiagnosticStoreError
 from ...sites.diagnostics import SiteDiagnosticService
-from ...sites.probe_adapters import build_site_probe_adapters
+from ...sites.probe_adapters import (
+    build_site_probe_adapters,
+    diagnostic_probe_site_ids,
+)
 from ...web_download.errors import WebDownloadError
 from ..base import BaseHandler
 from ..request import query_params, single_param
@@ -24,9 +27,11 @@ from ..services.site_diagnostics import site_diagnostic_store
 class SiteDiagnosticRoutes(BaseHandler):
     def _handle_site_diagnostics(self, query_string: str) -> None:
         try:
+            settings = load_settings()
+            allowed = diagnostic_probe_site_ids(settings)
             params = query_params(query_string)
             site = single_param(params, "site") or None
-            if site is not None and site not in SITE_DIAGNOSTIC_SITE_IDS:
+            if site is not None and site not in allowed:
                 raise QueryError("site diagnostic site is invalid")
             statuses = site_diagnostic_store().list(site=site)
         except QueryError as exc:
@@ -49,8 +54,9 @@ class SiteDiagnosticRoutes(BaseHandler):
     def _handle_site_diagnostic_probe(self) -> None:
         try:
             payload = self._read_json_body(16 * 1024)
+            settings = load_settings()
             site = str(payload.get("site") or "").strip().lower()
-            if site not in SITE_DIAGNOSTIC_SITE_IDS:
+            if site not in diagnostic_probe_site_ids(settings):
                 raise ValueError("site diagnostic site is invalid")
             if "jav_code" in payload or "fc2_code" in payload:
                 codes = normalize_diagnostic_codes(
@@ -72,7 +78,7 @@ class SiteDiagnosticRoutes(BaseHandler):
             store = site_diagnostic_store()
             service = SiteDiagnosticService(
                 store,
-                build_site_probe_adapters(load_settings(), codes),
+                build_site_probe_adapters(settings, codes),
             )
             results = service.probe_manual(site, stages=raw_stages)
             # The response replaces the client's diagnostics snapshot. Return all

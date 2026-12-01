@@ -1762,7 +1762,6 @@ const messages: Record<string, string> = {
   "请输入 FC2 番号": "FC2 の品番を入力してください",
   "测试全部 {done} / {total}": "全体をテスト中 {done} / {total}",
   "测试全部站点": "全サイトをテスト",
-  "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "検証用品番は、サイトで実在の作品を見つけられるか確認するためのものです。JAV 品番は JavBus・JavDB・FANZA・Web 動画サイトに、FC2 品番は FC2・FC2DB に使います。空欄の場合は内蔵の検証用品番を使用します。入力した品番はテスト時に自動保存され、バックグラウンドの定期診断でも使われます。",
   "无法读取诊断历史：{error}": "診断履歴を読み込めません：{error}",
   "站点诊断状态": "サイト診断の状態",
   "{label} 分阶段状态": "{label} の段階別の状態",
@@ -2370,8 +2369,9 @@ const messages: Record<string, string> = {
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "先に作品を検索してください。マグネット解析に失敗するとここに記録されます。",
   "RSS 订阅地址（可选）": "RSS 購読 URL（任意）",
   "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://サイト/rss?passkey=… または Jackett/Prowlarr の RSS リンク",
-  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "プライベート PT 索引は公式の Sukebei/Tokyo とは別です。Jackett/Prowlarr の Torznab URL と API キーが必須で、内蔵 Jackett は使いません。RSS URL は任意（後の購読用）で、passkey を含むことが多いので截図を共有しないでください。",
   "诊断日志": "診断ログ",
+  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。固定 IP 请填 Jackett 主机（与 Torznab 地址一致），不要填代理地址。RSS 订阅地址可选；链接里常含 passkey，请勿截图外传。": "プライベート PT は公式 Sukebei/Tokyo とは別です。Jackett/Prowlarr の Torznab URL と API キーが必須で、内蔵 Jackett は使いません。固定 IP は Jackett 本体（Torznab URL と同じホスト）を指定し、プロキシを書かないでください。RSS は任意で passkey を含むことが多いので截図を共有しないでください。",
+  "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA、私有 PT 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "受付番号で実在作品を見つけられるか確認します。JAV 番号は JavBus / JavDB / FANZA / プライベート PT / Web 動画サイト、FC2 番号は FC2 / FC2DB 向けです。空欄は内蔵サンプルを使い、入力値はテスト時に保存され定期診断でも使われます。",
 }
 
 export default messages

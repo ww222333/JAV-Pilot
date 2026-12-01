@@ -16,8 +16,13 @@ from ..net.http_client import FetchError
 from ..net.site_fetch import fetch_site_text
 from ..core.models import SearchBounds, SearchResult
 from ..net.network_guard import PublicHostResolver
-from ..config.settings import site_by_id
+from ..config.settings import SITE_DIAGNOSTIC_SITE_IDS, site_by_id
 from ..config.source_catalog import METADATA_CATALOG, SUBTITLE_CATALOG, WEB_CATALOG
+from ..indexers.torznab_private import (
+    PendingPrivateTorznabIndexer,
+    PrivateTorznabIndexer,
+    TorznabError as PrivateTorznabError,
+)
 from ..subtitles.providers import build_providers
 from ..subtitles.providers.base import ProviderError
 from ..search.engine import default_indexers
@@ -375,6 +380,32 @@ class _SubtitleSiteProbe(_ConfiguredProbe):
             raise SiteDiagnosticError(_SUBTITLE_ERROR_CODES[exc.kind]) from exc
 
 
+def private_pt_diagnostic_site_ids(settings: dict[str, object]) -> tuple[str, ...]:
+    """Enabled custom sites that use the private PT Torznab profile."""
+
+    ids: list[str] = []
+    sites = settings.get("sites", [])
+    if not isinstance(sites, list):
+        return ()
+    for site in sites:
+        if not isinstance(site, dict):
+            continue
+        site_id = str(site.get("id") or "").strip().lower()
+        if (
+            not site_id
+            or not site.get("enabled")
+            or str(site.get("parser_profile") or "") != "torznab-private"
+            or site_id in SITE_DIAGNOSTIC_SITE_IDS
+        ):
+            continue
+        ids.append(site_id)
+    return tuple(dict.fromkeys(ids))
+
+
+def diagnostic_probe_site_ids(settings: dict[str, object]) -> frozenset[str]:
+    return frozenset((*SITE_DIAGNOSTIC_SITE_IDS, *private_pt_diagnostic_site_ids(settings)))
+
+
 def build_site_probe_adapters(
     settings: dict[str, object],
     codes: SiteDiagnosticCodes | str | None,
@@ -431,7 +462,110 @@ def build_site_probe_adapters(
             ("configuration", "dns", "connection", "search"),
             probe.stage,
         ))
+    for site_id in private_pt_diagnostic_site_ids(settings):
+        code = codes.for_site(site_id)
+        probe = _PrivateTorznabSiteProbe(site_id, code, settings)
+        adapters.append(
+            FunctionalProbeAdapter(
+                site_id,
+                ("configuration", "connection", "search"),
+                probe.stage,
+            )
+        )
     return tuple(adapters)
+
+
+class _PrivateTorznabSiteProbe:
+    """Jackett/Prowlarr private PT endpoints (often LAN, not public DNS)."""
+
+    def __init__(
+        self, site_id: str, code: str | None, settings: dict[str, object]
+    ) -> None:
+        self.site_id = site_id
+        self.code = code or ""
+        self.settings = settings
+        self.site = site_by_id(site_id, settings)
+        self._indexer: PrivateTorznabIndexer | None = None
+        self._results: tuple[SearchResult, ...] | None = None
+
+    def stage(self, stage: str) -> None:
+        if stage == "configuration":
+            self.configuration()
+            return
+        if stage == "connection":
+            self.connection()
+            return
+        if stage == "search":
+            self.search()
+            return
+        raise SiteDiagnosticError("invalid_config")
+
+    def configuration(self) -> None:
+        if (
+            self.site is None
+            or not self.site.get("enabled")
+            or self.site.get("parser_profile") != "torznab-private"
+        ):
+            raise SiteDiagnosticError("invalid_config")
+        config = self.site.get("torznab")
+        if not isinstance(config, dict):
+            raise SiteDiagnosticError("invalid_config")
+        if not str(config.get("endpoint") or "").strip():
+            raise SiteDiagnosticError("invalid_config")
+        # load_settings() keeps the real key; public snapshots only expose
+        # api_key_configured and are not used for probes.
+        if not str(config.get("api_key") or "").strip():
+            raise SiteDiagnosticError("invalid_config")
+
+    def connection(self) -> None:
+        self.configuration()
+        indexer = default_indexers(self.settings).get(self.site_id)
+        if isinstance(indexer, PendingPrivateTorznabIndexer):
+            raise SiteDiagnosticError("invalid_config")
+        if not isinstance(indexer, PrivateTorznabIndexer):
+            raise SiteDiagnosticError("invalid_config")
+        self._indexer = indexer
+        try:
+            indexer.search(
+                self.code or "TEST",
+                SearchBounds(
+                    limit=1,
+                    page=1,
+                    max_pages=1,
+                    fetch_magnets=False,
+                    detail_limit=0,
+                    timeout_seconds=20.0,
+                    search_kind="keyword",
+                    match="fuzzy",
+                ).normalized(),
+            )
+        except PrivateTorznabError as exc:
+            raise SiteDiagnosticError(_upstream_error_code(str(exc))) from exc
+
+    def search(self) -> None:
+        self.connection()
+        assert self._indexer is not None
+        if not self.code:
+            raise SiteDiagnosticError("code_mismatch")
+        try:
+            results = self._indexer.search(
+                self.code,
+                SearchBounds(
+                    limit=5,
+                    page=1,
+                    max_pages=1,
+                    fetch_magnets=False,
+                    detail_limit=0,
+                    timeout_seconds=30.0,
+                    search_kind="code",
+                    match="exact",
+                ).normalized(),
+            )
+        except PrivateTorznabError as exc:
+            raise SiteDiagnosticError(_upstream_error_code(str(exc))) from exc
+        self._results = results
+        if not results:
+            raise SiteDiagnosticError("code_mismatch")
 
 
 def _web_provider_error_code(error: WebDownloadProviderError) -> str:
@@ -523,4 +657,8 @@ def _diagnostic_cover_url(metadata: dict[str, object]) -> str | None:
     return cover if isinstance(cover, str) and cover.strip() else None
 
 
-__all__ = ["build_site_probe_adapters"]
+__all__ = [
+    "build_site_probe_adapters",
+    "diagnostic_probe_site_ids",
+    "private_pt_diagnostic_site_ids",
+]

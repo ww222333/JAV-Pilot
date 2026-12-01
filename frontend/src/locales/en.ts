@@ -1763,7 +1763,6 @@ const messages: Record<string, string> = {
   "请输入 FC2 番号": "Enter an FC2 code",
   "测试全部 {done} / {total}": "Testing all {done} / {total}",
   "测试全部站点": "Test all sites",
-  "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "Test codes confirm a site can find a real work: the JAV code is used for JavBus, JavDB, FANZA and Web video sites, the FC2 code for FC2, FC2DB. An empty field uses a built-in test code. Entered codes are saved automatically when testing and are also used by scheduled background diagnostics.",
   "无法读取诊断历史：{error}": "Cannot read diagnostic history: {error}",
   "站点诊断状态": "Site diagnostic status",
   "{label} 分阶段状态": "{label} status by stage",
@@ -2371,8 +2370,9 @@ const messages: Record<string, string> = {
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "Search a title first; magnet parse failures will show up here.",
   "RSS 订阅地址（可选）": "RSS feed URL (optional)",
   "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://site/rss?passkey=… or a Jackett/Prowlarr RSS link",
-  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "Private PT indexers are separate from official Sukebei/Tokyo torrent indexes. You must set the site Torznab URL and API key from Jackett/Prowlarr; bundled Jackett is not used. The RSS feed URL is optional for later subscription pulls; it often contains a passkey—do not share screenshots.",
   "诊断日志": "Diagnostic logs",
+  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。固定 IP 请填 Jackett 主机（与 Torznab 地址一致），不要填代理地址。RSS 订阅地址可选；链接里常含 passkey，请勿截图外传。": "Private PT indexers are separate from official Sukebei/Tokyo. Set the Jackett/Prowlarr Torznab URL and API key; bundled Jackett is not used. Pin the Jackett host IP (same as the Torznab URL host), not your proxy. RSS is optional and often includes a passkey—do not share screenshots.",
+  "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA、私有 PT 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "Test codes confirm a site can find a real work: the JAV code is used for JavBus, JavDB, FANZA, private PT and Web video sites; the FC2 code for FC2/FC2DB. Empty fields use built-in samples. Entered codes are saved when testing and used by scheduled diagnostics.",
 }
 
 export default messages

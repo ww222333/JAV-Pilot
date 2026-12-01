@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.30
+ARG PT_VERSION=0.3.16-pt.31
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -22,6 +22,7 @@ COPY jav_pilot/core/diagnostic_log.py /app/jav_pilot/core/diagnostic_log.py
 COPY jav_pilot/api/handler.py /app/jav_pilot/api/handler.py
 COPY jav_pilot/api/routes/diagnostics.py /app/jav_pilot/api/routes/diagnostics.py
 COPY jav_pilot/api/routes/settings.py /app/jav_pilot/api/routes/settings.py
+COPY jav_pilot/api/routes/sites.py /app/jav_pilot/api/routes/sites.py
 COPY jav_pilot/api/routes/system.py /app/jav_pilot/api/routes/system.py
 COPY jav_pilot/api/routes/watching.py /app/jav_pilot/api/routes/watching.py
 COPY jav_pilot/api/routes/downloads.py /app/jav_pilot/api/routes/downloads.py
@@ -43,6 +44,7 @@ COPY jav_pilot/indexers/torznab.py /app/jav_pilot/indexers/torznab.py
 COPY jav_pilot/indexers/torznab_private.py /app/jav_pilot/indexers/torznab_private.py
 COPY jav_pilot/search/engine.py /app/jav_pilot/search/engine.py
 COPY jav_pilot/search/cover_proxy.py /app/jav_pilot/search/cover_proxy.py
+COPY jav_pilot/sites/probe_adapters.py /app/jav_pilot/sites/probe_adapters.py
 COPY jav_pilot/sites/smoke_adapters.py /app/jav_pilot/sites/smoke_adapters.py
 COPY jav_pilot/torrent/qbittorrent.py /app/jav_pilot/torrent/qbittorrent.py
 COPY jav_pilot/torrent/completed.py /app/jav_pilot/torrent/completed.py
