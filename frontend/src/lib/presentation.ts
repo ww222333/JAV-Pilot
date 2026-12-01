@@ -144,6 +144,12 @@ const SERVICE_MESSAGE_LABELS: Array<[RegExp, string]> = [
   [/^qBittorrent path must be an absolute POSIX container path$/i, t('路径必须是以 / 开头的绝对路径')],
   [/^media library (?:id|category) (?:is invalid|must be unique|was not found|is required)/i, t('媒体库 ID 或分类无效；分类必填且不能重复')],
   [/^library (?:mount root|browse path)/i, t('无法浏览该挂载目录，请检查 compose 挂载与路径')],
+  [/^Torznab cross-origin redirect was rejected$/i, t('Jackett 下载跳转到外部地址被拦截；若索引器开启了跳转下载，请改为代理下载或更新到最新 PT 版')],
+  [/^Torznab HTTP (\d+)$/i, t('Jackett 下载种子返回 HTTP $1，请检查索引器登录与 apikey')],
+  [/^Jackett returned an empty download$/i, t('Jackett 下载结果为空，请在 Jackett 里测试该索引器下载')],
+  [/^Jackett returned a non-torrent response$/i, t('Jackett 返回的不是种子文件（可能是登录失效或错误页）')],
+  [/^Jackett download is not a bencoded torrent$/i, t('Jackett 下载内容无法识别为种子文件')],
+  [/^索引种子文件解析失败/i, t('索引种子文件解析失败')],
 ]
 
 export function translateServiceMessage(message: string): string | null {

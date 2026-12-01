@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import http.client
 import ipaddress
 import re
@@ -16,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable
-from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
 from jav_pilot.core.catalog_code import canonical_catalog_code, normalize_catalog_code
 from jav_pilot.core.guards import looks_like_catalog_query, normalize_query
@@ -234,14 +235,17 @@ class PrivateTorznabIndexer(Indexer):
                 entry.get("url", "") for entry in item.findall("enclosure")
             )
             for candidate in candidates:
-                if candidate.lower().startswith("magnet:?"):
+                clean_candidate = html.unescape(str(candidate or "")).strip()
+                if clean_candidate.lower().startswith("magnet:?"):
                     try:
-                        magnet = _safe_magnet(candidate, title, self.config.api_key)
+                        magnet = _safe_magnet(
+                            clean_candidate, title, self.config.api_key
+                        )
                     except MagnetError:
                         continue
                     break
-                if candidate and torrent_url is None:
-                    torrent_url = candidate
+                if clean_candidate and torrent_url is None:
+                    torrent_url = clean_candidate
             if magnet is None and declared_hash:
                 try:
                     magnet = _safe_magnet(
@@ -281,8 +285,13 @@ class PrivateTorznabIndexer(Indexer):
                             listing_id=listing_id_early,
                         )
                     )
-                except (TorznabError, MagnetError):
-                    metadata["magnet_error"] = "索引种子文件解析失败，尚未验证可下载性"
+                except (TorznabError, MagnetError) as exc:
+                    detail = str(exc).strip() or "unknown error"
+                    if len(detail) > 180:
+                        detail = detail[:177] + "..."
+                    metadata["magnet_error"] = (
+                        f"索引种子文件解析失败：{detail}"
+                    )
             if magnet is not None and not _compatible_identity(
                 title, magnet.display_name or ""
             ):
@@ -393,6 +402,8 @@ class PrivateTorznabIndexer(Indexer):
             # say "未知" while enrichment / first-pass fetch is still running.
             if magnet is not None:
                 magnet_hint = "available"
+            elif metadata.get("magnet_error"):
+                magnet_hint = "unavailable"
             elif torrent_url and (is_private_item or metadata.get("magnet_checked")):
                 magnet_hint = "available"
                 if torrent_url and "torrent_url" not in metadata:
@@ -764,19 +775,31 @@ def _request_bytes(
     for _ in range(3):
         parsed = _checked_url(url)
         service_request = _origin(url) == configured_origin
+        is_jackett_dl = bool(re.search(r"(?:^|/)dl/", parsed.path or ""))
         pairs = parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=64)
         if service_request:
-            pairs = [
-                (key, value) for key, value in pairs if key.lower() not in _SECRET_KEYS
-            ]
-            key_name = (
-                "jackett_apikey" if re.search(r"(?:^|/)dl/", parsed.path) else "apikey"
-            )
-            pairs.append((key_name, config.api_key))
+            if is_jackett_dl and download:
+                # Keep Jackett's signed path/file query bytes intact; only swap
+                # the API key. Re-encoding the whole query can break /dl/.
+                target = _jackett_dl_request_target(parsed, config.api_key)
+            else:
+                pairs = [
+                    (key, value)
+                    for key, value in pairs
+                    if key.lower() not in _SECRET_KEYS
+                ]
+                pairs.append(("apikey", config.api_key))
+                target = urlunsplit(
+                    ("", "", parsed.path or "/", urlencode(pairs), "")
+                )
         elif _contains_secret(url, config.api_key) or any(
             key.lower() in _SECRET_KEYS for key, _ in pairs
         ):
             raise TorznabError("External torrent URL contains credentials")
+        else:
+            target = urlunsplit(
+                ("", "", parsed.path or "/", parsed.query, "")
+            )
         host = parsed.hostname or ""
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         # The configured endpoint is administrator-chosen, like the qBittorrent
@@ -810,12 +833,11 @@ def _request_bytes(
             )
             watchdog.daemon = True
             watchdog.start()
-            target = urlunsplit(("", "", parsed.path or "/", urlencode(pairs), ""))
             connection.request(
                 "GET",
                 target,
                 headers={
-                    "Accept": "application/x-bittorrent,application/rss+xml,application/xml",
+                    "Accept": "application/x-bittorrent,application/rss+xml,application/xml,*/*",
                     "Accept-Encoding": "identity",
                     "User-Agent": "JAV-Pilot/Torznab",
                 },
@@ -826,8 +848,17 @@ def _request_bytes(
                 if download and location.lower().startswith("magnet:?"):
                     return _Response(magnet=location)
                 redirected = urljoin(url, location)
-                if not location or _origin(redirected) != initial_origin:
+                if not location:
                     raise TorznabError("Torznab cross-origin redirect was rejected")
+                # Some Jackett setups 302 /dl to the tracker CDN. Search stays
+                # same-origin; downloads may follow public HTTPS hops.
+                if _origin(redirected) != _origin(url):
+                    if not (
+                        download and _public_https_download_target(redirected)
+                    ):
+                        raise TorznabError(
+                            "Torznab cross-origin redirect was rejected"
+                        )
                 url = redirected
                 continue
             if response.status != 200:
@@ -854,7 +885,10 @@ def _request_bytes(
                     transport_socket.settimeout(remaining)
                 chunk = response.read1(min(64 * 1024, max_bytes + 1 - size))
                 if not chunk:
-                    return _Response(body=b"".join(chunks))
+                    body = b"".join(chunks)
+                    if download:
+                        _ensure_torrent_payload(body)
+                    return _Response(body=body)
                 chunks.append(chunk)
                 size += len(chunk)
             raise TorznabError("Torznab response exceeds the byte limit")
@@ -874,6 +908,41 @@ def _abort_socket(transport_socket: socket.socket | None) -> None:
         transport_socket.shutdown(socket.SHUT_RDWR)
     except OSError:
         pass
+
+
+def _jackett_dl_request_target(parsed, api_key: str) -> str:
+    """Build a /dl/ request path while preserving signed query encoding."""
+    kept: list[str] = []
+    for piece in (parsed.query or "").split("&"):
+        if not piece:
+            continue
+        key = unquote(piece.split("=", 1)[0]).casefold()
+        if key in _SECRET_KEYS:
+            continue
+        kept.append(piece)
+    kept.append(f"jackett_apikey={quote(api_key, safe='')}")
+    return urlunsplit(("", "", parsed.path or "/", "&".join(kept), ""))
+
+
+def _public_https_download_target(url: str) -> bool:
+    try:
+        parsed = _checked_url(url)
+    except TorznabError:
+        return False
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    port = parsed.port or 443
+    return bool(resolve_public_addresses(parsed.hostname, port))
+
+
+def _ensure_torrent_payload(body: bytes) -> None:
+    if not body:
+        raise TorznabError("Jackett returned an empty download")
+    head = body.lstrip()[:64].lower()
+    if head.startswith((b"<", b"{", b"error", b"unauthorized", b"invalid")):
+        raise TorznabError("Jackett returned a non-torrent response")
+    if not body.startswith(b"d"):
+        raise TorznabError("Jackett download is not a bencoded torrent")
 
 
 class _PinnedConnection(http.client.HTTPConnection):
