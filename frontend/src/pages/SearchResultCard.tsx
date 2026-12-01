@@ -108,6 +108,7 @@ export function SearchResultCard({
         initialLimit={3}
         states={downloadStates}
         sort={magnetSort}
+        workCode={result.canonical_code || result.code}
         onDownload={onDownload}
         onOpenDownloads={onOpenDownloads}
       />

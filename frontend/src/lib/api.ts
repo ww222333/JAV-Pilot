@@ -88,7 +88,9 @@ import type {
   WebDownloadJob,
   WebDownloadListPayload,
   WebDownloadRetryFailedPayload,
+  WorkMagnet,
   WorkResult,
+  ExcludedTorrent,
 } from '../types'
 import { serviceErrorMessage } from './presentation'
 import { t, translationTarget } from './i18n'
@@ -979,6 +981,17 @@ export const api = {
     }),
   magnetSelection: (selectionId: string) =>
     requestJson<MagnetSelectionPayload>(`/api/magnets/select?selection_id=${encodeURIComponent(selectionId)}`),
+  retryPtListing: (payload: { source_id: string; code: string; listing_id: string }) =>
+    requestJson<{
+      ok: boolean
+      magnet: WorkMagnet | null
+      excluded: ExcludedTorrent | null
+      error: string | null
+    }>('/api/magnets/retry-pt-listing', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: LONG_REQUEST_TIMEOUT_MS,
+    }),
   organizerPreview: (payload: Record<string, unknown>) =>
     requestJson<{
       ok: boolean

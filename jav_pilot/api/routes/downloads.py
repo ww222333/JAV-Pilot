@@ -250,6 +250,24 @@ class DownloadRoutes(CommonErrorResponses):
             return
         self._send_json(result, HTTPStatus.ACCEPTED)
 
+    def _handle_magnet_retry_pt_listing(self) -> None:
+        from ..services.pt_listing_retry import retry_pt_listing
+
+        try:
+            payload = self._read_json_body(16 * 1024)
+            if not isinstance(payload, dict):
+                raise ValueError("JSON body must be an object")
+            result = retry_pt_listing(
+                source_id=str(payload.get("source_id") or ""),
+                code=str(payload.get("code") or ""),
+                listing_id=str(payload.get("listing_id") or ""),
+            )
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        # Soft parse failures stay HTTP 200 so the UI can refresh the reason.
+        self._send_json(result)
+
     def _handle_magnet_probe_get(self, query_string: str) -> None:
         try:
             params = query_params(query_string)

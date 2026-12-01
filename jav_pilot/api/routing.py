@@ -127,6 +127,7 @@ POST_ROUTES: dict[str, Route] = {
     "/api/client-events": Route("_handle_client_event"),
     "/api/magnets/probe": Route("_handle_magnet_probe_start"),
     "/api/magnets/select": Route("_handle_magnet_selection_start"),
+    "/api/magnets/retry-pt-listing": Route("_handle_magnet_retry_pt_listing"),
     "/api/download": Route("_handle_download"),
     "/api/download-replacements": Route("_handle_download_replacement_create"),
     "/api/download-replacements/smart-selection": Route(

@@ -165,11 +165,22 @@ class PrivateTorznabIndexer(Indexer):
             return "仅支持番号和关键词搜索"
         return None
 
-    def search(self, query: str, bounds: SearchBounds) -> tuple[SearchResult, ...]:
+    def search(
+        self,
+        query: str,
+        bounds: SearchBounds,
+        *,
+        only_listing_id: str | None = None,
+    ) -> tuple[SearchResult, ...]:
         query = normalize_query(query)
         bounds = bounds.normalized()
         if bounds.search_kind not in {"keyword", "code"}:
             return ()
+        preferred_listing = str(only_listing_id or "").strip() or None
+        if preferred_listing and not re.fullmatch(
+            r"[A-Za-z0-9._-]{1,64}", preferred_listing
+        ):
+            raise TorznabError("listing_id is invalid")
         deadline = time.monotonic() + bounds.timeout_seconds
         code_query = (
             normalize_catalog_code(query.replace(" ", "-"))
@@ -199,7 +210,10 @@ class PrivateTorznabIndexer(Indexer):
         # detail_limit=0, then enriches later — that leaves the first search
         # without downloadable magnets. Always fetch a page-sized budget here
         # so the first result cards already carry seeds.
-        if bounds.fetch_magnets:
+        if preferred_listing is not None:
+            # Single-listing retry: spend the whole budget on that one .torrent.
+            download_budget = 1
+        elif bounds.fetch_magnets:
             download_budget = min(bounds.detail_limit, max(bounds.limit, 5), 20)
         else:
             download_budget = min(max(bounds.limit, 5), 10)
@@ -210,6 +224,9 @@ class PrivateTorznabIndexer(Indexer):
                 or _contains_secret(title, self.config.api_key)
                 or not _matches_identity(query, title, bounds)
             ):
+                continue
+            listing_id_early = _listing_identity(item)
+            if preferred_listing is not None and listing_id_early != preferred_listing:
                 continue
             attributes = {
                 entry.get("name", "").lower(): entry.get("value", "")
@@ -282,7 +299,6 @@ class PrivateTorznabIndexer(Indexer):
                     if magnet.info_hash != declared:
                         exclude_reason = "种子 infohash 与索引声明不一致"
                         magnet = None
-            listing_id_early = _listing_identity(item)
             if (
                 magnet is None
                 and torrent_url
@@ -477,9 +493,38 @@ class PrivateTorznabIndexer(Indexer):
                     metadata=metadata,
                 )
             )
+            if preferred_listing is not None:
+                break
             if len(output) >= bounds.limit:
                 break
         return tuple(output)
+
+    def retry_listing(self, code: str, listing_id: str) -> SearchResult:
+        """Re-fetch one private listing by id (dedicated /dl budget, no siblings)."""
+        clean_listing = str(listing_id or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", clean_listing):
+            raise TorznabError("listing_id is invalid")
+        normalized = normalize_catalog_code(str(code or "").strip())
+        if normalized is None:
+            raise TorznabError("番号无效，无法重新解析该种子")
+        bounds = SearchBounds(
+            limit=50,
+            page=1,
+            max_pages=1,
+            fetch_magnets=True,
+            detail_limit=1,
+            timeout_seconds=30.0,
+            search_kind="code",
+            match="exact",
+            filters={},
+            semantic_refs={},
+        )
+        matches = self.search(
+            normalized[0], bounds, only_listing_id=clean_listing
+        )
+        if not matches:
+            raise TorznabError("索引未返回该种子条目，请确认番号与种子编号")
+        return matches[0]
 
     def diagnostic_detail_search(
         self, query: str, bounds: SearchBounds

@@ -1,8 +1,10 @@
-import { Check, Download, ImageOff, LoaderCircle } from 'lucide-react'
+import { Check, Download, ImageOff, LoaderCircle, RotateCcw } from 'lucide-react'
 import { type ImgHTMLAttributes, useEffect, useMemo, useRef, useState } from 'react'
 
 import { CopyTextButton } from '../components/CopyTextButton'
+import { useToast } from '../components/ToastProvider'
 import { Button, StatusBadge } from '../components/ui'
+import { api } from '../lib/api'
 import { formatBytes } from '../lib/format'
 import type { DownloadRequest, DownloadResult, ExcludedTorrent, MagnetProbeItem, MagnetSelectionItem, SiteSettings, WorkImage, WorkMagnet, WorkResult } from '../types'
 import { t, tc } from '../lib/i18n'
@@ -427,6 +429,8 @@ export function WorkMagnetList({
   probeItems,
   selectionItems,
   sort,
+  workCode,
+  onPtListingResolved,
 }: {
   magnets: WorkMagnet[]
   excludedTorrents?: readonly ExcludedTorrent[]
@@ -439,29 +443,108 @@ export function WorkMagnetList({
   selectionItems?: Record<string, MagnetSelectionItem>
   /** When set by the page toolbar, hide the per-list sort row. */
   sort?: MagnetSort
+  /** Catalog code used to re-fetch a failed private Torznab listing. */
+  workCode?: string | null
+  /** Called when a retry recovers a downloadable magnet. */
+  onPtListingResolved?: (magnet: WorkMagnet, listing: ExcludedTorrent) => void
 }) {
+  const toast = useToast()
   const [expanded, setExpanded] = useState(false)
   const [excludedOpen, setExcludedOpen] = useState(false)
   const [localSort, setLocalSort] = useState<MagnetSort>(() => loadMagnetSort())
+  const [retryingKey, setRetryingKey] = useState<string | null>(null)
+  const [resolvedMagnets, setResolvedMagnets] = useState<Record<string, WorkMagnet>>({})
+  const [reasonOverrides, setReasonOverrides] = useState<Record<string, string>>({})
   const magnetSort = sort ?? localSort
+  const cleanWorkCode = String(workCode || '').trim()
+
+  useEffect(() => {
+    setResolvedMagnets({})
+    setReasonOverrides({})
+    setRetryingKey(null)
+  }, [magnets, excludedTorrents, cleanWorkCode])
+
+  const displayExcluded = useMemo(() => {
+    return excludedTorrents
+      .filter((item) => {
+        const key = `${item.source_id}:${item.listing_id || ''}`
+        return !(item.listing_id && resolvedMagnets[key])
+      })
+      .map((item) => {
+        const key = `${item.source_id}:${item.listing_id || ''}`
+        const reason = reasonOverrides[key]
+        return reason ? { ...item, reason } : item
+      })
+  }, [excludedTorrents, reasonOverrides, resolvedMagnets])
+
+  const displayMagnets = useMemo(() => {
+    const byHash = new Map<string, WorkMagnet>()
+    for (const magnet of magnets) byHash.set(magnet.info_hash, magnet)
+    for (const magnet of Object.values(resolvedMagnets)) {
+      if (!byHash.has(magnet.info_hash)) byHash.set(magnet.info_hash, magnet)
+    }
+    return [...byHash.values()]
+  }, [magnets, resolvedMagnets])
+
   const ordered = useMemo(
-    () => sortWorkMagnets(magnets, magnetSort, sites),
-    [magnetSort, magnets, sites],
+    () => sortWorkMagnets(displayMagnets, magnetSort, sites),
+    [magnetSort, displayMagnets, sites],
   )
   const visible = initialLimit && !expanded ? ordered.slice(0, initialLimit) : ordered
 
-  if (!magnets.length && !excludedTorrents.length) {
+  async function retryExcluded(item: ExcludedTorrent) {
+    const listingId = String(item.listing_id || '').trim()
+    const key = `${item.source_id}:${listingId}`
+    if (!cleanWorkCode) {
+      toast.push(t('缺少番号，无法重新解析'), 'error')
+      return
+    }
+    if (!listingId) {
+      toast.push(t('缺少种子编号，无法重新解析'), 'error')
+      return
+    }
+    if (retryingKey) return
+    setRetryingKey(key)
+    try {
+      const result = await api.retryPtListing({
+        source_id: item.source_id,
+        code: cleanWorkCode,
+        listing_id: listingId,
+      })
+      if (result.ok && result.magnet) {
+        setResolvedMagnets((current) => ({ ...current, [key]: result.magnet as WorkMagnet }))
+        setReasonOverrides((current) => {
+          const next = { ...current }
+          delete next[key]
+          return next
+        })
+        onPtListingResolved?.(result.magnet as WorkMagnet, item)
+        toast.push(t('重新解析成功，已加入可下载列表'), 'success')
+        setExcludedOpen(true)
+        return
+      }
+      const nextReason = String(result.error || result.excluded?.reason || t('重新解析失败')).trim()
+      setReasonOverrides((current) => ({ ...current, [key]: nextReason }))
+      toast.push(nextReason || t('重新解析失败'), 'warning')
+    } catch (error) {
+      toast.push((error as Error).message || t('重新解析失败'), 'error')
+    } finally {
+      setRetryingKey((current) => (current === key ? null : current))
+    }
+  }
+
+  if (!displayMagnets.length && !displayExcluded.length) {
     return <div className="magnet-empty">{t('暂未发现磁链')}</div>
   }
 
   return (
     <div className="work-magnet-list">
-      {sort == null && magnets.length > 1 ? (
+      {sort == null && displayMagnets.length > 1 ? (
         <div className="work-magnet-toolbar">
           <MagnetSortSelect value={localSort} onChange={setLocalSort} />
         </div>
       ) : null}
-      {!magnets.length ? <div className="magnet-empty">{t('暂无可下载磁链')}</div> : null}
+      {!displayMagnets.length ? <div className="magnet-empty">{t('暂无可下载磁链')}</div> : null}
       {visible.map((magnet) => {
         const action = canonicalMagnetAction(magnet)
         const primary = action.primary
@@ -539,12 +622,12 @@ export function WorkMagnetList({
           </div>
         )
       })}
-      {initialLimit && magnets.length > initialLimit ? (
+      {initialLimit && displayMagnets.length > initialLimit ? (
         <Button type="button" variant="ghost" size="small" className="magnet-expand" onClick={() => setExpanded((value) => !value)}>
-          {expanded ? t('收起磁链') : t('展开全部 {count} 条磁链', { count: magnets.length })}
+          {expanded ? t('收起磁链') : t('展开全部 {count} 条磁链', { count: displayMagnets.length })}
         </Button>
       ) : null}
-      {excludedTorrents.length ? (
+      {displayExcluded.length ? (
         <div className="work-magnet-excluded">
           <Button
             type="button"
@@ -556,11 +639,11 @@ export function WorkMagnetList({
           >
             {excludedOpen
               ? t('收起未解析条目')
-              : t('折叠显示 {count} 条未解析/已排除的 PT 结果', { count: excludedTorrents.length })}
+              : t('折叠显示 {count} 条未解析/已排除的 PT 结果', { count: displayExcluded.length })}
           </Button>
           {excludedOpen ? (
             <div className="work-magnet-excluded-list">
-              {excludedTorrents.map((item, index) => (
+              {displayExcluded.map((item, index) => (
                 <div
                   className="work-magnet-row work-magnet-row-excluded"
                   key={`${item.source_id}:${item.listing_id || item.title}:${index}`}
@@ -593,7 +676,23 @@ export function WorkMagnetList({
                     </div>
                   </div>
                   <div className="work-magnet-actions">
-                    <StatusBadge tone="warning">{t('不可下载')}</StatusBadge>
+                    {item.listing_id && cleanWorkCode ? (
+                      <Button
+                        type="button"
+                        size="small"
+                        variant="secondary"
+                        disabled={retryingKey === `${item.source_id}:${item.listing_id}`}
+                        onClick={() => void retryExcluded(item)}
+                        aria-label={t('重新解析：{accessibleName}', { accessibleName: item.title || item.listing_id })}
+                      >
+                        {retryingKey === `${item.source_id}:${item.listing_id}`
+                          ? <LoaderCircle className="spin" aria-hidden="true" />
+                          : <RotateCcw aria-hidden="true" />}
+                        {retryingKey === `${item.source_id}:${item.listing_id}` ? t('解析中') : t('重新解析')}
+                      </Button>
+                    ) : (
+                      <StatusBadge tone="warning">{t('不可下载')}</StatusBadge>
+                    )}
                   </div>
                 </div>
               ))}

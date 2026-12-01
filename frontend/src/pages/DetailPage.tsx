@@ -1316,10 +1316,26 @@ export function DetailPage() {
           sites={sites}
           states={downloadStates}
           sort={magnetSort}
+          workCode={work.canonical_code || work.code}
           probeItems={probeItems}
           selectionItems={selectionItems}
           onDownload={(magnet) => void addDownload(magnet)}
           onOpenDownloads={() => navigate('/downloads')}
+          onPtListingResolved={(magnet, listing) => {
+            queryClient.setQueryData<WorkResult>(detailKey, (previous) => {
+              const original = previous || work
+              if (!original) return original
+              const magnets = [...original.magnets]
+              if (!magnets.some((item) => item.info_hash === magnet.info_hash)) magnets.push(magnet)
+              const excluded = (original.excluded_torrents || []).filter((item) => {
+                if (listing.listing_id && item.listing_id === listing.listing_id && item.source_id === listing.source_id) {
+                  return false
+                }
+                return true
+              })
+              return { ...original, magnets, excluded_torrents: excluded }
+            })
+          }}
         />}
         {!workQuery.isFetching && work.code && !work.magnets.length && hasWebDownloadCode && <a className="button button-secondary button-small" href="#work-web-download">{t('改用 Web 下载')}</a>}
       </section>
