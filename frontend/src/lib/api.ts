@@ -451,7 +451,27 @@ export const api = {
     if (query) search.set('q', query)
     return requestJson<TorrentListPayload>(`/api/downloads?${search.toString()}`)
   },
-  submitPtImport: (input: string) =>
+  previewPtImport: (input: string) =>
+    requestJson<{
+      ok: boolean
+      tag: string
+      count: number
+      failed: number
+      items: Array<{
+        url: string
+        info_hash?: string
+        display_name?: string
+        exact_length?: number | null
+        status: 'ready' | 'failed'
+        error?: string
+      }>
+      error?: string
+    }>('/api/downloads/pt-import/preview', {
+      method: 'POST',
+      timeoutMs: MAINTENANCE_REQUEST_TIMEOUT_MS,
+      body: JSON.stringify({ input }),
+    }),
+  submitPtImport: (urls: string[]) =>
     requestJson<{
       ok: boolean
       tag: string
@@ -470,7 +490,7 @@ export const api = {
     }>('/api/downloads/pt-import', {
       method: 'POST',
       timeoutMs: MAINTENANCE_REQUEST_TIMEOUT_MS,
-      body: JSON.stringify({ input }),
+      body: JSON.stringify({ urls }),
     }),
   torrentAction: (action: string, hashes: string[], deleteFiles = false) =>
     requestJson<{

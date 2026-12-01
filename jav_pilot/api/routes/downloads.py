@@ -60,6 +60,7 @@ from ..services.torrents import (
     enrich_import_batch_from_probe,
     import_download_request,
     invalidate_torrent_history_cache,
+    preview_pt_url_imports,
     submit_pt_url_imports,
     submit_qb_download,
     torrent_history_snapshot,
@@ -472,10 +473,23 @@ class DownloadRoutes(CommonErrorResponses):
             }
         )
 
+    def _handle_download_pt_import_preview(self) -> None:
+        try:
+            payload = self._read_json_body(256 * 1024)
+            result = preview_pt_url_imports(payload.get("input"))
+        except PtImportError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        self._send_json(result)
+
     def _handle_download_pt_import(self) -> None:
         try:
             payload = self._read_json_body(256 * 1024)
-            result = submit_pt_url_imports(payload.get("input"))
+            # Confirm step only: selected torrent URLs from preview.
+            result = submit_pt_url_imports(urls=payload.get("urls"))
         except PtImportError as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return

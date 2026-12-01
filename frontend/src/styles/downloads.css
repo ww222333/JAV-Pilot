@@ -175,6 +175,19 @@
   gap: 2px;
 }
 
+.torrent-import-item-select {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.torrent-import-item-select > input {
+  margin-top: 3px;
+  flex: 0 0 auto;
+}
+
+.torrent-import-item-select > strong,
 .torrent-import-item-main > strong {
   color: var(--ink);
   font-size: 13px;

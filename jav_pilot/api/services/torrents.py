@@ -25,6 +25,7 @@ from ...torrent.pt_import import (
     expand_pt_import_urls,
     import_pt_torrent_url,
     merge_pt_tags,
+    parse_pt_download_urls,
 )
 from ...torrent.pt_lane import PT_TAG
 from ...torrent.qbittorrent import (
@@ -274,19 +275,69 @@ def delete_qb_with_metadata(
     )
 
 
+def preview_pt_url_imports(text: object) -> dict[str, object]:
+    """Expand RSS / torrent URLs and parse torrents without adding to qB."""
+    urls = expand_pt_import_urls(text)
+    items: list[dict[str, object]] = []
+    ready = 0
+    failed = 0
+    for url in urls:
+        try:
+            parsed = import_pt_torrent_url(url)
+            ready += 1
+            items.append(
+                {
+                    "url": url,
+                    "info_hash": parsed["info_hash"],
+                    "display_name": parsed["display_name"],
+                    "exact_length": parsed.get("exact_length"),
+                    "status": "ready",
+                }
+            )
+        except (PtImportError, ValueError) as exc:
+            failed += 1
+            items.append(
+                {
+                    "url": url,
+                    "status": "failed",
+                    "error": str(exc),
+                }
+            )
+    return {
+        "ok": failed == 0 and ready > 0,
+        "tag": PT_TAG,
+        "count": ready,
+        "failed": failed,
+        "items": items,
+    }
+
+
 def submit_pt_url_imports(
-    text: object,
+    text: object = None,
     *,
+    urls: object = None,
     client: QbittorrentClient | None = None,
     settings: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    urls = expand_pt_import_urls(text)
+    if urls is None:
+        selected = expand_pt_import_urls(text)
+    else:
+        if not isinstance(urls, list) or not urls:
+            raise PtImportError("No PT download URLs were selected")
+        lines: list[str] = []
+        for raw in urls:
+            if not isinstance(raw, str):
+                raise PtImportError("PT download URL is invalid")
+            line = raw.strip()
+            if line:
+                lines.append(line)
+        selected = parse_pt_download_urls("\n".join(lines))
     downloader = client or QbittorrentClient(AppConfig.from_env().qbittorrent)
     loaded_settings = load_settings() if settings is None else settings
     results: list[dict[str, object]] = []
     added = 0
     failed = 0
-    for url in urls:
+    for url in selected:
         try:
             parsed = import_pt_torrent_url(url)
             request = AddDownloadRequest(

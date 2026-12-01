@@ -149,6 +149,7 @@ POST_ROUTES: dict[str, Route] = {
     "/api/downloads/import/preview": Route("_handle_download_import_preview"),
     "/api/downloads/import/inspect": Route("_handle_download_import_inspect"),
     "/api/downloads/import": Route("_handle_download_import"),
+    "/api/downloads/pt-import/preview": Route("_handle_download_pt_import_preview"),
     "/api/downloads/pt-import": Route("_handle_download_pt_import"),
     "/api/downloads/action": Route("_handle_download_action"),
     "/api/web-downloads": Route("_handle_web_download_start"),
