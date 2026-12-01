@@ -59,8 +59,8 @@ from ..subtitles.sidecars import (
 from ..config.qb_paths import QbPathError, is_at_or_below, normalize_qb_path
 from ..config.paths import (
     default_database_path,
-    default_library_path,
     default_nfo_backup_path,
+    resolved_media_library_path,
 )
 from ..web_download.errors import WebDownloadError
 from ..web_download.variant import (
@@ -179,18 +179,8 @@ class MediaMetadataConfig:
             os.environ.get("JAV_PILOT_MEDIA_METADATA_BACKUP_PATH", "").strip()
             or default_nfo_backup_path()
         ).expanduser()
-        # Prefer an explicit metadata override, then the Settings "应用内媒体库路径".
-        # Image defaults still set WEB_DOWNLOAD/MEDIA_LIBRARY to /media/JAV, which
-        # used to ignore a mount-root path the operator picked in the UI.
-        library_value = (
-            os.environ.get("JAV_PILOT_MEDIA_METADATA_LIBRARY_PATH", "").strip()
-            or _settings_app_library_path()
-            or os.environ.get("JAV_PILOT_WEB_DOWNLOAD_LIBRARY_PATH", "").strip()
-            or os.environ.get("JAV_PILOT_QB_APP_LIBRARY_PATH", "").strip()
-            or os.environ.get("JAV_PILOT_MEDIA_LIBRARY_PATH", "").strip()
-            or default_library_path().as_posix()
-        )
-        library_path = Path(library_value).expanduser()
+        # Prefer explicit metadata env, then Settings「应用内媒体库路径」, then image defaults.
+        library_path = Path(resolved_media_library_path()).expanduser()
         if (
             not database_path.is_absolute()
             or not library_path.is_absolute()
@@ -2103,20 +2093,6 @@ def _artwork(value: object | None) -> Artwork | None:
         height=int(getattr(value, "height")),
         source_id=str(getattr(value, "source_id")),
     )
-
-
-def _settings_app_library_path() -> str:
-    """Return the primary qB app library path saved in Settings, if any."""
-    try:
-        path = str(AppConfig.from_env().qbittorrent.app_library_path or "").strip()
-    except Exception:
-        return ""
-    if not path:
-        return ""
-    try:
-        return normalize_qb_path(path)
-    except Exception:
-        return path
 
 
 def _regular_library_root(path: Path) -> Path:

@@ -27,6 +27,35 @@ def default_library_path() -> Path:
     return runtime_data_dir() / "media" / "JAV"
 
 
+def settings_app_library_path() -> str:
+    """Primary Settings「应用内媒体库路径」, if configured."""
+    try:
+        from .app_config import AppConfig
+        from .qb_paths import normalize_qb_path
+
+        path = str(AppConfig.from_env().qbittorrent.app_library_path or "").strip()
+    except Exception:
+        return ""
+    if not path:
+        return ""
+    try:
+        return normalize_qb_path(path)
+    except Exception:
+        return path
+
+
+def resolved_media_library_path(*, explicit_env: str = "JAV_PILOT_MEDIA_METADATA_LIBRARY_PATH") -> str:
+    """Library root for metadata/subtitles: explicit env, then Settings, then image defaults."""
+    return (
+        os.environ.get(explicit_env, "").strip()
+        or settings_app_library_path()
+        or os.environ.get("JAV_PILOT_WEB_DOWNLOAD_LIBRARY_PATH", "").strip()
+        or os.environ.get("JAV_PILOT_QB_APP_LIBRARY_PATH", "").strip()
+        or os.environ.get("JAV_PILOT_MEDIA_LIBRARY_PATH", "").strip()
+        or default_library_path().as_posix()
+    )
+
+
 def default_staging_path() -> Path:
     return runtime_data_dir() / "downloads" / "jav-web"
 

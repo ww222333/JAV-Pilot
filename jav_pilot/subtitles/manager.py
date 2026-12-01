@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from ..config.paths import default_database_path, default_library_path
+from ..config.paths import default_database_path, resolved_media_library_path
 from ..library.errors import MediaLibraryError
 from ..library.filesystem import safe_relative_path
 from ..library.media_probe import LocalMediaProbeSafetyError, probe_local_video_duration_ms
@@ -126,12 +126,8 @@ class SubtitleConfig:
             os.environ.get("JAV_PILOT_SUBTITLES_DATABASE_PATH", "").strip()
             or default_database_path("subtitles.sqlite3")
         ).expanduser()
-        library_path = Path(
-            os.environ.get("JAV_PILOT_MEDIA_METADATA_LIBRARY_PATH", "").strip()
-            or os.environ.get("JAV_PILOT_WEB_DOWNLOAD_LIBRARY_PATH", "").strip()
-            or os.environ.get("JAV_PILOT_QB_APP_LIBRARY_PATH", "").strip()
-            or default_library_path()
-        ).expanduser()
+        # Same root resolution as metadata: Settings app library beats image /media/JAV.
+        library_path = Path(resolved_media_library_path()).expanduser()
         if not database_path.is_absolute() or not library_path.is_absolute():
             raise SubtitleUnavailableError("subtitle paths must be absolute")
         return cls(enabled=enabled, database_path=database_path, library_path=library_path)
