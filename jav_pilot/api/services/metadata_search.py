@@ -26,7 +26,11 @@ from ...core.models import (
     SearchResult,
     SourceDetails,
 )
-from ...search.engine import aggregate_results
+from ...search.engine import (
+    SENSITIVE_SOURCE_ERROR,
+    aggregate_results,
+    sanitize_source_error,
+)
 from ...indexers.javdb import JAVDB_LOGIN_REQUIRED_MESSAGE
 from ...search.session_store import (
     MetadataSearchStoreError,
@@ -251,7 +255,13 @@ def sanitize_metadata_search_event_value(
                 sanitize_metadata_search_event_value(item, field_name="error")
                 for item in value
             ]
-        return METADATA_SEARCH_ERROR_REDACTION
+        # Surface operator-facing magnet/source errors after URL/secret scrubbing.
+        cleaned = sanitize_source_error(value)
+        if cleaned is None:
+            return None
+        if cleaned == SENSITIVE_SOURCE_ERROR:
+            return METADATA_SEARCH_ERROR_REDACTION
+        return cleaned
     if isinstance(value, dict):
         return {
             str(key): sanitize_metadata_search_event_value(item, field_name=str(key))

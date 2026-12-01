@@ -22,6 +22,7 @@ import type {
   DownloadRequest,
   DownloadResult,
   DetailPrefetchBatch,
+  DiagnosticLogPayload,
   HistoryCleanupPayload,
   HistoryExportDownload,
   HistoryExportFormat,
@@ -337,6 +338,25 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   runtime: () => requestJson<RuntimePayload>('/api/config'),
+  diagnosticLogs: (options?: {
+    limit?: number
+    level?: string
+    component?: string
+    q?: string
+  }) => {
+    const search = new URLSearchParams()
+    if (options?.limit) search.set('limit', String(options.limit))
+    if (options?.level) search.set('level', options.level)
+    if (options?.component) search.set('component', options.component)
+    if (options?.q) search.set('q', options.q)
+    const suffix = search.size ? `?${search.toString()}` : ''
+    return requestJson<DiagnosticLogPayload>(`/api/diagnostics/logs${suffix}`)
+  },
+  clearDiagnosticLogs: () =>
+    requestJson<{ ok: boolean; removed: number }>('/api/diagnostics/logs/action', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'clear' }),
+    }),
   notifications: (limit = 30) => {
     const search = new URLSearchParams({ limit: String(limit) })
     return requestJson<NotificationListPayload>(`/api/notifications?${search.toString()}`)

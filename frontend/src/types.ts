@@ -341,6 +341,33 @@ export interface RuntimePayload {
   settings: AppSettings
 }
 
+export type DiagnosticLogLevel = 'debug' | 'info' | 'warning' | 'error'
+
+export interface DiagnosticLogEntry {
+  id: number
+  timestamp: number
+  level: DiagnosticLogLevel
+  component: string
+  event: string
+  message: string
+  source_id: string | null
+  code: string | null
+  detail: string | null
+  request_id: string | null
+}
+
+export interface DiagnosticLogStats {
+  total: number
+  capacity: number
+  by_level: Record<DiagnosticLogLevel, number>
+}
+
+export interface DiagnosticLogPayload {
+  ok: boolean
+  entries: DiagnosticLogEntry[]
+  stats: DiagnosticLogStats
+}
+
 export type NotificationChannel = 'webhook' | 'gotify' | 'telegram' | 'nas'
 export type NotificationEventType = 'completed' | 'failed' | 'disk_low' | 'site_failure' | 'test'
 export type NotificationDeliveryState = 'pending' | 'inflight' | 'delivered' | 'dead'

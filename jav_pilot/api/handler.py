@@ -10,6 +10,7 @@ from .request import request_has_https_origin, request_peer_host, same_origin_re
 from .routes.collection import CollectionRoutes
 from .routes.assets import AssetRoutes
 from .routes.auth import AuthRoutes
+from .routes.diagnostics import DiagnosticRoutes
 from .routes.downloads import DownloadRoutes
 from .routes.history import HistoryRoutes
 from .routes.library import MediaLibraryRoutes
@@ -43,6 +44,7 @@ class JavPilotHandler(
     WatchingRoutes,
     AssetRoutes,
     AuthRoutes,
+    DiagnosticRoutes,
     DownloadReplacementRoutes,
     DownloadRoutes,
     HistoryRoutes,

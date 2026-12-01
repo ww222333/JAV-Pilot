@@ -19,7 +19,9 @@ from ..core.catalog_code import (
     query_code_pattern,
     normalize_catalog_code,
 )
+from ..core.diagnostic_log import record_diagnostic, record_source_errors
 from ..core.guards import looks_like_catalog_query, normalize_query
+from ..core.observability import current_correlation_id
 from ..indexers import Fc2Indexer, Indexer, JavBusIndexer, JavDbIndexer
 from ..indexers.fc2 import fc2_product_id
 from ..indexers.fanza import FanzaIndexer
@@ -502,8 +504,19 @@ def search(
                         source_outputs[source] = output.results
                         legacy_pages_scanned += output.pages_scanned
                     except Exception as exc:  # noqa: BLE001 - source failures should not fail the whole search.
+                        cleaned = sanitize_source_error(exc)
                         with progress_lock:
-                            errors[source] = sanitize_source_error(exc)
+                            errors[source] = cleaned
+                        if cleaned:
+                            record_diagnostic(
+                                level="error",
+                                component="source",
+                                event="source_search_failed",
+                                message=cleaned,
+                                source_id=source,
+                                detail=query,
+                                request_id=current_correlation_id(),
+                            )
                     completed += 1
                     if on_source is not None:
                         if accumulator is not None:
@@ -1299,6 +1312,18 @@ def _work_source(source_id: str, result: SearchResult) -> WorkSource:
         parse_status = "resolved"
     else:
         parse_status = "summary"
+    record_source_errors(
+        source_id=source_id,
+        code=result.code,
+        title=result.title,
+        errors=(
+            ("source_error", source_error),
+            ("details_error", details_error),
+            ("image_error", image_error),
+            ("magnet_error", magnet_error),
+        ),
+        request_id=current_correlation_id(),
+    )
     return WorkSource(
         source_id=source_id,
         raw_code=result.code,

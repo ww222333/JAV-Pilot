@@ -12,6 +12,7 @@ import { clearAuthenticatedDetailPrefetchBatch } from '../lib/detailPrefetchSess
 import { serviceErrorMessage } from '../lib/presentation'
 import { useSearchSessions } from '../lib/searchSessions'
 import { SourceSettings } from './SourceSettings'
+import { DiagnosticLogPanel } from './DiagnosticLogPanel'
 import { HistoryMaintenancePanel } from './HistoryMaintenancePanel'
 import { NotificationSettingsPanel } from './NotificationSettingsPanel'
 import { t } from '../lib/i18n'
@@ -687,7 +688,7 @@ export function SettingsPage() {
                 <Wrench aria-hidden="true" />
                 <div>
                   <h2>{t('维护')}</h2>
-                  <span>{t('运行状态、任务记录清理与数据库空间回收')}</span>
+                  <span>{t('运行状态、搜索诊断日志、任务记录清理与数据库空间回收')}</span>
                 </div>
               </div>
               <div className="settings-section-actions">
@@ -696,6 +697,7 @@ export function SettingsPage() {
                   onClick={() => {
                     void runtime.refetch()
                     void queryClient.invalidateQueries({ queryKey: ['history-status'] })
+                    void queryClient.invalidateQueries({ queryKey: ['diagnostic-logs'] })
                   }}
                   disabled={runtime.isFetching || historyStatusFetching}
                 >
@@ -733,6 +735,7 @@ export function SettingsPage() {
                 <dd>{qb?.url || t('未配置')}</dd>
               </div>
             </dl>
+            <DiagnosticLogPanel active={activeSection === 'maintenance'} />
             <HistoryMaintenancePanel active={activeSection === 'maintenance'} />
           </section>
         </div>
