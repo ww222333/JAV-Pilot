@@ -30,9 +30,16 @@ RETRYABLE_HTTP_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504})
 
 
 class _AllowedOriginRedirectHandler(HTTPRedirectHandler):
-    def __init__(self, allowed_origins: frozenset[tuple[str, str, int]]) -> None:
+    def __init__(
+        self,
+        allowed_origins: frozenset[tuple[str, str, int]],
+        *,
+        allow_public_https_redirects: bool = False,
+    ) -> None:
         super().__init__()
         self.allowed_origins = allowed_origins
+        self.allow_public_https_redirects = allow_public_https_redirects
+        self._public_hosts = PublicHostResolver(max_hosts=16)
 
     def redirect_request(
         self,
@@ -50,8 +57,14 @@ class _AllowedOriginRedirectHandler(HTTPRedirectHandler):
             and urlsplit(absolute).path == "/not-available-in-your-region/"
         ):
             raise FetchError("source is unavailable from the current network region")
-        if _url_origin(absolute) not in self.allowed_origins:
-            raise FetchError("cross-origin redirect was rejected")
+        origin = _url_origin(absolute)
+        if origin not in self.allowed_origins:
+            if not (
+                self.allow_public_https_redirects
+                and origin[0] == "https"
+                and self._public_hosts.is_public(origin[1])
+            ):
+                raise FetchError("cross-origin redirect was rejected")
         return super().redirect_request(req, fp, code, msg, headers, absolute)
 
 
@@ -86,11 +99,13 @@ def fetch_bytes(
     max_bytes: int,
     allowed_origins: tuple[str, ...],
     headers: dict[str, str] | None = None,
+    allow_public_https_redirects: bool = False,
 ) -> bytes:
     """Fetch a bounded body from one of ``allowed_origins``.
 
     Unlike ``fetch_text`` the request may target any listed origin, such as a
-    source's API host and its download host; redirects stay within the list.
+    source's API host and its download host; redirects stay within the list
+    unless ``allow_public_https_redirects`` is enabled for CDN hops.
     """
 
     if not allowed_origins:
@@ -102,6 +117,7 @@ def fetch_bytes(
         headers=headers,
         allowed_origins=tuple(allowed_origins),
         data=None,
+        allow_public_https_redirects=allow_public_https_redirects,
     )
     return raw
 
@@ -114,6 +130,7 @@ def _fetch(
     headers: dict[str, str] | None,
     allowed_origins: tuple[str, ...],
     data: bytes | None,
+    allow_public_https_redirects: bool = False,
 ) -> tuple[bytes, str | None]:
     request_headers = dict(DEFAULT_HEADERS)
     if headers:
@@ -123,14 +140,18 @@ def _fetch(
     origin = _url_origin(url)
     if origin not in origins:
         raise FetchError("request URL is outside the configured source")
-    if not PublicHostResolver(max_hosts=1).is_public(origin[1]):
+    public_hosts = PublicHostResolver(max_hosts=16)
+    if not public_hosts.is_public(origin[1]):
         raise FetchError("request host must resolve to a public address")
     request = Request(url, data=data, headers=request_headers)
     opener = build_opener(
         ProxyHandler(),
         PinnedHTTPHandler(),
         PinnedHTTPSHandler(),
-        _AllowedOriginRedirectHandler(origins),
+        _AllowedOriginRedirectHandler(
+            origins,
+            allow_public_https_redirects=allow_public_https_redirects,
+        ),
     )
     deadline = time.monotonic() + timeout
     for attempt in range(MAX_FETCH_ATTEMPTS):
@@ -139,8 +160,14 @@ def _fetch(
             raise FetchError("request timed out")
         try:
             with opener.open(request, timeout=max(0.001, remaining)) as response:
-                if _url_origin(response.geturl() or url) not in origins:
-                    raise FetchError("cross-origin redirect was rejected")
+                final_origin = _url_origin(response.geturl() or url)
+                if final_origin not in origins:
+                    if not (
+                        allow_public_https_redirects
+                        and final_origin[0] == "https"
+                        and public_hosts.is_public(final_origin[1])
+                    ):
+                        raise FetchError("cross-origin redirect was rejected")
                 raw = response.read(max_bytes + 1)
                 if len(raw) > max_bytes:
                     raise FetchError(f"response exceeded {max_bytes} bytes")

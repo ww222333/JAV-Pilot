@@ -137,11 +137,13 @@ def _fetch_pt_payload(url: str, *, prefer_torrent: bool = False) -> bytes:
         else "application/x-bittorrent,application/rss+xml,application/xml,text/xml,*/*;q=0.8"
     )
     try:
+        # PT download links (e.g. M-Team RSS dlv2) often 302 to a CDN host.
         body = fetch_bytes(
             url,
             timeout=45,
             max_bytes=limit,
             allowed_origins=(origin,),
+            allow_public_https_redirects=True,
             headers={
                 "Accept": accept,
                 "User-Agent": "JAV-Pilot/PT-Import",
