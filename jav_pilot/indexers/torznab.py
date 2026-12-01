@@ -12,6 +12,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Callable
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
@@ -300,11 +301,13 @@ class TorznabIndexer(Indexer):
                         ),
                         None,
                     )
-                badges = (
-                    (f"索引报告 {seeders} 做种 · 未实测",)
-                    if seeders is not None
-                    else ()
-                )
+                badge_parts: list[str] = []
+                publish_stamp = _display_pubdate(published)
+                if publish_stamp:
+                    badge_parts.append(f"发布 {publish_stamp}")
+                if seeders is not None:
+                    badge_parts.append(f"索引报告 {seeders} 做种 · 未实测")
+                badges = tuple(badge_parts)
                 magnet = replace(
                     magnet,
                     reported_size_bytes=size or magnet.reported_size_bytes,
@@ -1017,6 +1020,19 @@ def _text(value: object, limit: int) -> str:
     return " ".join(
         unicodedata.normalize("NFKC", str(value or "")).replace("\x00", "").split()
     )[:limit]
+
+
+def _display_pubdate(value: str | None) -> str | None:
+    clean = _text(value, 100)
+    if not clean:
+        return None
+    try:
+        parsed = parsedate_to_datetime(clean)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.strftime("%Y-%m-%d %H:%M")
 
 
 def _torrent_text(value: object) -> str:

@@ -482,7 +482,15 @@ export function WorkMagnetList({
                     {source.reported_leechers != null ? t(' / {reported_leechers} 下载', { reported_leechers: source.reported_leechers }) : ''}
                   </span>
                 ))}
-                {badges.map((badge) => <StatusBadge tone="info" key={badge}>{badge}</StatusBadge>)}
+                {badges.map((badge) => (
+                  <StatusBadge
+                    tone={badge.startsWith('发布 ') ? 'neutral' : 'info'}
+                    key={badge}
+                    title={badge.startsWith('发布 ') ? t('索引站报告的种子发布时间') : undefined}
+                  >
+                    {badge}
+                  </StatusBadge>
+                ))}
                 {privateListing ? <StatusBadge tone="info">{t('私有种子文件')}</StatusBadge> : null}
                 {probe ? (
                   <StatusBadge tone={probe.seed_status === 'available' ? 'success' : probe.seed_status === 'none_observed' ? 'warning' : 'neutral'}>

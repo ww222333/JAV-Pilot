@@ -33,12 +33,14 @@ export function StatusBadge({
   tone = 'neutral',
   children,
   className = '',
+  title,
 }: {
   tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'info'
   children: ReactNode
   className?: string
+  title?: string
 }) {
-  return <span className={`status-badge status-${tone} ${className}`.trim()}>{children}</span>
+  return <span className={`status-badge status-${tone} ${className}`.trim()} title={title}>{children}</span>
 }
 
 export function PageHeader({

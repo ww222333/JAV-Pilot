@@ -2245,6 +2245,8 @@ const messages: Record<string, string> = {
   "大小未知": "Size unknown",
   "{count} 个 Tracker": "{count} trackers",
   "索引站报告，非 qB 实测；观测时间：{value}": "Reported by the indexer, not measured by qB; observed at: {value}",
+  "索引站报告的种子发布时间": "Torrent publish time reported by the indexer",
+
   "{value} 报告 {reported_seeders} 做种": "{value} reports {reported_seeders} seeders",
   " / {reported_leechers} 下载": " / {reported_leechers} leechers",
   "{value} 个做种": "{value} seeders",

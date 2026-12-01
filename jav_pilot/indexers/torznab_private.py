@@ -361,6 +361,9 @@ class PrivateTorznabIndexer(Indexer):
                         None,
                     )
                 badge_parts: list[str] = []
+                publish_stamp = _display_pubdate(published)
+                if publish_stamp:
+                    badge_parts.append(f"发布 {publish_stamp}")
                 if seeders is not None:
                     badge_parts.append(f"索引报告 {seeders} 做种 · 未实测")
                 factor = attributes.get("downloadvolumefactor")
@@ -1415,6 +1418,19 @@ def _listing_identity(item: ET.Element) -> str | None:
 
 def _iso_date_from_pubdate(value: str) -> str | None:
     """Convert RSS pubDate into YYYY-MM-DD for WorkResult.release_date."""
+    parsed = _parse_pubdate(value)
+    return None if parsed is None else parsed.date().isoformat()
+
+
+def _display_pubdate(value: str | None) -> str | None:
+    """Short torrent publish stamp for PT magnet badges."""
+    parsed = _parse_pubdate(value or "")
+    if parsed is None:
+        return None
+    return parsed.strftime("%Y-%m-%d %H:%M")
+
+
+def _parse_pubdate(value: str):
     clean = _text(value, 100)
     if not clean:
         return None
@@ -1424,7 +1440,7 @@ def _iso_date_from_pubdate(value: str) -> str | None:
         return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.date().isoformat()
+    return parsed
 
 
 def _safe_cover_url(value: str, config: TorznabConfig) -> str | None:
