@@ -1,6 +1,6 @@
 # Multi media library — progress
 
-Last updated: 2026-12-01 — **code complete for 0.3.16-pt.22** (local WIP; push/build when ready)
+Last updated: 2026-12-01 — **0.3.16-pt.23** fixes mount-root wiping/blocking qB settings load+save
 
 ## Done
 

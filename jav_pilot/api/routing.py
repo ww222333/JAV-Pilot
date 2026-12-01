@@ -67,6 +67,7 @@ GET_ROUTES: dict[str, Route] = {
     "/api/notifications": Route("_handle_notifications", with_query=True),
     "/api/history/status": Route("_handle_history_status"),
     "/api/config": Route("_handle_config"),
+    "/api/config/qb/browse": Route("_handle_qb_library_browse", with_query=True),
     "/api/downloader/status": Route("_handle_downloader_status"),
     "/api/downloads": Route("_handle_downloads", with_query=True),
     "/api/download-replacements": Route(

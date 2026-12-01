@@ -133,6 +133,17 @@ const SERVICE_MESSAGE_LABELS: Array<[RegExp, string]> = [
   [/^qbittorrent is not configured$/i, t('尚未配置 qBittorrent')],
   [/^too many active searches$/i, t('同时进行的搜索过多，请稍后再试')],
   [/^selected search sources are not enabled$/i, t('所选搜索站点均未启用，请重新选择站点')],
+  [/^JAV_PILOT_LIBRARY_MOUNT_ROOT is not configured$/i, t('未设置媒体库挂载根，请先在 compose 中配置 JAV_PILOT_LIBRARY_MOUNT_ROOT')],
+  [/^app library path must be inside JAV_PILOT_LIBRARY_MOUNT_ROOT/i, t('应用内媒体库路径必须位于挂载根下，请用点选或改成如 /nas4/小姐姐/日本')],
+  [/^qBittorrent app library path must be inside the metadata library root$/i, t('应用内媒体库路径不在允许的挂载范围内，请检查路径')],
+  [/^qBittorrent app library path is not an accessible directory$/i, t('应用内媒体库路径在容器中不存在或不可访问，请确认挂载与子目录')],
+  [/^qBittorrent app library path is not writable$/i, t('应用内媒体库路径不可写，请检查目录权限（PUID/PGID）')],
+  [/^qBittorrent staging and library paths must not overlap$/i, t('下载暂存目录与完成整理目录不能互相包含')],
+  [/^qBittorrent staging path must not use the shared downloads root$/i, t('下载暂存目录不能直接使用 /downloads')],
+  [/^qBittorrent staging path must be isolated from MoviePilot and the media library$/i, t('下载暂存目录不能与媒体库或共享下载根重叠')],
+  [/^qBittorrent path must be an absolute POSIX container path$/i, t('路径必须是以 / 开头的绝对路径')],
+  [/^media library (?:id|category) (?:is invalid|must be unique|was not found|is required)/i, t('媒体库 ID 或分类无效；分类必填且不能重复')],
+  [/^library (?:mount root|browse path)/i, t('无法浏览该挂载目录，请检查 compose 挂载与路径')],
 ]
 
 export function translateServiceMessage(message: string): string | null {

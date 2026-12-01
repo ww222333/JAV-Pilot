@@ -444,6 +444,22 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  browseQbLibraryPath: (path = '', offset = 0) => {
+    const search = new URLSearchParams()
+    if (path) search.set('path', path)
+    if (offset) search.set('offset', String(offset))
+    const suffix = search.size ? `?${search.toString()}` : ''
+    return requestJson<{
+      ok: boolean
+      mount_root: string
+      path: string
+      relative: string
+      parent: string | null
+      items: Array<{ name: string; path: string }>
+      next: number | null
+      error?: string
+    }>(`/api/config/qb/browse${suffix}`)
+  },
   downloaderStatus: () =>
     requestJson<{ configured: boolean; ok: boolean; auth_required?: boolean; version?: string; error?: string }>('/api/downloader/status'),
   torrents: (filter: string, limit = 100, offset = 0, query?: string, lane: 'bt' | 'pt' = 'bt') => {

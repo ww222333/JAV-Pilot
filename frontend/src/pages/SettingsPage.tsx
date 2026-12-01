@@ -4,6 +4,7 @@ import { BellRing, Database, KeyRound, LogOut, RefreshCw, Save, ServerCog, Wrenc
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
+import { LibraryPathPickerButton } from '../components/LibraryPathPicker'
 import { useToast } from '../components/ToastProvider'
 import { Button, Field, IconButton, InlineNotice, PageHeader, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
 import { api } from '../lib/api'
@@ -480,19 +481,40 @@ export function SettingsPage() {
                       </Field>
                       <Field
                         label={t('应用内媒体库路径')}
-                        hint={t('Pilot 容器内子路径，须位于挂载根下（如 /media/nas/...）')}
+                        hint={
+                          runtime.data?.config.qbittorrent?.library_mount_root
+                            ? t('Pilot 容器内路径；可点选挂载根下的目录，也可手改')
+                            : t('Pilot 容器内路径；未设置挂载根时请手填（如 /media/JAV）')
+                        }
+                        className="field-span-2"
                       >
-                        <input
-                          value={library.app_library_path}
-                          onChange={(event) => {
-                            const libraries = qbForm.libraries.map((item, itemIndex) =>
-                              itemIndex === index ? { ...item, app_library_path: event.target.value } : item,
-                            )
-                            updateQbForm({ ...qbForm, libraries })
-                          }}
-                          placeholder="/media/nas/小姐姐/日本"
-                          required
-                        />
+                        <div className="library-path-field">
+                          <input
+                            value={library.app_library_path}
+                            onChange={(event) => {
+                              const libraries = qbForm.libraries.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, app_library_path: event.target.value } : item,
+                              )
+                              updateQbForm({ ...qbForm, libraries })
+                            }}
+                            placeholder={
+                              runtime.data?.config.qbittorrent?.library_mount_root
+                                ? `${runtime.data.config.qbittorrent.library_mount_root}/小姐姐/日本`
+                                : '/media/JAV'
+                            }
+                            required
+                          />
+                          <LibraryPathPickerButton
+                            mountRoot={runtime.data?.config.qbittorrent?.library_mount_root || ''}
+                            value={library.app_library_path}
+                            onPick={(path) => {
+                              const libraries = qbForm.libraries.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, app_library_path: path } : item,
+                              )
+                              updateQbForm({ ...qbForm, libraries })
+                            }}
+                          />
+                        </div>
                       </Field>
                     </div>
                   </div>

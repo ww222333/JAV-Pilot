@@ -103,6 +103,22 @@ class SettingsRoutes(BaseHandler):
             return
         self._send_json({"ok": True, "settings": public_settings(settings)})
 
+    def _handle_qb_library_browse(self, query_string: str) -> None:
+        from ...config.library_browse import browse_library_mount
+        from ...config.qb_paths import QbPathError
+        from ..request import int_param, query_params, single_param
+
+        try:
+            params = query_params(query_string)
+            payload = browse_library_mount(
+                single_param(params, "path"),
+                offset=int_param(params, "offset", 0),
+            )
+        except (ValueError, QbPathError, OSError) as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        self._send_json(payload)
+
     def _handle_save_qb_config(self) -> None:
         try:
             payload = self._read_json_body(64 * 1024)
