@@ -2369,10 +2369,10 @@ const messages: Record<string, string> = {
   "暂时无法读取诊断日志": "暫時無法讀取診斷日誌",
   "暂无诊断日志": "暫無診斷日誌",
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "先搜尋一部作品；若磁力解析失敗，原因會記錄在這裡。",
-  "运行状态、搜索诊断日志、任务记录清理与数据库空间回收": "執行狀態、搜尋診斷日誌、任務記錄清理與資料庫空間回收",
   "RSS 订阅地址（可选）": "RSS 訂閱地址（可選）",
   "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://站點/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 連結",
   "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "私有 PT 索引與官方 Sukebei/Tokyo 種子索引分開；必須填寫 Jackett/Prowlarr 的站點 Torznab 地址和 API 金鑰，不使用內建 Jackett。RSS 訂閱地址可選，供後續訂閱拉取使用；連結裡常含 passkey，請勿截圖外傳。",
+  "诊断日志": "診斷日誌",
 }
 
 export default messages

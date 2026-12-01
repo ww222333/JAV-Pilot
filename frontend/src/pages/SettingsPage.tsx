@@ -1,6 +1,6 @@
 import '../styles/settings.css'
 import { useIsFetching, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BellRing, Database, KeyRound, LogOut, RefreshCw, Save, ServerCog, Wrench } from 'lucide-react'
+import { BellRing, Database, KeyRound, LogOut, RefreshCw, Save, ScrollText, ServerCog, Wrench } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
@@ -81,6 +81,7 @@ const settingsSections = [
   { id: 'access-settings', label: t('访问控制'), icon: KeyRound },
   { id: 'notification-settings', label: t('通知'), icon: BellRing },
   { id: 'maintenance', label: t('维护'), icon: Wrench },
+  { id: 'diagnostic-logs', label: t('诊断日志'), icon: ScrollText },
 ] as const
 
 /** Old tab anchors that now live in another tab. */
@@ -688,7 +689,7 @@ export function SettingsPage() {
                 <Wrench aria-hidden="true" />
                 <div>
                   <h2>{t('维护')}</h2>
-                  <span>{t('运行状态、搜索诊断日志、任务记录清理与数据库空间回收')}</span>
+                  <span>{t('运行状态、任务记录清理与数据库空间回收')}</span>
                 </div>
               </div>
               <div className="settings-section-actions">
@@ -697,7 +698,6 @@ export function SettingsPage() {
                   onClick={() => {
                     void runtime.refetch()
                     void queryClient.invalidateQueries({ queryKey: ['history-status'] })
-                    void queryClient.invalidateQueries({ queryKey: ['diagnostic-logs'] })
                   }}
                   disabled={runtime.isFetching || historyStatusFetching}
                 >
@@ -735,8 +735,26 @@ export function SettingsPage() {
                 <dd>{qb?.url || t('未配置')}</dd>
               </div>
             </dl>
-            <DiagnosticLogPanel active={activeSection === 'maintenance'} />
             <HistoryMaintenancePanel active={activeSection === 'maintenance'} />
+          </section>
+
+          <section
+            className="settings-section diagnostic-logs-section"
+            id="diagnostic-logs"
+            role="tabpanel"
+            aria-labelledby="settings-tab-diagnostic-logs"
+            hidden={activeSection !== 'diagnostic-logs'}
+          >
+            <div className="settings-section-header">
+              <div>
+                <ScrollText aria-hidden="true" />
+                <div>
+                  <h2>{t('诊断日志')}</h2>
+                  <span>{t('查看最近搜索与磁链解析问题（进程内保留，重启后清空）')}</span>
+                </div>
+              </div>
+            </div>
+            <DiagnosticLogPanel active={activeSection === 'diagnostic-logs'} />
           </section>
         </div>
       </div>

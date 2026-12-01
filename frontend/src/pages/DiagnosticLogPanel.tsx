@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Eraser, RefreshCw, ScrollText } from 'lucide-react'
+import { Eraser, RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { useToast } from '../components/ToastProvider'
@@ -84,36 +84,27 @@ export function DiagnosticLogPanel({ active }: { active: boolean }) {
 
   return (
     <div className="diagnostic-log-panel">
-      <div className="diagnostic-log-header">
-        <div>
-          <ScrollText aria-hidden="true" />
-          <div>
-            <h3>{t('搜索诊断日志')}</h3>
-            <span>{t('查看最近搜索与磁链解析问题（进程内保留，重启后清空）')}</span>
-          </div>
-        </div>
-        <div className="diagnostic-log-actions">
-          <Button
-            type="button"
-            size="small"
-            variant="secondary"
-            disabled={logs.isFetching}
-            onClick={() => void logs.refetch()}
-          >
-            <RefreshCw className={logs.isFetching ? 'spin' : ''} aria-hidden="true" />
-            {t('刷新日志')}
-          </Button>
-          <Button
-            type="button"
-            size="small"
-            variant="ghost"
-            disabled={clearLogs.isPending || !entries.length}
-            onClick={() => clearLogs.mutate()}
-          >
-            <Eraser aria-hidden="true" />
-            {t('清空日志')}
-          </Button>
-        </div>
+      <div className="diagnostic-log-actions">
+        <Button
+          type="button"
+          size="small"
+          variant="secondary"
+          disabled={logs.isFetching}
+          onClick={() => void logs.refetch()}
+        >
+          <RefreshCw className={logs.isFetching ? 'spin' : ''} aria-hidden="true" />
+          {t('刷新日志')}
+        </Button>
+        <Button
+          type="button"
+          size="small"
+          variant="ghost"
+          disabled={clearLogs.isPending || !entries.length}
+          onClick={() => clearLogs.mutate()}
+        >
+          <Eraser aria-hidden="true" />
+          {t('清空日志')}
+        </Button>
       </div>
 
       <div className="diagnostic-log-filters">

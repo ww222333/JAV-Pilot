@@ -2369,10 +2369,10 @@ const messages: Record<string, string> = {
   "暂时无法读取诊断日志": "Diagnostic logs are temporarily unavailable",
   "暂无诊断日志": "No diagnostic logs yet",
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "Search a title first; magnet parse failures will show up here.",
-  "运行状态、搜索诊断日志、任务记录清理与数据库空间回收": "Runtime status, search diagnostic logs, task cleanup, and database vacuum",
   "RSS 订阅地址（可选）": "RSS feed URL (optional)",
   "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://site/rss?passkey=… or a Jackett/Prowlarr RSS link",
   "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "Private PT indexers are separate from official Sukebei/Tokyo torrent indexes. You must set the site Torznab URL and API key from Jackett/Prowlarr; bundled Jackett is not used. The RSS feed URL is optional for later subscription pulls; it often contains a passkey—do not share screenshots.",
+  "诊断日志": "Diagnostic logs",
 }
 
 export default messages

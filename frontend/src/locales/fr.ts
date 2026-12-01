@@ -2368,10 +2368,10 @@ const messages: Record<string, string> = {
   "暂时无法读取诊断日志": "Journaux de diagnostic temporairement indisponibles",
   "暂无诊断日志": "Aucun journal de diagnostic pour l’instant",
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "Cherchez d’abord une œuvre ; les échecs d’analyse magnet apparaîtront ici.",
-  "运行状态、搜索诊断日志、任务记录清理与数据库空间回收": "État d’exécution, journaux de diagnostic de recherche, nettoyage des tâches et vacuum de la base",
   "RSS 订阅地址（可选）": "URL du flux RSS (facultatif)",
   "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://site/rss?passkey=… ou un lien RSS Jackett/Prowlarr",
   "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "Les indexeurs PT privés sont séparés des index Sukebei/Tokyo officiels. Indiquez l’URL Torznab et la clé API Jackett/Prowlarr ; le Jackett intégré n’est pas utilisé. L’URL RSS est facultative pour les abonnements ultérieurs ; elle contient souvent un passkey—ne partagez pas de captures.",
+  "诊断日志": "Journaux de diagnostic",
 }
 
 export default messages
