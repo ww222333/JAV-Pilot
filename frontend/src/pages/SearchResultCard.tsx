@@ -83,7 +83,7 @@ export function SearchResultCard({
           {result.magnets.length
             ? t('{count} 条磁链', { count: result.magnets.length })
             : result.magnet_hint === 'available'
-              ? t('有磁链，等待解析')
+              ? t('有种子，等待解析')
               : result.magnet_hint === 'unavailable'
                 ? t('未标记磁链')
                 : t('磁链状态未知')}

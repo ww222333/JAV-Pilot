@@ -388,6 +388,17 @@ class PrivateTorznabIndexer(Indexer):
                 ),
                 None,
             )
+            # Private PT feeds expose .torrent enclosures, not magnet: links.
+            # Treat a downloadable enclosure as "available" so the UI does not
+            # say "未知" while enrichment / first-pass fetch is still running.
+            if magnet is not None:
+                magnet_hint = "available"
+            elif torrent_url and (is_private_item or metadata.get("magnet_checked")):
+                magnet_hint = "available"
+                if torrent_url and "torrent_url" not in metadata:
+                    metadata["torrent_url"] = torrent_url
+            else:
+                magnet_hint = "unknown"
             output.append(
                 SearchResult(
                     source=self.source_id,
@@ -400,7 +411,7 @@ class PrivateTorznabIndexer(Indexer):
                         original_title=description or None,
                         release_date=release_date,
                     ),
-                    magnet_hint="available" if magnet else "unknown",
+                    magnet_hint=magnet_hint,
                     magnets=(magnet,) if magnet else (),
                     metadata=metadata,
                 )
@@ -516,7 +527,11 @@ class PrivateTorznabIndexer(Indexer):
                 replace(
                     result,
                     magnets=tuple(magnets.values()),
-                    magnet_hint="available" if magnets else "unknown",
+                    magnet_hint=(
+                        "available"
+                        if magnets or result.magnet_hint == "available"
+                        else "unknown"
+                    ),
                     metadata=metadata,
                 )
             )
