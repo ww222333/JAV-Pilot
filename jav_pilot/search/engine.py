@@ -1221,6 +1221,10 @@ class _WorkBuilder:
             self.sources.append(source)
             if source.release_date:
                 self.release_dates.append(source.release_date)
+        else:
+            # Same indexer, another listing (e.g. two M-Team torrents for one code).
+            # Keep both download rows; only fold the source card / error state.
+            self._fold_same_source_card(source_id, result)
 
         _extend_unique(self.actors, self.actor_keys, result.actors)
         _extend_unique(self.tags, self.tag_keys, result.tags)
@@ -1229,8 +1233,8 @@ class _WorkBuilder:
             info_hash = str(magnet.info_hash or "").strip().lower()
             if not info_hash:
                 continue
-            # Private tracker listings can share an infohash (same files,
-            # different freeleech / torrent id). Keep them as separate rows.
+            # Private tracker listings must stay as separate download rows even
+            # when titles match; never collapse two torrents into one button.
             listing_values = (magnet.params or {}).get("x.ptlisting") or []
             listing_id = str(listing_values[0] or "").strip() if listing_values else ""
             group_key = (
@@ -1240,9 +1244,50 @@ class _WorkBuilder:
             )
             builder = self.magnets.get(group_key)
             if builder is None:
-                builder = _MagnetBuilder(info_hash=group_key)
+                builder = _MagnetBuilder(info_hash=info_hash)
                 self.magnets[group_key] = builder
             builder.add(source_id, magnet)
+
+    def _fold_same_source_card(self, source_id: str, result: SearchResult) -> None:
+        """Update the single source chip without discarding sibling torrent rows."""
+        incoming_error = sanitize_source_error(
+            result.metadata.get("magnet_error")
+            if isinstance(result.metadata, dict)
+            else None
+        )
+        for index, existing in enumerate(self.sources):
+            if existing.source_id != source_id:
+                continue
+            if result.magnets and existing.magnet_error:
+                self.sources[index] = replace(
+                    existing,
+                    magnet_error=None,
+                    magnet_hint=(
+                        "available"
+                        if existing.magnet_hint == "unavailable"
+                        else existing.magnet_hint
+                    ),
+                    parse_status=(
+                        "resolved"
+                        if existing.parse_status == "error"
+                        else existing.parse_status
+                    ),
+                )
+            elif (
+                incoming_error
+                and not existing.magnet_error
+                and not result.magnets
+                and not any(
+                    any(ref.source_id == source_id for ref in builder.source_refs)
+                    for builder in self.magnets.values()
+                )
+            ):
+                self.sources[index] = replace(
+                    existing,
+                    magnet_error=incoming_error,
+                    magnet_hint="unavailable",
+                )
+            break
 
     def build(self) -> WorkResult:
         release_date = _preferred_release_date(self.release_dates)

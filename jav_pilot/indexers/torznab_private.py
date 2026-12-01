@@ -508,7 +508,9 @@ class PrivateTorznabIndexer(Indexer):
                 continue
             budget -= 1
             metadata = dict(result.metadata)
-            magnets = {magnet.info_hash: magnet for magnet in result.magnets}
+            magnets = {
+                _private_magnet_key(magnet): magnet for magnet in result.magnets
+            }
             code = normalize_catalog_code(result.code)
             error: str | None = None
             if code is None:
@@ -526,14 +528,17 @@ class PrivateTorznabIndexer(Indexer):
                     else:
                         for candidate in matches:
                             for magnet in candidate.magnets:
-                                # Fresh reports replace stale activity for this hash;
-                                # hashes from other exact releases remain separate.
-                                magnets[magnet.info_hash] = magnet
-                        if any(
-                            candidate.metadata.get("magnet_error")
-                            for candidate in matches
-                        ) or not any(candidate.magnets for candidate in matches):
-                            error = "部分索引结果未能解析磁链，尚未验证可下载性"
+                                # Keep each PT listing as its own download row.
+                                magnets[_private_magnet_key(magnet)] = magnet
+                        if not magnets:
+                            if any(
+                                candidate.metadata.get("magnet_error")
+                                for candidate in matches
+                            ):
+                                error = "部分索引结果未能解析磁链，尚未验证可下载性"
+                            else:
+                                error = "索引未返回可下载磁链，尚未验证可下载性"
+                        # Sibling listing 404 must not hide successfully parsed torrents.
                 except Exception:
                     # Upstream failures may contain credential-bearing URLs.
                     error = "索引磁链查询失败，请稍后重试"
@@ -1487,6 +1492,16 @@ def _safe_cover_url(value: str, config: TorznabConfig) -> str | None:
     if _contains_secret(rebuilt, config.api_key):
         return None
     return rebuilt
+
+
+def _private_magnet_key(magnet: MagnetInfo) -> str:
+    """Distinct key per private listing so two torrents are never collapsed."""
+    info_hash = str(magnet.info_hash or "").strip().lower()
+    listing_values = (magnet.params or {}).get("x.ptlisting") or []
+    listing_id = str(listing_values[0] or "").strip() if listing_values else ""
+    if info_hash and listing_id:
+        return f"{info_hash}:{listing_id}"
+    return info_hash or listing_id or magnet.uri
 
 
 def _with_private_listing(magnet: MagnetInfo, listing_id: str) -> MagnetInfo:
