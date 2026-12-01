@@ -508,6 +508,34 @@ class MagnetGroup:
 
 
 @dataclass(frozen=True)
+class ExcludedTorrentRef:
+    """A PT listing that matched search but is not a downloadable magnet row."""
+
+    source_id: str
+    title: str
+    reason: str
+    listing_id: str | None = None
+    size_bytes: int | None = None
+    seeders: int | None = None
+    leechers: int | None = None
+    published_at: str | None = None
+    detail_url: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source_id": self.source_id,
+            "title": self.title,
+            "reason": self.reason,
+            "listing_id": self.listing_id,
+            "size_bytes": self.size_bytes,
+            "seeders": self.seeders,
+            "leechers": self.leechers,
+            "published_at": self.published_at,
+            "detail_url": self.detail_url,
+        }
+
+
+@dataclass(frozen=True)
 class WorkResult:
     work_id: str
     canonical_code: str | None
@@ -519,6 +547,7 @@ class WorkResult:
     tags: tuple[str, ...] = ()
     sources: tuple[WorkSource, ...] = ()
     magnets: tuple[MagnetGroup, ...] = ()
+    excluded_torrents: tuple[ExcludedTorrentRef, ...] = ()
 
     @property
     def magnet_hint(self) -> MagnetHint:
@@ -569,6 +598,9 @@ class WorkResult:
             "magnet_hint": self.magnet_hint,
             "sources": [source.to_dict() for source in self.sources],
             "magnets": [magnet.to_dict() for magnet in self.magnets],
+            "excluded_torrents": [
+                item.to_dict() for item in self.excluded_torrents
+            ],
         }
 
 

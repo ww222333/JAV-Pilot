@@ -611,6 +611,18 @@ export interface WorkMagnet {
   source_refs: MagnetSourceRef[]
 }
 
+export interface ExcludedTorrent {
+  source_id: string
+  title: string
+  reason: string
+  listing_id?: string | null
+  size_bytes?: number | null
+  seeders?: number | null
+  leechers?: number | null
+  published_at?: string | null
+  detail_url?: string | null
+}
+
 export interface WorkResult {
   work_id: string
   canonical_code: string | null
@@ -624,6 +636,7 @@ export interface WorkResult {
   cover: WorkCover | null
   sources: WorkSource[]
   magnets: WorkMagnet[]
+  excluded_torrents?: ExcludedTorrent[]
 }
 
 export interface SearchBasePayload {

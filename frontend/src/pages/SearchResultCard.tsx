@@ -82,12 +82,17 @@ export function SearchResultCard({
         <span>
           {result.magnets.length
             ? t('{count} 条磁链', { count: result.magnets.length })
-            : result.sources.map((source) => source.magnet_error).find(Boolean)
-              || (result.magnet_hint === 'available'
-                ? t('有种子，等待解析')
-                : result.magnet_hint === 'unavailable'
-                  ? t('未标记磁链')
-                  : t('磁链状态未知'))}
+              + ((result.excluded_torrents?.length || 0)
+                ? t(' · {count} 条未解析', { count: result.excluded_torrents!.length })
+                : '')
+            : (result.excluded_torrents?.length
+              ? t('{count} 条未解析', { count: result.excluded_torrents.length })
+              : result.sources.map((source) => source.magnet_error).find(Boolean)
+                || (result.magnet_hint === 'available'
+                  ? t('有种子，等待解析')
+                  : result.magnet_hint === 'unavailable'
+                    ? t('未标记磁链')
+                    : t('磁链状态未知')))}
         </span>
         {rating ? <span>{t('{value} 评分 {fivePointRating} / 5', { value: sourceName(rating.sourceId, sites), fivePointRating: formatFivePointRating(rating.value) })}</span> : null}
         {result.release_date_conflict ? <span className="meta-warning">{t('日期有差异')}</span> : null}
@@ -98,6 +103,7 @@ export function SearchResultCard({
       {extra}
       <WorkMagnetList
         magnets={result.magnets}
+        excludedTorrents={result.excluded_torrents || []}
         sites={sites}
         initialLimit={3}
         states={downloadStates}

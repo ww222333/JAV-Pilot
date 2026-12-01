@@ -36,6 +36,7 @@ from ..indexers.torznab_private import (
     TorznabConfig as PrivateTorznabConfig,
 )
 from ..core.models import (
+    ExcludedTorrentRef,
     MagnetGroup,
     MagnetInfo,
     MagnetSourceRef,
@@ -1203,6 +1204,8 @@ class _WorkBuilder:
     tags: list[str] = field(default_factory=list)
     tag_keys: set[str] = field(default_factory=set)
     magnets: dict[str, _MagnetBuilder] = field(default_factory=dict)
+    excluded_torrents: list[ExcludedTorrentRef] = field(default_factory=list)
+    excluded_keys: set[str] = field(default_factory=set)
     supplementary: frozenset[str] = frozenset()
     primary_identity: bool = False
 
@@ -1247,6 +1250,7 @@ class _WorkBuilder:
                 builder = _MagnetBuilder(info_hash=info_hash)
                 self.magnets[group_key] = builder
             builder.add(source_id, magnet)
+        self._collect_excluded_torrent(source_id, result)
 
     def _fold_same_source_card(self, source_id: str, result: SearchResult) -> None:
         """Update the single source chip without discarding sibling torrent rows."""
@@ -1289,6 +1293,66 @@ class _WorkBuilder:
                 )
             break
 
+    def _collect_excluded_torrent(self, source_id: str, result: SearchResult) -> None:
+        metadata = result.metadata if isinstance(result.metadata, dict) else {}
+        raw = metadata.get("excluded_torrent")
+        if not isinstance(raw, dict):
+            if result.magnets or not sanitize_source_error(metadata.get("magnet_error")):
+                return
+            raw = {
+                "title": result.title,
+                "reason": sanitize_source_error(metadata.get("magnet_error")),
+                "detail_url": result.url,
+            }
+        reason = sanitize_source_error(raw.get("reason")) or "未能解析为可下载种子"
+        listing_id = str(raw.get("listing_id") or "").strip() or None
+        title = str(raw.get("title") or result.title or "").strip() or result.title
+        key = f"{source_id}:{listing_id or title.casefold()}:{reason}"
+        if key in self.excluded_keys:
+            return
+        if listing_id:
+            marker = f"种子 #{listing_id}"
+            listing_q = f"x.ptlisting={listing_id}"
+            for builder in self.magnets.values():
+                for ref in builder.source_refs:
+                    if ref.source_id != source_id:
+                        continue
+                    if marker in ref.badges or listing_q in (ref.uri or ""):
+                        return
+        self.excluded_keys.add(key)
+        size = raw.get("size_bytes")
+        seeders = raw.get("seeders")
+        leechers = raw.get("leechers")
+        try:
+            size_bytes = int(size) if size is not None else None
+        except (TypeError, ValueError):
+            size_bytes = None
+        try:
+            seeders_n = int(seeders) if seeders is not None else None
+        except (TypeError, ValueError):
+            seeders_n = None
+        try:
+            leechers_n = int(leechers) if leechers is not None else None
+        except (TypeError, ValueError):
+            leechers_n = None
+        published = str(raw.get("published_at") or "").strip() or None
+        detail_url = str(raw.get("detail_url") or result.url or "").strip() or None
+        self.excluded_torrents.append(
+            ExcludedTorrentRef(
+                source_id=source_id,
+                title=title[:500],
+                reason=reason[:300],
+                listing_id=listing_id,
+                size_bytes=size_bytes if size_bytes and size_bytes > 0 else None,
+                seeders=seeders_n if seeders_n is not None and seeders_n >= 0 else None,
+                leechers=(
+                    leechers_n if leechers_n is not None and leechers_n >= 0 else None
+                ),
+                published_at=published[:64] if published else None,
+                detail_url=detail_url,
+            )
+        )
+
     def build(self) -> WorkResult:
         release_date = _preferred_release_date(self.release_dates)
         sources = sorted(
@@ -1311,7 +1375,26 @@ class _WorkBuilder:
             tags=tuple(self.tags),
             sources=tuple(sources),
             magnets=tuple(magnet.build() for magnet in self.magnets.values()),
+            excluded_torrents=tuple(
+                item
+                for item in self.excluded_torrents
+                if not self._excluded_covered_by_magnet(item)
+            ),
         )
+
+    def _excluded_covered_by_magnet(self, item: ExcludedTorrentRef) -> bool:
+        listing_id = item.listing_id
+        if not listing_id:
+            return False
+        marker = f"种子 #{listing_id}"
+        listing_q = f"x.ptlisting={listing_id}"
+        for builder in self.magnets.values():
+            for ref in builder.source_refs:
+                if ref.source_id != item.source_id:
+                    continue
+                if marker in ref.badges or listing_q in (ref.uri or ""):
+                    return True
+        return False
 
 
 def _aggregate_records(

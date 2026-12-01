@@ -1310,8 +1310,9 @@ export function DetailPage() {
             {selectionStartError || (selectionQuery.error as Error | null)?.message || selection?.error}
           </InlineNotice>
         ) : null}
-        {workQuery.isFetching && !work.magnets.length ? <div className="magnet-empty" role="status">{t('正在解析')}</div> : <WorkMagnetList
+        {workQuery.isFetching && !work.magnets.length && !(work.excluded_torrents?.length) ? <div className="magnet-empty" role="status">{t('正在解析')}</div> : <WorkMagnetList
           magnets={work.magnets}
+          excludedTorrents={work.excluded_torrents || []}
           sites={sites}
           states={downloadStates}
           sort={magnetSort}

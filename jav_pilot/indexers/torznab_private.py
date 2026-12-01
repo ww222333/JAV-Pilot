@@ -269,17 +269,26 @@ class PrivateTorznabIndexer(Indexer):
                     )
                 except MagnetError:
                     pass
+            exclude_reason: str | None = None
             if magnet is not None and declared_hash:
                 try:
                     declared = parse_magnet(
                         "magnet:?" + urlencode({"xt": "urn:btih:" + declared_hash})
                     ).info_hash
                 except MagnetError:
-                    continue
-                if magnet.info_hash != declared:
-                    continue
+                    exclude_reason = "索引声明的 infohash 无效"
+                    magnet = None
+                else:
+                    if magnet.info_hash != declared:
+                        exclude_reason = "种子 infohash 与索引声明不一致"
+                        magnet = None
             listing_id_early = _listing_identity(item)
-            if magnet is None and torrent_url and download_budget:
+            if (
+                magnet is None
+                and torrent_url
+                and download_budget
+                and exclude_reason is None
+            ):
                 download_budget -= 1
                 metadata["magnet_checked"] = True
                 try:
@@ -305,17 +314,26 @@ class PrivateTorznabIndexer(Indexer):
                     detail = str(exc).strip() or "unknown error"
                     if len(detail) > 180:
                         detail = detail[:177] + "..."
-                    metadata["magnet_error"] = (
-                        f"索引种子文件解析失败：{detail}"
-                    )
+                    exclude_reason = f"索引种子文件解析失败：{detail}"
+                    metadata["magnet_error"] = exclude_reason
+            elif (
+                magnet is None
+                and torrent_url
+                and not download_budget
+                and exclude_reason is None
+            ):
+                exclude_reason = "本页种子解析名额已用尽，未拉取该私有种子"
+                metadata["magnet_error"] = exclude_reason
             if magnet is not None and not _compatible_identity(
                 title, magnet.display_name or ""
             ):
-                continue
+                exclude_reason = "种子文件名与条目标题番号不一致，已排除"
+                magnet = None
             if magnet is not None and not _matches_identity(
                 query, magnet.display_name or title, bounds
             ):
-                continue
+                exclude_reason = "种子文件名与搜索番号不完全匹配，已排除"
+                magnet = None
             seeders = _integer(attributes.get("seeders"))
             leechers = _integer(attributes.get("leechers"))
             if leechers is None and seeders is not None:
@@ -344,24 +362,24 @@ class PrivateTorznabIndexer(Indexer):
                 "reported_at": observed,
                 "verified_by_qb": False,
             }
-            listing_id = _listing_identity(item)
+            listing_id = listing_id_early or _listing_identity(item)
             item_type = _text(item.findtext("type"), 32).casefold()
             is_private_item = item_type == "private" or bool(listing_id)
-            if magnet is not None:
-                size = _integer(
-                    attributes.get("size") or item.findtext("size"), maximum=10**16
+            size = _integer(
+                attributes.get("size") or item.findtext("size"), maximum=10**16
+            )
+            if size is None:
+                size = next(
+                    (
+                        _integer(entry.get("length"), maximum=10**16)
+                        for entry in item.findall("enclosure")
+                        if entry.get("length")
+                    ),
+                    None,
                 )
-                if size is None:
-                    size = next(
-                        (
-                            _integer(entry.get("length"), maximum=10**16)
-                            for entry in item.findall("enclosure")
-                            if entry.get("length")
-                        ),
-                        None,
-                    )
+            publish_stamp = _display_pubdate(published)
+            if magnet is not None:
                 badge_parts: list[str] = []
-                publish_stamp = _display_pubdate(published)
                 if publish_stamp:
                     badge_parts.append(f"发布 {publish_stamp}")
                 if seeders is not None:
@@ -400,7 +418,7 @@ class PrivateTorznabIndexer(Indexer):
                 identity = (
                     f"listing:{listing_id}"
                     if listing_id
-                    else title.casefold()
+                    else f"title:{title.casefold()}"
                 )
             if identity in seen:
                 continue
@@ -416,12 +434,25 @@ class PrivateTorznabIndexer(Indexer):
                 ),
                 None,
             )
+            if exclude_reason:
+                metadata["excluded_torrent"] = {
+                    "listing_id": listing_id,
+                    "title": display_title,
+                    "reason": exclude_reason,
+                    "size_bytes": size,
+                    "seeders": seeders,
+                    "leechers": leechers,
+                    "published_at": publish_stamp,
+                    "detail_url": detail_url,
+                }
+                if "magnet_error" not in metadata:
+                    metadata["magnet_error"] = exclude_reason
             # Private PT feeds expose .torrent enclosures, not magnet: links.
             # Treat a downloadable enclosure as "available" so the UI does not
             # say "未知" while enrichment / first-pass fetch is still running.
             if magnet is not None:
                 magnet_hint = "available"
-            elif metadata.get("magnet_error"):
+            elif metadata.get("magnet_error") or exclude_reason:
                 magnet_hint = "unavailable"
             elif torrent_url and (is_private_item or metadata.get("magnet_checked")):
                 magnet_hint = "available"

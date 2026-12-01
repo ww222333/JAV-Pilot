@@ -465,6 +465,25 @@
   gap: 6px;
 }
 
+.work-magnet-excluded {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.work-magnet-excluded-list {
+  display: grid;
+  gap: 0;
+}
+
+.work-magnet-row-excluded {
+  opacity: 0.86;
+}
+
+.work-magnet-row-excluded .work-magnet-main > strong {
+  color: var(--muted);
+}
+
 .magnet-expand {
   width: 100%;
   border-top: 1px solid var(--border);

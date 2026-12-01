@@ -4,7 +4,7 @@ import { type ImgHTMLAttributes, useEffect, useMemo, useRef, useState } from 're
 import { CopyTextButton } from '../components/CopyTextButton'
 import { Button, StatusBadge } from '../components/ui'
 import { formatBytes } from '../lib/format'
-import type { DownloadRequest, DownloadResult, MagnetProbeItem, MagnetSelectionItem, SiteSettings, WorkImage, WorkMagnet, WorkResult } from '../types'
+import type { DownloadRequest, DownloadResult, ExcludedTorrent, MagnetProbeItem, MagnetSelectionItem, SiteSettings, WorkImage, WorkMagnet, WorkResult } from '../types'
 import { t, tc } from '../lib/i18n'
 
 export type DownloadState = 'adding' | 'added' | 'error'
@@ -418,6 +418,7 @@ export function StableImage({
 
 export function WorkMagnetList({
   magnets,
+  excludedTorrents = [],
   sites,
   initialLimit,
   states,
@@ -428,6 +429,7 @@ export function WorkMagnetList({
   sort,
 }: {
   magnets: WorkMagnet[]
+  excludedTorrents?: readonly ExcludedTorrent[]
   sites: readonly SiteSettings[]
   initialLimit?: number
   states: Record<string, DownloadState>
@@ -439,6 +441,7 @@ export function WorkMagnetList({
   sort?: MagnetSort
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [excludedOpen, setExcludedOpen] = useState(false)
   const [localSort, setLocalSort] = useState<MagnetSort>(() => loadMagnetSort())
   const magnetSort = sort ?? localSort
   const ordered = useMemo(
@@ -447,7 +450,9 @@ export function WorkMagnetList({
   )
   const visible = initialLimit && !expanded ? ordered.slice(0, initialLimit) : ordered
 
-  if (!magnets.length) return <div className="magnet-empty">{t('暂未发现磁链')}</div>
+  if (!magnets.length && !excludedTorrents.length) {
+    return <div className="magnet-empty">{t('暂未发现磁链')}</div>
+  }
 
   return (
     <div className="work-magnet-list">
@@ -456,6 +461,7 @@ export function WorkMagnetList({
           <MagnetSortSelect value={localSort} onChange={setLocalSort} />
         </div>
       ) : null}
+      {!magnets.length ? <div className="magnet-empty">{t('暂无可下载磁链')}</div> : null}
       {visible.map((magnet) => {
         const action = canonicalMagnetAction(magnet)
         const primary = action.primary
@@ -537,6 +543,63 @@ export function WorkMagnetList({
         <Button type="button" variant="ghost" size="small" className="magnet-expand" onClick={() => setExpanded((value) => !value)}>
           {expanded ? t('收起磁链') : t('展开全部 {count} 条磁链', { count: magnets.length })}
         </Button>
+      ) : null}
+      {excludedTorrents.length ? (
+        <div className="work-magnet-excluded">
+          <Button
+            type="button"
+            variant="ghost"
+            size="small"
+            className="magnet-expand"
+            aria-expanded={excludedOpen}
+            onClick={() => setExcludedOpen((value) => !value)}
+          >
+            {excludedOpen
+              ? t('收起未解析条目')
+              : t('折叠显示 {count} 条未解析/已排除的 PT 结果', { count: excludedTorrents.length })}
+          </Button>
+          {excludedOpen ? (
+            <div className="work-magnet-excluded-list">
+              {excludedTorrents.map((item, index) => (
+                <div
+                  className="work-magnet-row work-magnet-row-excluded"
+                  key={`${item.source_id}:${item.listing_id || item.title}:${index}`}
+                >
+                  <div className="work-magnet-main">
+                    <strong title={item.title}>{item.title}</strong>
+                    <div className="work-magnet-meta">
+                      <span>
+                        {item.size_bytes ? formatBytes(item.size_bytes) : t('大小未知')}
+                      </span>
+                      <StatusBadge>{sourceName(item.source_id, sites)}</StatusBadge>
+                      {item.published_at ? (
+                        <StatusBadge tone="neutral" title={t('索引站报告的种子发布时间')}>
+                          {t('发布 {value}', { value: item.published_at })}
+                        </StatusBadge>
+                      ) : null}
+                      {item.seeders != null ? (
+                        <span>
+                          {t('{value} 报告 {reported_seeders} 做种', {
+                            value: sourceName(item.source_id, sites),
+                            reported_seeders: item.seeders,
+                          })}
+                          {item.leechers != null
+                            ? t(' / {reported_leechers} 下载', { reported_leechers: item.leechers })
+                            : ''}
+                        </span>
+                      ) : null}
+                      {item.listing_id ? <StatusBadge tone="info">{t('种子 #{id}', { id: item.listing_id })}</StatusBadge> : null}
+                      <StatusBadge tone="warning">{item.reason}</StatusBadge>
+                    </div>
+                  </div>
+                  <div className="work-magnet-actions">
+                    <StatusBadge tone="warning">{t('不可下载')}</StatusBadge>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )
