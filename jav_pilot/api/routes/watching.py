@@ -151,6 +151,24 @@ class WatchingRoutes(BaseHandler):
         except (OSError, sqlite3.Error) as exc:
             self._watch_error(exc)
 
+    def _handle_bookmark_rss(self) -> None:
+        try:
+            from ..services.rss_favorites import list_rss_favorites
+
+            self._send_json(list_rss_favorites())
+        except Exception:
+            self._send_json(
+                {
+                    "ok": False,
+                    "error": "RSS收藏暂时无法加载",
+                    "items": [],
+                    "errors": [],
+                    "site_count": 0,
+                    "count": 0,
+                },
+                HTTPStatus.BAD_GATEWAY,
+            )
+
     def _handle_bookmark_action(self) -> None:
         try:
             payload = self._read_json_body(512 * 1024)

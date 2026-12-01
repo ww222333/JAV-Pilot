@@ -22,11 +22,44 @@ export interface WatchEntry {
   recommendations?: WatchEntry[]
 }
 export type BookmarkKind = 'detail' | 'work' | 'playback'
+export type FavoriteTab = BookmarkKind | 'rss'
 export interface Bookmark extends WatchEntry { id: string; kind: BookmarkKind; created_at: number }
+export interface RssFavoriteDownload {
+  hash: string
+  name: string
+  stage: string
+  state: string
+  progress: number
+  dlspeed: number
+  eta: number
+  complete: boolean
+}
+export interface RssFavoriteItem {
+  id: string
+  source: string
+  source_name: string
+  title: string
+  code: string
+  info_hash: string
+  size: number | null
+  seeders: number | null
+  published_at: number
+  published: string
+  in_library: boolean
+  download: RssFavoriteDownload | null
+}
+export interface RssFavoritePayload {
+  items: RssFavoriteItem[]
+  errors: Array<{ source: string; source_name: string; error: string }>
+  site_count: number
+  count: number
+  error?: string
+}
 export interface Playback { session: string; media_url: string; media_kind: string; height: number | null; expires_in: number }
 export interface WatchCatalog { items: WatchEntry[]; has_more: boolean; source: string; page: number; section?: string }
 
 export const bookmarkLabels: Record<BookmarkKind, string> = { detail: t('资料页'), work: t('站点作品'), playback: t('播放链接') }
+export const favoriteTabLabels: Record<FavoriteTab, string> = { ...bookmarkLabels, rss: t('RSS收藏') }
 export const bookmarkActionLabels: Record<BookmarkKind, string> = { detail: t('收藏资料页'), work: t('收藏站点作品'), playback: t('收藏播放链接') }
 export function editionLabel(value: string) {
   const labels: Record<string, string> = { '原片': t('原片'), '中文字幕': t('中文字幕'), '无码流出': t('无码流出'), '无码': t('无码'), '英文字幕': t('英文字幕') }
@@ -58,6 +91,7 @@ export const watching = {
   }),
   close: (session: string) => requestJson('/api/watch/close', { method: 'POST', body: JSON.stringify({ session }) }),
   bookmarks: () => requestJson<{ items: Bookmark[] }>('/api/bookmarks'),
+  rssFavorites: (signal?: AbortSignal) => requestJson<RssFavoritePayload>('/api/bookmarks/rss', { signal, timeoutMs: 90_000 }),
   save: (entry: WatchEntry, kind: BookmarkKind) => requestJson<{ id: string }>('/api/bookmarks/action', {
     method: 'POST', body: JSON.stringify({ ...entry, kind, action: 'save' }),
   }),

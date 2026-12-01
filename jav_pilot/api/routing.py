@@ -43,6 +43,7 @@ GET_ROUTES: dict[str, Route] = {
     "/api/library/mounted-media": Route("_handle_local_media", with_query=True),
     "/api/metadata/custom-source": Route("_handle_custom_source"),
     "/api/bookmarks": Route("_handle_bookmarks"),
+    "/api/bookmarks/rss": Route("_handle_bookmark_rss"),
     "/healthz": Route("_handle_healthz", public=True),
     "/readyz": Route("_handle_readyz", public=True),
     "/api/auth/status": Route("_handle_auth_status", public=True),
