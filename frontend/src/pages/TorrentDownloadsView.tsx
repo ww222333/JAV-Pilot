@@ -10,6 +10,7 @@ import { Button, EmptyState, IconButton, InlineNotice, PageHeader, SkeletonRows,
 import { api } from '../lib/api'
 import { formatBytes } from '../lib/format'
 import { useDownloadReselection } from './DownloadRecovery'
+import { PtImportTool } from './PtImportTool'
 import { TorrentImportTool } from './TorrentImportTool'
 import { TorrentRow } from './TorrentRow'
 import { t } from '../lib/i18n'
@@ -39,13 +40,18 @@ function normalizeTorrentHistorySearch(value: string): string | null {
 
 export function TorrentDownloadsView({
   active,
+  lane = 'bt',
   navigation,
 }: {
   active: boolean
+  lane?: 'bt' | 'pt'
   navigation: ReactNode
 }) {
   const toast = useToast()
   const queryClient = useQueryClient()
+  const isPtLane = lane === 'pt'
+  const panelId = isPtLane ? 'pt-download-panel' : 'bt-download-panel'
+  const tabId = isPtLane ? 'download-view-pt' : 'download-view-bt'
   const [filter, setFilter] = useState('all')
   const [torrentPage, setTorrentPage] = useState(0)
   const [routeParams] = useSearchParams()
@@ -64,12 +70,13 @@ export function TorrentDownloadsView({
     refetchInterval: 30_000,
   })
   const tasks = useQuery({
-    queryKey: ['downloads', filter, torrentQuery, torrentPage],
+    queryKey: ['downloads', lane, filter, torrentQuery, torrentPage],
     queryFn: () => api.torrents(
       filter,
       TORRENT_PAGE_SIZE,
       torrentPage * TORRENT_PAGE_SIZE,
       torrentQuery || undefined,
+      lane,
     ),
     enabled: active && status.data?.configured === true,
     refetchInterval: (query) => {
@@ -146,12 +153,13 @@ export function TorrentDownloadsView({
     <>
       <PageHeader
         title={t('下载任务')}
-        description={t('BT、Web 下载队列与失败任务归档')}
+        description={t('BT、PT、Web 下载队列与失败任务归档')}
         actions={(
           <>
             <StatusBadge tone={downloaderOnline ? 'success' : downloaderConfigured || status.isError ? 'warning' : 'neutral'}>
               {downloaderOnline ? `qB ${status.data?.version || t('在线')}` : downloaderConfigured ? t('qB 连接异常') : status.isError ? t('qB 状态未知') : t('qB 未配置')}
             </StatusBadge>
+            {isPtLane ? <StatusBadge tone="info">jav-pilot-pt</StatusBadge> : null}
             <IconButton
               label={t('刷新任务')}
               onClick={() => void Promise.all([tasks.refetch(), status.refetch()])}
@@ -163,12 +171,18 @@ export function TorrentDownloadsView({
         )}
       />
       {navigation}
-      <div id="bt-download-panel" role="tabpanel" aria-labelledby="download-view-bt" tabIndex={0}>
-      <AdaptiveDisclosure title={t('添加 BT 下载')}><TorrentImportTool downloaderOnline={downloaderOnline} downloaderChecking={status.isLoading} /></AdaptiveDisclosure>
+      <div id={panelId} role="tabpanel" aria-labelledby={tabId} tabIndex={0}>
+      <AdaptiveDisclosure title={isPtLane ? t('添加 PT 下载') : t('添加 BT 下载')}>
+        {isPtLane ? (
+          <PtImportTool downloaderOnline={downloaderOnline} downloaderChecking={status.isLoading} />
+        ) : (
+          <TorrentImportTool downloaderOnline={downloaderOnline} downloaderChecking={status.isLoading} />
+        )}
+      </AdaptiveDisclosure>
       {tasks.data?.ok ? (
         <section className="summary-strip" aria-label={t('任务摘要')}>
           <div>
-            <span>{t('JAV 分类任务')}</span>
+            <span>{isPtLane ? t('PT 标签任务') : t('JAV 分类任务')}</span>
             <strong>{summary.total}</strong>
           </div>
           <div>
@@ -218,7 +232,7 @@ export function TorrentDownloadsView({
         {tasks.isLoading || tasks.data?.ok ? (
           <form
             className="web-download-history-controls bt-download-history-controls"
-            aria-label={t('搜索 BT 下载历史')}
+            aria-label={isPtLane ? t('搜索 PT 下载历史') : t('搜索 BT 下载历史')}
             onSubmit={(event) => {
               event.preventDefault()
               const normalized = normalizeTorrentHistorySearch(torrentQueryInput)
@@ -335,12 +349,20 @@ export function TorrentDownloadsView({
         ) : null}
         {tasks.data?.ok && !tasks.data.tasks.length ? (
           <EmptyState
-            title={filter === 'all' && !torrentQuery ? t('还没有下载任务') : t('没有匹配的下载任务')}
-            description={filter === 'all' && !torrentQuery ? t('从搜索结果解析磁链并添加后，任务会在这里自动刷新并按规则归档。') : t('调整状态或番号筛选条件后重试。')}
+            title={filter === 'all' && !torrentQuery ? (isPtLane ? t('还没有 PT 下载任务') : t('还没有下载任务')) : t('没有匹配的下载任务')}
+            description={
+              filter === 'all' && !torrentQuery
+                ? (isPtLane
+                  ? t('粘贴私有站 .torrent 下载链接导入后，带 jav-pilot-pt 标签的任务会出现在这里。')
+                  : t('从搜索结果解析磁链并添加后，任务会在这里自动刷新并按规则归档。'))
+                : t('调整状态或番号筛选条件后重试。')
+            }
             action={
-              <Link className="button button-primary button-normal" to="/search">
-                {t('前往搜索')}
-              </Link>
+              isPtLane ? undefined : (
+                <Link className="button button-primary button-normal" to="/search">
+                  {t('前往搜索')}
+                </Link>
+              )
             }
           />
         ) : null}
@@ -385,7 +407,7 @@ export function TorrentDownloadsView({
           </div>
         ) : null}
         {tasks.data?.ok && torrentCount > 0 ? (
-          <nav className="history-pager" aria-label={t('BT 下载任务分页')}>
+          <nav className="history-pager" aria-label={isPtLane ? t('PT 下载任务分页') : t('BT 下载任务分页')}>
             <IconButton
               label={t('上一页')}
               size="small"

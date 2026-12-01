@@ -1,5 +1,5 @@
 import '../styles/downloadLayout.css'
-import { Archive, Globe2, Magnet } from 'lucide-react'
+import { Archive, Globe2, Magnet, Shield } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
@@ -21,6 +21,7 @@ const FailedDownloadArchiveView = lazy(() => recoverableImport('src/pages/Failed
 
 const downloadViews = [
   { id: 'bt', label: t('BT 下载'), panelId: 'bt-download-panel', Icon: Magnet },
+  { id: 'pt', label: t('PT 下载'), panelId: 'pt-download-panel', Icon: Shield },
   { id: 'web', label: t('Web 下载'), panelId: 'web-download-panel', Icon: Globe2 },
   { id: 'archive', label: t('失败归档'), panelId: 'archive-download-panel', Icon: Archive },
 ] as const
@@ -32,7 +33,7 @@ export function DownloadsPage() {
   const pendingTabFocus = useRef<DownloadView | null>(null)
   const intakeCode = searchParams.get('code') || ''
   const requestedView = searchParams.get('view')
-  const downloadView: DownloadView = requestedView === 'web' || requestedView === 'archive'
+  const downloadView: DownloadView = requestedView === 'web' || requestedView === 'archive' || requestedView === 'pt'
     ? requestedView
     : 'bt'
 
@@ -90,10 +91,11 @@ export function DownloadsPage() {
 
   return (
     <div className="page downloads-page">
-      <TorrentDownloadsView active={downloadView === 'bt'} navigation={navigation} />
+      <TorrentDownloadsView active={downloadView === 'bt'} lane="bt" navigation={navigation} />
+      <TorrentDownloadsView active={downloadView === 'pt'} lane="pt" navigation={navigation} />
       {downloadView === 'web' ? (
         <>
-          <PageHeader title={t('下载任务')} description={t('BT、Web 下载队列与失败任务归档')} />
+          <PageHeader title={t('下载任务')} description={t('BT、PT、Web 下载队列与失败任务归档')} />
           {navigation}
           {/^(?:FC2[- ]?(?:PPV[- ]?)?\d{3,9}|[a-z]{2,12}[-_]\d{2,8})$/i.test(intakeCode) && (
             <div className="watch-inline-actions" data-browser-import-code={intakeCode}>
@@ -113,7 +115,7 @@ export function DownloadsPage() {
       ) : null}
       {downloadView === 'archive' ? (
         <>
-          <PageHeader title={t('下载任务')} description={t('BT、Web 下载队列与失败任务归档')} />
+          <PageHeader title={t('下载任务')} description={t('BT、PT、Web 下载队列与失败任务归档')} />
           {navigation}
           <Suspense
             fallback={(

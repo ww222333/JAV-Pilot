@@ -29,6 +29,8 @@ from ...torrent.magnet_selection import (
     MagnetSelectionNotFoundError,
 )
 from ...torrent.organizer import preview_organizer
+from ...torrent.pt_import import PtImportError
+from ...torrent.pt_lane import PT_LANES, filter_tasks_for_lane
 from ...torrent.qbittorrent import (
     TORRENT_FILTERS,
     DownloaderError,
@@ -58,6 +60,7 @@ from ..services.torrents import (
     enrich_import_batch_from_probe,
     import_download_request,
     invalidate_torrent_history_cache,
+    submit_pt_url_imports,
     submit_qb_download,
     torrent_history_snapshot,
 )
@@ -71,6 +74,9 @@ class DownloadRoutes(CommonErrorResponses):
             filter_name = single_param(params, "filter") or "all"
             if filter_name not in TORRENT_FILTERS:
                 raise QueryError("download filter is invalid")
+            lane = (single_param(params, "lane") or "bt").strip().lower()
+            if lane not in PT_LANES:
+                raise QueryError("download lane is invalid")
             catalog_query = normalize_torrent_history_query(single_param(params, "q"))
             limit = strict_int_param(params, "limit", 100)
             offset = strict_int_param(params, "offset", 0)
@@ -135,10 +141,13 @@ class DownloadRoutes(CommonErrorResponses):
             return
         try:
             snapshot = torrent_history_snapshot(config.qbittorrent)
-            filtered_tasks = filter_torrent_history(
-                snapshot,
-                filter_name=filter_name,
-                catalog_query=catalog_query,
+            filtered_tasks = filter_tasks_for_lane(
+                filter_torrent_history(
+                    snapshot,
+                    filter_name=filter_name,
+                    catalog_query=catalog_query,
+                ),
+                lane,
             )
         except TorrentHistoryLimitError as exc:
             self._send_json(
@@ -183,8 +192,9 @@ class DownloadRoutes(CommonErrorResponses):
                 "limit": limit,
                 "has_more": offset + len(tasks) < count,
                 "category": category,
+                "lane": lane,
                 "query": catalog_query,
-                "summary": torrent_history_summary(snapshot, category=category),
+                "summary": torrent_history_summary(filtered_tasks, category=category),
                 "no_source_failure_count": no_source_failure_count,
             }
         )
@@ -461,6 +471,21 @@ class DownloadRoutes(CommonErrorResponses):
                 "items": results,
             }
         )
+
+    def _handle_download_pt_import(self) -> None:
+        try:
+            payload = self._read_json_body(256 * 1024)
+            result = submit_pt_url_imports(payload.get("input"))
+        except PtImportError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        except DownloaderError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+            return
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        self._send_json(result)
 
     def _handle_organizer_preview(self) -> None:
         try:

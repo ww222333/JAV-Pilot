@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import sqlite3
 from collections.abc import Callable
+from dataclasses import replace
 
 from ...config.app_config import AppConfig, QbittorrentConfig
 from ...config.settings import load_settings
@@ -19,9 +20,12 @@ from ...torrent.inputs import (
 )
 from ...torrent.magnet_probe import MagnetProbeConflictError
 from ...torrent.organizer import apply_organizer
+from ...torrent.pt_import import PtImportError, import_pt_torrent_url, merge_pt_tags, parse_pt_download_urls
+from ...torrent.pt_lane import PT_TAG
 from ...torrent.qbittorrent import (
     TORRENT_HISTORY_MAX_TASKS,
     AddDownloadRequest,
+    DownloaderError,
     QbittorrentClient,
 )
 from .. import state
@@ -171,8 +175,9 @@ def submit_qb_download(
         listing_id = str(listing_values[0] or "").strip() if listing_values else None
         cached = load_torrent(parsed_magnet.info_hash, listing_id=listing_id)
         if cached:
+            tagged = replace(request, tags=merge_pt_tags(request.tags or downloader.config.tags))
             result = downloader.add_torrent_file(
-                cached, request, before_submit=before_submit
+                cached, tagged, before_submit=before_submit
             )
     except Exception:
         result = None
@@ -262,3 +267,68 @@ def delete_qb_with_metadata(
         info_hashes,
         delete_files=delete_files,
     )
+
+
+def submit_pt_url_imports(
+    text: object,
+    *,
+    client: QbittorrentClient | None = None,
+    settings: dict[str, object] | None = None,
+) -> dict[str, object]:
+    urls = parse_pt_download_urls(text)
+    downloader = client or QbittorrentClient(AppConfig.from_env().qbittorrent)
+    loaded_settings = load_settings() if settings is None else settings
+    results: list[dict[str, object]] = []
+    added = 0
+    failed = 0
+    for url in urls:
+        try:
+            parsed = import_pt_torrent_url(url)
+            request = AddDownloadRequest(
+                magnet=str(parsed["magnet"]),
+                name=str(parsed["display_name"]),
+                tags=merge_pt_tags(downloader.config.tags),
+                auto_organize=True,
+                result={
+                    "title": parsed["display_name"],
+                    "sources": [{"source_id": "pt-import", "uri": url}],
+                },
+                magnet_info={
+                    "info_hash": parsed["info_hash"],
+                    "display_name": parsed["display_name"],
+                    "source_id": "pt-import",
+                    "uri": parsed["magnet"],
+                },
+            )
+            outcome = submit_qb_download(
+                request,
+                client=downloader,
+                settings=loaded_settings,
+            )
+            added += 1
+            results.append(
+                {
+                    "url": url,
+                    "info_hash": parsed["info_hash"],
+                    "display_name": parsed["display_name"],
+                    "status": "added",
+                    "tags": merge_pt_tags(downloader.config.tags),
+                    "mode": outcome.get("mode"),
+                }
+            )
+        except (PtImportError, DownloaderError, ValueError) as exc:
+            failed += 1
+            results.append(
+                {
+                    "url": url,
+                    "status": "failed",
+                    "error": str(exc),
+                }
+            )
+    return {
+        "ok": failed == 0,
+        "tag": PT_TAG,
+        "added": added,
+        "failed": failed,
+        "items": results,
+    }

@@ -446,11 +446,32 @@ export const api = {
     }),
   downloaderStatus: () =>
     requestJson<{ configured: boolean; ok: boolean; auth_required?: boolean; version?: string; error?: string }>('/api/downloader/status'),
-  torrents: (filter: string, limit = 100, offset = 0, query?: string) => {
-    const search = new URLSearchParams({ filter, limit: String(limit), offset: String(offset) })
+  torrents: (filter: string, limit = 100, offset = 0, query?: string, lane: 'bt' | 'pt' = 'bt') => {
+    const search = new URLSearchParams({ filter, limit: String(limit), offset: String(offset), lane })
     if (query) search.set('q', query)
     return requestJson<TorrentListPayload>(`/api/downloads?${search.toString()}`)
   },
+  submitPtImport: (input: string) =>
+    requestJson<{
+      ok: boolean
+      tag: string
+      added: number
+      failed: number
+      items: Array<{
+        url: string
+        info_hash?: string
+        display_name?: string
+        status: 'added' | 'failed'
+        error?: string
+        tags?: string
+        mode?: string
+      }>
+      error?: string
+    }>('/api/downloads/pt-import', {
+      method: 'POST',
+      timeoutMs: MAINTENANCE_REQUEST_TIMEOUT_MS,
+      body: JSON.stringify({ input }),
+    }),
   torrentAction: (action: string, hashes: string[], deleteFiles = false) =>
     requestJson<{
       ok: boolean
