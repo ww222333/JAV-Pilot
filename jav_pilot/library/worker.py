@@ -15,7 +15,7 @@ from .errors import (
 )
 from .index import MediaLibraryIndex
 from .models import DEFAULT_FULL_SCAN_SECONDS, ReconcileReport
-from ..config.paths import default_database_path, default_library_path
+from ..config.paths import default_database_path, resolved_media_library_path
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,8 +30,7 @@ class MediaLibraryConfig:
     def from_env(cls) -> "MediaLibraryConfig":
         enabled = _env_bool("JAV_PILOT_MEDIA_LIBRARY_ENABLED", True)
         library_path = Path(
-            os.environ.get("JAV_PILOT_MEDIA_LIBRARY_PATH", "").strip()
-            or default_library_path()
+            resolved_media_library_path(explicit_env="JAV_PILOT_MEDIA_LIBRARY_PATH")
         ).expanduser()
         configured_database = os.environ.get(
             "JAV_PILOT_MEDIA_LIBRARY_DATABASE_PATH", ""

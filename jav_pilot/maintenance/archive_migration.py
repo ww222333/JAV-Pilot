@@ -82,10 +82,11 @@ class ArchiveMigrationConfig:
             or os.environ.get("JAV_PILOT_ARCHIVE_MIGRATION_DATA_PATH", "")
             or web.parent
         )
+        from ..config.paths import resolved_media_library_path
+
         library = Path(
             library_root
-            or os.environ.get("JAV_PILOT_MEDIA_LIBRARY_PATH", "")
-            or os.environ.get("JAV_PILOT_WEB_DOWNLOAD_LIBRARY_PATH", "/media/JAV")
+            or resolved_media_library_path(explicit_env="JAV_PILOT_MEDIA_LIBRARY_PATH")
         )
         return cls(
             library_root=library,

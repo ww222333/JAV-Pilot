@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..config.paths import resolved_media_library_path
 from ..missav.errors import MissavError
 from ..missav.models import ManifestRequest
 from ..missav.site import QualityStrategy, validate_quality_strategy
@@ -100,7 +101,9 @@ class WorkerTask:
         library_root = absolute_root(
             payload.get("library_root")
             or payload.get("archive_root")
-            or os.environ.get("JAV_PILOT_WEB_DOWNLOAD_LIBRARY_PATH")
+            or resolved_media_library_path(
+                explicit_env="JAV_PILOT_WEB_DOWNLOAD_LIBRARY_PATH"
+            )
         )
         raw_timeout = payload.get("capture_timeout_seconds")
         if raw_timeout in (None, ""):

@@ -9,8 +9,8 @@ from pathlib import Path
 
 from ..config.paths import (
     default_database_path,
-    default_library_path,
     default_staging_path,
+    resolved_media_library_path,
 )
 from .errors import WebDownloadConfigError, WebDownloadError
 from .jobs import (
@@ -31,7 +31,7 @@ class WebDownloadConfig:
         default_factory=lambda: default_database_path("web_downloads.sqlite3")
     )
     staging_path: str = field(default_factory=lambda: default_staging_path().as_posix())
-    library_path: str = field(default_factory=lambda: default_library_path().as_posix())
+    library_path: str = field(default_factory=resolved_media_library_path)
     max_concurrency: int = DEFAULT_MAX_CONCURRENCY
     capture_timeout_seconds: float = DEFAULT_CAPTURE_TIMEOUT_SECONDS
     min_free_bytes: int = DEFAULT_MIN_FREE_BYTES
@@ -131,10 +131,9 @@ class WebDownloadConfig:
                 "JAV_PILOT_WEB_DOWNLOAD_STAGING_PATH", ""
             ).strip()
             or default_staging_path().as_posix(),
-            library_path=os.environ.get(
-                "JAV_PILOT_WEB_DOWNLOAD_LIBRARY_PATH", ""
-            ).strip()
-            or default_library_path().as_posix(),
+            library_path=resolved_media_library_path(
+                explicit_env="JAV_PILOT_WEB_DOWNLOAD_LIBRARY_PATH"
+            ),
             max_concurrency=_env_int(
                 "JAV_PILOT_WEB_DOWNLOAD_MAX_CONCURRENCY",
                 DEFAULT_MAX_CONCURRENCY,
