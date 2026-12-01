@@ -1187,7 +1187,21 @@ def _compatible_identity(title: str, torrent_name: str) -> bool:
         canonical_catalog_code(_title_code(title)),
         canonical_catalog_code(_title_code(torrent_name)),
     )
-    return not (left and right and left != right)
+    if not (left and right and left != right):
+        return True
+    # Private releases often typo the maker prefix (KTDS-622 vs [HD]KKTDS-622.mkv).
+    # Keep the listing when the numeric id matches and one prefix contains the other.
+    left_match = re.search(r"^(.*?)(\d+)$", left)
+    right_match = re.search(r"^(.*?)(\d+)$", right)
+    if not left_match or not right_match:
+        return False
+    if left_match.group(2) != right_match.group(2):
+        return False
+    left_prefix = left_match.group(1)
+    right_prefix = right_match.group(1)
+    return bool(left_prefix and right_prefix) and (
+        left_prefix in right_prefix or right_prefix in left_prefix
+    )
 
 
 def _canonical_fc2(value: str) -> str:
