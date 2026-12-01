@@ -316,30 +316,20 @@ def submit_pt_url_imports(
     text: object = None,
     *,
     urls: object = None,
+    items: object = None,
     client: QbittorrentClient | None = None,
     settings: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    if urls is None:
-        selected = expand_pt_import_urls(text)
-    else:
-        if not isinstance(urls, list) or not urls:
-            raise PtImportError("No PT download URLs were selected")
-        lines: list[str] = []
-        for raw in urls:
-            if not isinstance(raw, str):
-                raise PtImportError("PT download URL is invalid")
-            line = raw.strip()
-            if line:
-                lines.append(line)
-        selected = parse_pt_download_urls("\n".join(lines))
+    selected = _selected_pt_import_targets(text=text, urls=urls, items=items)
     downloader = client or QbittorrentClient(AppConfig.from_env().qbittorrent)
     loaded_settings = load_settings() if settings is None else settings
     results: list[dict[str, object]] = []
     added = 0
     failed = 0
-    for url in selected:
+    for target in selected:
+        url = target["url"]
         try:
-            parsed = import_pt_torrent_url(url)
+            parsed = import_pt_torrent_url(url, info_hash=target.get("info_hash"))
             request = AddDownloadRequest(
                 magnet=str(parsed["magnet"]),
                 name=str(parsed["display_name"]),
@@ -388,3 +378,46 @@ def submit_pt_url_imports(
         "failed": failed,
         "items": results,
     }
+
+
+def _selected_pt_import_targets(
+    *,
+    text: object = None,
+    urls: object = None,
+    items: object = None,
+) -> list[dict[str, str]]:
+    if items is not None:
+        if not isinstance(items, list) or not items:
+            raise PtImportError("No PT download items were selected")
+        selected: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for raw in items:
+            if not isinstance(raw, dict):
+                raise PtImportError("PT download item is invalid")
+            url = str(raw.get("url") or "").strip()
+            if not url:
+                raise PtImportError("PT download URL is invalid")
+            parse_pt_download_urls(url)
+            if url in seen:
+                continue
+            seen.add(url)
+            info_hash = str(raw.get("info_hash") or "").strip().lower()
+            entry = {"url": url}
+            if info_hash:
+                entry["info_hash"] = info_hash
+            selected.append(entry)
+        if not selected:
+            raise PtImportError("No PT download items were selected")
+        return selected
+    if urls is None:
+        return [{"url": url} for url in expand_pt_import_urls(text)]
+    if not isinstance(urls, list) or not urls:
+        raise PtImportError("No PT download URLs were selected")
+    lines: list[str] = []
+    for raw in urls:
+        if not isinstance(raw, str):
+            raise PtImportError("PT download URL is invalid")
+        line = raw.strip()
+        if line:
+            lines.append(line)
+    return [{"url": url} for url in parse_pt_download_urls("\n".join(lines))]

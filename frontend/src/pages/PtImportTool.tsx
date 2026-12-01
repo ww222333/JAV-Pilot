@@ -39,7 +39,7 @@ export function PtImportTool({
   })
 
   const submitImport = useMutation({
-    mutationFn: (urls: string[]) => api.submitPtImport(urls),
+    mutationFn: (items: Array<{ url: string; info_hash?: string }>) => api.submitPtImport(items),
     onSuccess: (payload) => {
       setLastResult(payload)
       setPreview(null)
@@ -103,15 +103,17 @@ export function PtImportTool({
 
   function submitSelected() {
     if (!canSubmit) return
-    const urls = readyItems.filter((item) => selected.has(item.url)).map((item) => item.url)
-    if (!urls.length) return
-    submitImport.mutate(urls)
+    const items = readyItems
+      .filter((item) => selected.has(item.url) && item.info_hash)
+      .map((item) => ({ url: item.url, info_hash: item.info_hash }))
+    if (!items.length) return
+    submitImport.mutate(items)
   }
 
   return (
     <section className="torrent-import-tool" aria-label={t('PT 下载导入')}>
       <p className="watch-help">
-        {t('支持 HTTPS 种子直链，或收藏 RSS（如馒头 onlyFav）。先解析预览，勾选后再确认加入 qB；任务打上 jav-pilot-pt 标签。')}
+        {t('请粘贴收藏 RSS 整链（带 sign），不要单独打开 enclosure 的 dlv2 链接（会过期）。先解析预览，勾选后再确认加入 qB；任务打上 jav-pilot-pt 标签。')}
       </p>
       {!downloaderOnline && !downloaderChecking ? (
         <InlineNotice tone="warning">{t('qBittorrent 未连接，暂时无法导入 PT 链接。')}</InlineNotice>

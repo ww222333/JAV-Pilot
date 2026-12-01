@@ -488,8 +488,11 @@ class DownloadRoutes(CommonErrorResponses):
     def _handle_download_pt_import(self) -> None:
         try:
             payload = self._read_json_body(256 * 1024)
-            # Confirm step only: selected torrent URLs from preview.
-            result = submit_pt_url_imports(urls=payload.get("urls"))
+            # Confirm step: prefer preview items (info_hash uses cached .torrent).
+            result = submit_pt_url_imports(
+                items=payload.get("items"),
+                urls=payload.get("urls"),
+            )
         except PtImportError as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return

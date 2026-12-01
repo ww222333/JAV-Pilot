@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree as ET
 
 from ..net.http_client import FetchError, fetch_bytes
 from ..indexers.torznab_private import TorznabError, parse_torrent
-from .private_cache import store_torrent
+from .private_cache import load_torrent, store_torrent
 from .pt_lane import PT_TAG, merge_pt_tags, task_has_pt_tag
 
 _MAX_URLS = 60
@@ -87,12 +88,18 @@ def expand_pt_import_urls(text: object) -> list[str]:
 def fetch_pt_torrent(url: str) -> bytes:
     body = _fetch_pt_payload(url, prefer_torrent=True)
     if not _looks_like_torrent(body):
-        raise PtImportError("URL did not return a torrent file")
+        raise PtImportError(_non_torrent_error(body))
     return body
 
 
-def import_pt_torrent_url(url: str) -> dict[str, object]:
-    body = fetch_pt_torrent(url)
+def import_pt_torrent_url(url: str, *, info_hash: str | None = None) -> dict[str, object]:
+    """Fetch and parse a PT torrent; prefer a previously cached body when possible."""
+    body: bytes | None = None
+    digest = str(info_hash or "").strip().lower()
+    if digest:
+        body = load_torrent(digest)
+    if body is None:
+        body = fetch_pt_torrent(url)
     try:
         magnet = parse_torrent(body)
     except TorznabError as exc:
@@ -158,6 +165,23 @@ def _fetch_pt_payload(url: str, *, prefer_torrent: bool = False) -> bytes:
 
 def _looks_like_torrent(body: bytes) -> bool:
     return bool(body) and body[:1] == b"d" and len(body) <= _MAX_TORRENT_BYTES
+
+
+def _non_torrent_error(body: bytes) -> str:
+    head = body.lstrip()[:1]
+    if head == b"{":
+        try:
+            payload = json.loads(body.decode("utf-8", errors="replace"))
+        except (TypeError, ValueError, UnicodeError):
+            payload = None
+        if isinstance(payload, dict):
+            message = str(payload.get("message") or "").strip()
+            if message:
+                lowered = message.lower()
+                if any(token in message for token in ("有效期", "不可用", "过期")) or "expir" in lowered:
+                    return f"PT download link expired: {message}"
+                return f"PT download rejected: {message}"
+    return "URL did not return a torrent file"
 
 
 def _looks_like_rss(body: bytes) -> bool:

@@ -471,7 +471,7 @@ export const api = {
       timeoutMs: MAINTENANCE_REQUEST_TIMEOUT_MS,
       body: JSON.stringify({ input }),
     }),
-  submitPtImport: (urls: string[]) =>
+  submitPtImport: (items: Array<{ url: string; info_hash?: string }>) =>
     requestJson<{
       ok: boolean
       tag: string
@@ -490,7 +490,7 @@ export const api = {
     }>('/api/downloads/pt-import', {
       method: 'POST',
       timeoutMs: MAINTENANCE_REQUEST_TIMEOUT_MS,
-      body: JSON.stringify({ urls }),
+      body: JSON.stringify({ items }),
     }),
   torrentAction: (action: string, hashes: string[], deleteFiles = false) =>
     requestJson<{
