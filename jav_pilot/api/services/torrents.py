@@ -20,7 +20,12 @@ from ...torrent.inputs import (
 )
 from ...torrent.magnet_probe import MagnetProbeConflictError
 from ...torrent.organizer import apply_organizer
-from ...torrent.pt_import import PtImportError, import_pt_torrent_url, merge_pt_tags, parse_pt_download_urls
+from ...torrent.pt_import import (
+    PtImportError,
+    expand_pt_import_urls,
+    import_pt_torrent_url,
+    merge_pt_tags,
+)
 from ...torrent.pt_lane import PT_TAG
 from ...torrent.qbittorrent import (
     TORRENT_HISTORY_MAX_TASKS,
@@ -275,7 +280,7 @@ def submit_pt_url_imports(
     client: QbittorrentClient | None = None,
     settings: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    urls = parse_pt_download_urls(text)
+    urls = expand_pt_import_urls(text)
     downloader = client or QbittorrentClient(AppConfig.from_env().qbittorrent)
     loaded_settings = load_settings() if settings is None else settings
     results: list[dict[str, object]] = []

@@ -45,7 +45,7 @@ export function PtImportTool({
   return (
     <form className="torrent-import-tool" onSubmit={onSubmit}>
       <p className="watch-help">
-        {t('粘贴私有站 .torrent 下载链接（每行一个 HTTPS）。任务会打上 jav-pilot-pt 标签，与普通 BT 分开。')}
+        {t('支持 HTTPS 种子直链，或收藏 RSS（如馒头 onlyFav）。导入后会立刻加入 qB，不是先预览再选；任务打上 jav-pilot-pt 标签。')}
       </p>
       {!downloaderOnline && !downloaderChecking ? (
         <InlineNotice tone="warning">{t('qBittorrent 未连接，暂时无法导入 PT 链接。')}</InlineNotice>
@@ -56,14 +56,14 @@ export function PtImportTool({
         value={input}
         rows={5}
         maxLength={120_000}
-        placeholder={'https://www.example-pt.net/download.php?id=123&passkey=...\nhttps://rss.example.io/...?dl=1&...'}
+        placeholder={'https://rss.m-team.io/api/rss/fetch?...&onlyFav=1&dl=1&sign=...\nhttps://www.example-pt.net/download.php?id=123&passkey=...'}
         onChange={(event) => setInput(event.target.value)}
         disabled={submit.isPending}
       />
       <div className="watch-inline-actions">
         <Button type="submit" variant="primary" disabled={!input.trim() || !downloaderOnline || submit.isPending}>
           <Download aria-hidden="true" />
-          {submit.isPending ? t('正在导入') : t('导入到 PT 队列')}
+          {submit.isPending ? t('正在导入') : t('解析并下载到 PT 队列')}
         </Button>
         <StatusBadge tone="info">jav-pilot-pt</StatusBadge>
       </div>
