@@ -5,7 +5,12 @@ from __future__ import annotations
 import re
 import secrets
 import sqlite3
+from dataclasses import replace
+from pathlib import Path
 
+from ...config.app_config import AppConfig
+from ...config.qb_libraries import resolve_library
+from ...config.qb_paths import QbPathError
 from ...config.settings import load_settings
 from ...config.source_catalog import METADATA_PROFILES
 from ...core.observability import emit_json_log
@@ -46,6 +51,8 @@ from .subtitles import observe_subtitle_publication, relocate_subtitle_reference
 
 def media_library_manager(
     config: MediaLibraryConfig | None = None,
+    *,
+    library_id: str | None = None,
 ) -> MediaLibraryManager:
     with state.OPERATIONAL_MANAGER_LOCK:
         require_operational_mode(
@@ -55,18 +62,61 @@ def media_library_manager(
         )
         if state.SERVER_STOPPING.is_set():
             raise MediaLibraryUnavailableError("server is shutting down")
-        active_config = config or MediaLibraryConfig.from_env()
-        if not active_config.enabled:
+        base = config or MediaLibraryConfig.from_env()
+        if not base.enabled:
             raise MediaLibraryUnavailableError("media library index is disabled")
+        key, active_config = _resolve_media_library_config(base, library_id=library_id)
         with state.MEDIA_LIBRARY_LOCK:
-            if state.MEDIA_LIBRARY is not None:
-                return state.MEDIA_LIBRARY
+            existing = state.MEDIA_LIBRARIES.get(key)
+            if existing is not None:
+                if state.MEDIA_LIBRARY is None:
+                    state.MEDIA_LIBRARY = existing
+                return existing
             manager = MediaLibraryManager(
                 active_config, on_changed=_auto_complete_new_library_media
             )
             manager.start()
-            state.MEDIA_LIBRARY = manager
+            state.MEDIA_LIBRARIES[key] = manager
+            if state.MEDIA_LIBRARY is None or key == "jav" or library_id is None:
+                state.MEDIA_LIBRARY = manager
             return manager
+
+
+def reset_media_library_managers() -> None:
+    """Drop cached index workers after qB library paths change."""
+    with state.MEDIA_LIBRARY_LOCK:
+        managers = list(state.MEDIA_LIBRARIES.values())
+        if state.MEDIA_LIBRARY is not None and state.MEDIA_LIBRARY not in managers:
+            managers.append(state.MEDIA_LIBRARY)
+        state.MEDIA_LIBRARIES = {}
+        state.MEDIA_LIBRARY = None
+    for manager in managers:
+        try:
+            manager.stop(timeout=2.0)
+        except Exception:  # noqa: BLE001 - best-effort shutdown on config change
+            pass
+
+
+def _resolve_media_library_config(
+    base: MediaLibraryConfig,
+    *,
+    library_id: str | None,
+) -> tuple[str, MediaLibraryConfig]:
+    try:
+        qb = AppConfig.from_env().qbittorrent
+        profiles = list(qb.libraries) if qb.libraries else []
+    except Exception:  # noqa: BLE001 - fall back to env library path
+        profiles = []
+    if not profiles:
+        return "default", base
+    try:
+        profile = resolve_library(profiles, library_id=library_id)
+    except QbPathError as exc:
+        raise MediaLibraryUnavailableError(str(exc)) from exc
+    path = Path(profile.app_library_path)
+    if not path.is_absolute():
+        raise MediaLibraryUnavailableError("media library path must be absolute")
+    return profile.id, replace(base, library_path=path.expanduser())
 
 
 def _auto_complete_new_library_media(_report: object) -> None:
@@ -179,12 +229,17 @@ def observe_web_archive(
 
 def shutdown_media_library_manager(*, timeout: float) -> bool:
     with state.MEDIA_LIBRARY_LOCK:
-        manager = state.MEDIA_LIBRARY
-    stopped = manager is None or manager.stop(timeout=timeout)
-    if stopped:
-        with state.MEDIA_LIBRARY_LOCK:
-            if state.MEDIA_LIBRARY is manager:
-                state.MEDIA_LIBRARY = None
+        managers = list(state.MEDIA_LIBRARIES.values())
+        if state.MEDIA_LIBRARY is not None and state.MEDIA_LIBRARY not in managers:
+            managers.append(state.MEDIA_LIBRARY)
+        state.MEDIA_LIBRARIES = {}
+        state.MEDIA_LIBRARY = None
+    if not managers:
+        return True
+    stopped = True
+    for manager in managers:
+        if not manager.stop(timeout=timeout):
+            stopped = False
     if not stopped:
         emit_json_log(
             "media_library",

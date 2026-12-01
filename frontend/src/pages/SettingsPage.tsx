@@ -16,27 +16,52 @@ import { NotificationSettingsPanel } from './NotificationSettingsPanel'
 import { t } from '../lib/i18n'
 import { serverText } from '../lib/serverTexts'
 
+interface QbLibraryForm {
+  id: string
+  name: string
+  category: string
+  tags: string
+  save_path: string
+  library_path: string
+  app_library_path: string
+}
+
 interface QbForm {
   url: string
   username: string
   password: string
-  category: string
-  save_path: string
-  library_path: string
-  app_library_path: string
-  tags: string
+  libraries: QbLibraryForm[]
   clearPassword: boolean
+}
+
+function emptyLibrary(index = 0): QbLibraryForm {
+  if (index === 0) {
+    return {
+      id: 'jav',
+      name: '日本',
+      category: 'jav',
+      tags: 'jav-pilot',
+      save_path: '/downloads/jav',
+      library_path: '',
+      app_library_path: '/media/JAV',
+    }
+  }
+  return {
+    id: `lib${index + 1}`,
+    name: t('新媒体库'),
+    category: `lib${index + 1}`,
+    tags: 'jav-pilot',
+    save_path: '/downloads/jav',
+    library_path: '',
+    app_library_path: '/media/JAV',
+  }
 }
 
 const emptyQbForm: QbForm = {
   url: '',
   username: '',
   password: '',
-  category: 'jav',
-  save_path: '/downloads/jav',
-  library_path: '/media/JAV',
-  app_library_path: '/media/JAV',
-  tags: 'jav-pilot',
+  libraries: [emptyLibrary(0)],
   clearPassword: false,
 }
 
@@ -93,15 +118,30 @@ export function SettingsPage() {
   useEffect(() => {
     const qb = runtime.data?.config.qbittorrent
     if (!qb || qbDirty.current) return
+    const libraries = Array.isArray(qb.libraries) && qb.libraries.length
+      ? qb.libraries.map((item) => ({
+          id: item.id || 'jav',
+          name: item.name || item.id || '日本',
+          category: item.category || 'jav',
+          tags: item.tags || 'jav-pilot',
+          save_path: item.save_path || '/downloads/jav',
+          library_path: item.library_path || '',
+          app_library_path: item.app_library_path || '/media/JAV',
+        }))
+      : [{
+          id: 'jav',
+          name: '日本',
+          category: qb.category || 'jav',
+          tags: qb.tags || 'jav-pilot',
+          save_path: qb.save_path || '/downloads/jav',
+          library_path: qb.library_path || '',
+          app_library_path: qb.app_library_path || '/media/JAV',
+        }]
     setQbForm((current) => ({
       ...current,
       url: qb.url || '',
       username: qb.username || '',
-      category: qb.category || 'jav',
-      save_path: qb.save_path || '/downloads/jav',
-      library_path: qb.library_path || '',
-      app_library_path: qb.app_library_path || '/media/JAV',
-      tags: qb.tags || 'jav-pilot',
+      libraries,
       password: '',
       clearPassword: false,
     }))
@@ -122,11 +162,15 @@ export function SettingsPage() {
         username: form.username.trim(),
         password: form.password,
         password_action: form.clearPassword ? 'clear' : form.password ? 'set' : 'keep',
-        category: form.category.trim(),
-        save_path: form.save_path.trim(),
-        library_path: form.library_path.trim(),
-        app_library_path: form.app_library_path.trim(),
-        tags: form.tags.trim(),
+        libraries: form.libraries.map((item) => ({
+          id: item.id.trim().toLowerCase(),
+          name: item.name.trim(),
+          category: item.category.trim(),
+          tags: item.tags.trim(),
+          save_path: item.save_path.trim(),
+          library_path: item.library_path.trim(),
+          app_library_path: item.app_library_path.trim(),
+        })),
       }),
     onSuccess: (_value, submission) => {
       const current = qbEditRevision.current === submission.revision
@@ -329,26 +373,134 @@ export function SettingsPage() {
                   autoComplete="new-password"
                 />
               </Field>
-              <Field label={t('JAV 下载分类')} hint={t('必填；所有新任务固定使用此分类')}>
-                <input value={qbForm.category} onChange={(event) => updateQbForm({ ...qbForm, category: event.target.value })} required />
-              </Field>
-              <Field label={t('默认标签')}>
-                <input value={qbForm.tags} onChange={(event) => updateQbForm({ ...qbForm, tags: event.target.value })} />
-              </Field>
-              <Field label={t('JAV 下载暂存目录')} hint={t('必填；规则只能使用此目录或其子目录')}>
-                <input value={qbForm.save_path} onChange={(event) => updateQbForm({ ...qbForm, save_path: event.target.value })} placeholder="/downloads/jav" required />
-              </Field>
-              <Field label={t('完成整理目录')} hint={t('留空将停用完成后自动移动')}>
-                <input value={qbForm.library_path} onChange={(event) => updateQbForm({ ...qbForm, library_path: event.target.value })} placeholder="/media/JAV" />
-              </Field>
-              <Field label={t('应用内媒体库挂载')} hint={t('同一目录在 JAV Pilot 容器内的路径；通常为 /media/JAV')}>
-                <input
-                  value={qbForm.app_library_path}
-                  onChange={(event) => updateQbForm({ ...qbForm, app_library_path: event.target.value })}
-                  placeholder="/media/JAV"
-                  required={Boolean(qbForm.library_path.trim())}
-                />
-              </Field>
+              <div className="field-span-full qb-library-list" aria-label={t('媒体库列表')}>
+                {qbForm.libraries.map((library, index) => (
+                  <div className="qb-library-card" key={`${library.id}-${index}`}>
+                    <div className="qb-library-card-header">
+                      <strong>{t('媒体库 {index}', { index: index + 1 })} · {library.name || library.id}</strong>
+                      {qbForm.libraries.length > 1 ? (
+                        <Button
+                          type="button"
+                          size="small"
+                          variant="ghost"
+                          onClick={() =>
+                            updateQbForm({
+                              ...qbForm,
+                              libraries: qbForm.libraries.filter((_, itemIndex) => itemIndex !== index),
+                            })
+                          }
+                        >
+                          {t('删除')}
+                        </Button>
+                      ) : null}
+                    </div>
+                    <div className="settings-form-grid qb-library-card-grid">
+                      <Field label={t('媒体库名称')}>
+                        <input
+                          value={library.name}
+                          onChange={(event) => {
+                            const libraries = qbForm.libraries.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, name: event.target.value } : item,
+                            )
+                            updateQbForm({ ...qbForm, libraries })
+                          }}
+                          required
+                        />
+                      </Field>
+                      <Field label={t('媒体库 ID')} hint={t('小写字母开头，保存后尽量不要改')}>
+                        <input
+                          value={library.id}
+                          onChange={(event) => {
+                            const libraries = qbForm.libraries.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, id: event.target.value } : item,
+                            )
+                            updateQbForm({ ...qbForm, libraries })
+                          }}
+                          pattern="[a-z][a-z0-9_-]{0,31}"
+                          required
+                        />
+                      </Field>
+                      <Field label={t('下载分类')} hint={t('必填；该库新任务固定使用此分类')}>
+                        <input
+                          value={library.category}
+                          onChange={(event) => {
+                            const libraries = qbForm.libraries.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, category: event.target.value } : item,
+                            )
+                            updateQbForm({ ...qbForm, libraries })
+                          }}
+                          required
+                        />
+                      </Field>
+                      <Field label={t('默认标签')}>
+                        <input
+                          value={library.tags}
+                          onChange={(event) => {
+                            const libraries = qbForm.libraries.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, tags: event.target.value } : item,
+                            )
+                            updateQbForm({ ...qbForm, libraries })
+                          }}
+                        />
+                      </Field>
+                      <Field label={t('下载暂存目录')} hint={t('必填；填 qB 看到的路径')} className="field-span-2">
+                        <input
+                          value={library.save_path}
+                          onChange={(event) => {
+                            const libraries = qbForm.libraries.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, save_path: event.target.value } : item,
+                            )
+                            updateQbForm({ ...qbForm, libraries })
+                          }}
+                          placeholder="/vol4/.../downloads"
+                          required
+                        />
+                      </Field>
+                      <Field label={t('完成整理目录')} hint={t('留空将停用完成后自动移动；填 qB 路径')}>
+                        <input
+                          value={library.library_path}
+                          onChange={(event) => {
+                            const libraries = qbForm.libraries.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, library_path: event.target.value } : item,
+                            )
+                            updateQbForm({ ...qbForm, libraries })
+                          }}
+                          placeholder="/vol4/.../library"
+                        />
+                      </Field>
+                      <Field
+                        label={t('应用内媒体库路径')}
+                        hint={t('Pilot 容器内子路径，须位于挂载根下（如 /media/nas/...）')}
+                      >
+                        <input
+                          value={library.app_library_path}
+                          onChange={(event) => {
+                            const libraries = qbForm.libraries.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, app_library_path: event.target.value } : item,
+                            )
+                            updateQbForm({ ...qbForm, libraries })
+                          }}
+                          placeholder="/media/nas/小姐姐/日本"
+                          required
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={qbForm.libraries.length >= 8}
+                  onClick={() =>
+                    updateQbForm({
+                      ...qbForm,
+                      libraries: [...qbForm.libraries, emptyLibrary(qbForm.libraries.length)],
+                    })
+                  }
+                >
+                  {t('添加媒体库')}
+                </Button>
+              </div>
               <div className="form-footer field-span-full">
                 <Toggle
                   label={t('清空已保存的 qB 密码')}

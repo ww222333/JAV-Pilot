@@ -212,7 +212,11 @@ export function isPrivateTorrentMagnet(
 }
 
 /** The qBittorrent request for one magnet of a work, or null when the magnet has no usable source. */
-export function magnetDownloadRequest(work: WorkResult, magnet: WorkMagnet): DownloadRequest | null {
+export function magnetDownloadRequest(
+  work: WorkResult,
+  magnet: WorkMagnet,
+  libraryId = '',
+): DownloadRequest | null {
   const action = canonicalMagnetAction(magnet)
   const source = action.primary
   if (!source || !action.uri) return null
@@ -222,6 +226,7 @@ export function magnetDownloadRequest(work: WorkResult, magnet: WorkMagnet): Dow
     category: '',
     save_path: '',
     tags: '',
+    library_id: libraryId || undefined,
     auto_organize: true,
     result: work,
     magnet_info: {

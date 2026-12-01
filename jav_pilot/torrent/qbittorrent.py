@@ -167,6 +167,7 @@ class AddDownloadRequest:
     category: str = ""
     save_path: str = ""
     tags: str = ""
+    library_id: str = ""
     paused: bool = False
     auto_organize: bool = True
     result: dict[str, Any] = field(default_factory=dict)
@@ -180,11 +181,15 @@ def resolve_download_destination(
     config: QbittorrentConfig,
 ) -> tuple[str, str]:
     try:
+        profile = config.library(
+            library_id=request.library_id or None,
+            category=request.category or None,
+        )
         return resolve_qb_download_destination(
-            configured_category=config.category,
-            configured_save_path=config.save_path,
-            requested_category=request.category,
-            requested_save_path=request.save_path,
+            configured_category=profile.category,
+            configured_save_path=profile.save_path,
+            requested_category=request.category or profile.category,
+            requested_save_path=request.save_path or profile.save_path,
         )
     except QbPathError as exc:
         raise DownloaderError(str(exc)) from exc
@@ -240,9 +245,16 @@ class QbittorrentClient:
         _require_supported_qb_magnet(parsed)
 
         category, save_path = resolve_download_destination(request, self.config)
+        try:
+            profile = self.config.library(
+                library_id=request.library_id or None,
+                category=category or None,
+            )
+        except QbPathError:
+            profile = self.config.primary()
 
         self._login_if_needed()
-        tags = request.tags or self.config.tags
+        tags = request.tags or profile.tags or self.config.tags
         form: dict[str, str] = {
             "urls": request.magnet,
             "paused": "true" if request.paused else "false",
@@ -286,7 +298,14 @@ class QbittorrentClient:
             raise DownloaderError(str(exc)) from exc
 
         category, save_path = resolve_download_destination(request, self.config)
-        tags = request.tags or self.config.tags
+        try:
+            profile = self.config.library(
+                library_id=request.library_id or None,
+                category=category or None,
+            )
+        except QbPathError:
+            profile = self.config.primary()
+        tags = request.tags or profile.tags or self.config.tags
         form_fields: dict[str, str] = {
             "paused": "true" if request.paused else "false",
             "root_folder": "true",
@@ -1637,6 +1656,7 @@ def parse_add_download_payload(raw: bytes) -> AddDownloadRequest:
         category=str(payload.get("category") or "").strip(),
         save_path=str(payload.get("save_path") or "").strip(),
         tags=str(payload.get("tags") or "").strip(),
+        library_id=str(payload.get("library_id") or "").strip().lower(),
         paused=_json_bool(payload, "paused", False),
         auto_organize=_json_bool(payload, "auto_organize", True),
         result=payload.get("result") if isinstance(payload.get("result"), dict) else {},

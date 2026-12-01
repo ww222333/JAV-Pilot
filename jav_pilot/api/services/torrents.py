@@ -90,7 +90,11 @@ def download_metadata_code(result: dict[str, object]) -> object | None:
     return None
 
 
-def import_download_request(item: ParsedDownloadInput) -> AddDownloadRequest:
+def import_download_request(
+    item: ParsedDownloadInput,
+    *,
+    library_id: str = "",
+) -> AddDownloadRequest:
     display_name = (
         item.torrent_name
         or item.magnet.display_name
@@ -109,6 +113,7 @@ def import_download_request(item: ParsedDownloadInput) -> AddDownloadRequest:
     return AddDownloadRequest(
         magnet=item.magnet.uri,
         name=display_name,
+        library_id=str(library_id or "").strip().lower(),
         auto_organize=True,
         result=result,
         magnet_info=magnet_info,
@@ -317,11 +322,13 @@ def submit_pt_url_imports(
     *,
     urls: object = None,
     items: object = None,
+    library_id: str | None = None,
     client: QbittorrentClient | None = None,
     settings: dict[str, object] | None = None,
 ) -> dict[str, object]:
     selected = _selected_pt_import_targets(text=text, urls=urls, items=items)
     downloader = client or QbittorrentClient(AppConfig.from_env().qbittorrent)
+    profile = downloader.config.library(library_id=library_id)
     loaded_settings = load_settings() if settings is None else settings
     results: list[dict[str, object]] = []
     added = 0
@@ -333,7 +340,8 @@ def submit_pt_url_imports(
             request = AddDownloadRequest(
                 magnet=str(parsed["magnet"]),
                 name=str(parsed["display_name"]),
-                tags=merge_pt_tags(downloader.config.tags),
+                library_id=profile.id,
+                tags=merge_pt_tags(profile.tags),
                 auto_organize=True,
                 result={
                     "title": parsed["display_name"],

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, ScanSearch, X } from 'lucide-react'
 import { type FormEvent, useRef, useState } from 'react'
 
+import { LibrarySelect, useSelectedLibraryId } from '../components/LibrarySelect'
 import { useToast } from '../components/ToastProvider'
 import { Button, InlineNotice, StatusBadge, Toggle } from '../components/ui'
 import { api, ApiError } from '../lib/api'
@@ -221,6 +222,7 @@ export function TorrentImportTool({
 }) {
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { libraryId, setLibraryId } = useSelectedLibraryId()
   const [input, setInput] = useState('')
   const [fieldError, setFieldError] = useState('')
   const [preview, setPreview] = useState<DownloadImportPreviewPayload | null>(null)
@@ -254,14 +256,14 @@ export function TorrentImportTool({
       normalizedInput,
       confirmed,
       probeId,
+      libraryId: targetLibraryId,
     }: {
       normalizedInput: string
       confirmed: boolean
       probeId?: string
+      libraryId?: string
       previewErrors: DownloadImportError[]
-    }) => probeId
-      ? api.submitDownloadImport(normalizedInput, confirmed, probeId)
-      : api.submitDownloadImport(normalizedInput, confirmed),
+    }) => api.submitDownloadImport(normalizedInput, confirmed, probeId, targetLibraryId),
     onSuccess: (payload, variables) => {
       setOutcome({ payload, previewErrors: variables.previewErrors })
       setPreview(null)
@@ -443,6 +445,7 @@ export function TorrentImportTool({
       normalizedInput: input,
       confirmed: effectivePreview.requires_confirmation ? confirmUnrecognized : false,
       probeId: probeIdForSubmit,
+      libraryId,
       previewErrors: [...effectivePreview.errors],
     })
   }
@@ -552,6 +555,8 @@ export function TorrentImportTool({
                 : t('qBittorrent 当前不可用；预览会保留，恢复连接后才能提交。')}
             </InlineNotice>
           ) : null}
+
+          <LibrarySelect value={libraryId} onChange={setLibraryId} />
 
           <div className="torrent-import-actions">
             <Button

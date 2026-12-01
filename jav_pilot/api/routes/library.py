@@ -49,7 +49,9 @@ class MediaLibraryRoutes(BaseHandler):
     def _handle_library_folder_cover(self, query_string: str) -> None:
         try:
             params = query_params(query_string)
-            manager = media_library_manager()
+            manager = media_library_manager(
+                library_id=single_param(params, "library_id") or None
+            )
             prefix = single_param(params, "group") or ""
             root = manager.index.root_path
             selected = cover_selection(manager.index.root_key, prefix)
@@ -140,7 +142,8 @@ class MediaLibraryRoutes(BaseHandler):
                 or len(set(entries)) != len(entries)
             ):
                 raise ValueError("Folder cover selection is invalid")
-            manager = media_library_manager()
+            library_id = str(payload.get("library_id") or "").strip() or None
+            manager = media_library_manager(library_id=library_id)
             for entry_id in entries:
                 item = manager.index.store.get_entry(
                     entry_id, root_key=manager.index.root_key
@@ -206,7 +209,9 @@ class MediaLibraryRoutes(BaseHandler):
     def _handle_media_library(self, query_string: str) -> None:
         try:
             params = query_params(query_string)
-            manager = media_library_manager()
+            manager = media_library_manager(
+                library_id=single_param(params, "library_id") or None
+            )
             entry_id = single_param(params, "entry_id")
             if entry_id:
                 item = manager.index.store.get_entry(
@@ -278,7 +283,8 @@ class MediaLibraryRoutes(BaseHandler):
     def _handle_media_library_action(self) -> None:
         try:
             payload = self._read_json_body(4096)
-            if set(payload) != {"action", "expected_revision"}:
+            allowed = {"action", "expected_revision", "library_id"}
+            if not set(payload) <= allowed or "action" not in payload or "expected_revision" not in payload:
                 raise ValueError("media library action fields are invalid")
             action = str(payload.get("action") or "").strip().lower()
             if action not in {"rebuild", "accept_root_change"}:
@@ -290,7 +296,8 @@ class MediaLibraryRoutes(BaseHandler):
                 or not 0 <= expected_revision <= 2**63 - 1
             ):
                 raise ValueError("media library revision is invalid")
-            manager = media_library_manager()
+            library_id = str(payload.get("library_id") or "").strip() or None
+            manager = media_library_manager(library_id=library_id)
             before = manager.status()
             if (
                 action == "accept_root_change"

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Download, ScanSearch, X } from 'lucide-react'
 import { type FormEvent, useMemo, useState } from 'react'
 
+import { LibrarySelect, useSelectedLibraryId } from '../components/LibrarySelect'
 import { useToast } from '../components/ToastProvider'
 import { Button, InlineNotice, StatusBadge } from '../components/ui'
 import { api } from '../lib/api'
@@ -20,6 +21,7 @@ export function PtImportTool({
 }) {
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { libraryId, setLibraryId } = useSelectedLibraryId()
   const [input, setInput] = useState('')
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof api.previewPtImport>> | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -39,7 +41,7 @@ export function PtImportTool({
   })
 
   const submitImport = useMutation({
-    mutationFn: (items: Array<{ url: string; info_hash?: string }>) => api.submitPtImport(items),
+    mutationFn: (items: Array<{ url: string; info_hash?: string }>) => api.submitPtImport(items, libraryId),
     onSuccess: (payload) => {
       setLastResult(payload)
       setPreview(null)
@@ -211,6 +213,8 @@ export function PtImportTool({
                 : t('qBittorrent 当前不可用；预览会保留，恢复连接后才能提交。')}
             </InlineNotice>
           ) : null}
+
+          <LibrarySelect value={libraryId} onChange={setLibraryId} />
 
           <div className="torrent-import-actions">
             <Button

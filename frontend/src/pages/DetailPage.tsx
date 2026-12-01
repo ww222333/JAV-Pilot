@@ -5,6 +5,7 @@ import { BackLink } from '../components/BackLink'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
+import { LibrarySelect, useSelectedLibraryId } from '../components/LibrarySelect'
 import { useToast } from '../components/ToastProvider'
 import { BookmarkButton, WatchLink } from '../components/WatchActions'
 import { WorkProgress, InventoryStatus } from '../components/WorkStatus'
@@ -453,6 +454,7 @@ export function DetailPage() {
   const [imageRetry, setImageRetry] = useState(0)
   const [downloadStates, setDownloadStates] = useState<Record<string, DownloadState>>({})
   const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
+  const { libraryId, setLibraryId } = useSelectedLibraryId()
   const [probeId, setProbeId] = useState('')
   const [probeOwnerWorkId, setProbeOwnerWorkId] = useState(workId)
   const [probeSeed, setProbeSeed] = useState<MagnetProbePayload | null>(null)
@@ -802,7 +804,7 @@ export function DetailPage() {
   }
 
   async function addDownload(magnet: WorkMagnet) {
-    const request = work ? magnetDownloadRequest(work, magnet) : null
+    const request = work ? magnetDownloadRequest(work, magnet, libraryId) : null
     if (!work || !request) return
     setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'adding' }))
     try {
@@ -1270,6 +1272,7 @@ export function DetailPage() {
             <span>{t('{count} 条去重资源', { count: work.magnets.length })}</span>
           </div>
           <div className="detail-section-actions">
+            <LibrarySelect value={libraryId} onChange={setLibraryId} />
             {work.magnets.length > 1 ? (
               <MagnetSortSelect value={magnetSort} onChange={setMagnetSort} />
             ) : null}

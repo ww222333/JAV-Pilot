@@ -3,6 +3,7 @@ import { ChevronDown, Clapperboard, Database, ExternalLink, History, Languages, 
 import { type FormEvent, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
+import { LibrarySelect, useSelectedLibraryId } from '../components/LibrarySelect'
 import { useToast } from '../components/ToastProvider'
 import { BackToTopButton } from '../components/BackToTopButton'
 import { ResultPagination } from '../components/ResultPagination'
@@ -417,6 +418,7 @@ export function SearchPage() {
   const [continuationLimit, setContinuationLimit] = useState(200)
   const [resultSort, setResultSort] = useState<ResultSort>(() => routeResultSort(initialParams))
   const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
+  const { libraryId, setLibraryId } = useSelectedLibraryId()
   const [match, setMatch] = useState<SearchMatch>(() => (
     isResultsRoute ? routeMatch(initialParams) : storedPreferences.exactMatch ? 'exact' : 'auto'
   ))
@@ -753,7 +755,7 @@ export function SearchPage() {
   }
 
   async function addDownload(result: WorkResult, magnet: WorkMagnet) {
-    const request = magnetDownloadRequest(result, magnet)
+    const request = magnetDownloadRequest(result, magnet, libraryId)
     if (!request) return
     setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'adding' }))
     try {
@@ -1378,6 +1380,7 @@ export function SearchPage() {
                 <Field label={t('种子排序')} className="result-magnet-sort-filter">
                   <MagnetSortSelect value={magnetSort} onChange={setMagnetSort} showLabel={false} />
                 </Field>
+                <LibrarySelect value={libraryId} onChange={setLibraryId} />
                 <div className="result-translation-controls">
                   <Button
                     type="button"

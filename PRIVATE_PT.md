@@ -20,8 +20,26 @@
    例：`http://192.168.1.4:9117/api/v2.0/indexers/pttime/results/torznab/api`
 3. 启用该站点；搜索时勾选它，并打开 **解析磁链**
 
+## 多媒体库
+
+compose **只挂一次父目录**，例如：
+
+```yaml
+environment:
+  JAV_PILOT_LIBRARY_MOUNT_ROOT: /media/nas
+volumes:
+  - /vol4/.../小姐姐:/media/nas
+```
+
+然后在 **设置 → qBittorrent** 增加多个媒体库，各自填写：
+
+- qB 保存路径 / 分类 / 标签  
+- 容器内库路径：`/media/nas/日本`、`/media/nas/国产` 等（必须落在 `JAV_PILOT_LIBRARY_MOUNT_ROOT` 下）
+
+配置 ≥2 个库后，BT / PT 导入、搜索与详情下载会出现目标媒体库选择；媒体库页也可切换索引根目录。
+
 ## 镜像
 
-`ghcr.io/ww222333/jav-pilot-pt:0.3.16-pt.4`
+`ghcr.io/ww222333/jav-pilot-pt:0.3.16-pt.22`
 
-页面右下角显示 `jav-pilot-pt 0.3.16-pt.4` 即为本分支。
+页面右下角显示 `jav-pilot-pt 0.3.16-pt.22` 即为本分支。

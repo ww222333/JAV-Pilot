@@ -119,6 +119,7 @@ MEDIA_METADATA_REVIEW_LOCK = threading.RLock()
 MEDIA_METADATA_REVIEW: MediaMetadataReviewManager | None = None
 MEDIA_LIBRARY_LOCK = threading.RLock()
 MEDIA_LIBRARY: MediaLibraryManager | None = None
+MEDIA_LIBRARIES: dict[str, MediaLibraryManager] = {}
 SUBTITLES_LOCK = threading.RLock()
 SUBTITLES: SubtitleManager | None = None
 DETAIL_PREFETCH_LOCK = threading.RLock()

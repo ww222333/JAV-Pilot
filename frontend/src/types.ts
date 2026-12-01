@@ -300,6 +300,16 @@ export interface DetailPrefetchBatch {
   items?: DetailPrefetchItem[]
 }
 
+export interface QbLibraryProfile {
+  id: string
+  name: string
+  category: string
+  tags: string
+  save_path: string
+  library_path: string
+  app_library_path: string
+}
+
 export interface QbittorrentPublicConfig {
   configured: boolean
   url: string
@@ -310,6 +320,7 @@ export interface QbittorrentPublicConfig {
   library_path: string
   app_library_path: string
   tags: string
+  libraries?: QbLibraryProfile[]
 }
 
 export interface RuntimePayload {
@@ -787,6 +798,7 @@ export interface DownloadRequest {
   category: string
   save_path: string
   tags: string
+  library_id?: string
   auto_organize: boolean
   replacement_id?: string
   idempotency_key?: string
@@ -1789,6 +1801,7 @@ export interface MediaLibraryListParams {
   sort?: 'code' | 'ingested'
   grouped?: boolean
   group?: string
+  libraryId?: string
   query?: string
   actor?: string
   maker?: string

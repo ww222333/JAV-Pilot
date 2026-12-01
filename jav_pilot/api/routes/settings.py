@@ -118,20 +118,28 @@ class SettingsRoutes(BaseHandler):
                     "library_path",
                     "app_library_path",
                     "tags",
+                    "libraries",
                 )
                 if key in payload
             }
             metadata_config = MediaMetadataConfig.from_env()
+            from ...config.qb_libraries import library_mount_root
+
             update_qbittorrent_config(
                 fields,
                 password_action=password_action,
                 settings=load_settings(),
-                expected_app_library_root=metadata_config.library_path.as_posix(),
+                expected_app_library_root=(
+                    library_mount_root() or metadata_config.library_path.as_posix()
+                ),
                 require_accessible_mapping=metadata_config.enabled,
             )
             reset_login_throttle()
             invalidate_torrent_history_cache()
             invalidate_readiness_probes()
+            from ..services.media import reset_media_library_managers
+
+            reset_media_library_managers()
         except (ValueError, RuntimeConfigError, MediaMetadataError, OSError) as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return

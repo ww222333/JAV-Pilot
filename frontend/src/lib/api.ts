@@ -471,7 +471,7 @@ export const api = {
       timeoutMs: MAINTENANCE_REQUEST_TIMEOUT_MS,
       body: JSON.stringify({ input }),
     }),
-  submitPtImport: (items: Array<{ url: string; info_hash?: string }>) =>
+  submitPtImport: (items: Array<{ url: string; info_hash?: string }>, libraryId?: string) =>
     requestJson<{
       ok: boolean
       tag: string
@@ -490,7 +490,10 @@ export const api = {
     }>('/api/downloads/pt-import', {
       method: 'POST',
       timeoutMs: MAINTENANCE_REQUEST_TIMEOUT_MS,
-      body: JSON.stringify({ items }),
+      body: JSON.stringify({
+        items,
+        ...(libraryId ? { library_id: libraryId } : {}),
+      }),
     }),
   torrentAction: (action: string, hashes: string[], deleteFiles = false) =>
     requestJson<{
@@ -542,7 +545,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ input }),
     }),
-  submitDownloadImport: (input: string, confirmUnrecognized: boolean, probeId?: string) =>
+  submitDownloadImport: (
+    input: string,
+    confirmUnrecognized: boolean,
+    probeId?: string,
+    libraryId?: string,
+  ) =>
     requestJson<DownloadImportPayload>('/api/downloads/import', {
       method: 'POST',
       timeoutMs: MAINTENANCE_REQUEST_TIMEOUT_MS,
@@ -550,6 +558,7 @@ export const api = {
         input,
         confirm_unrecognized: confirmUnrecognized,
         ...(probeId ? { probe_id: probeId } : {}),
+        ...(libraryId ? { library_id: libraryId } : {}),
       }),
     }),
   webDownloads: (params: { code?: string; query?: string; filter?: string; limit?: number; offset?: number } = {}) => {
@@ -769,6 +778,7 @@ export const api = {
     const strings: Array<[string, string | undefined]> = [
       ['grouped', params.grouped ? '1' : undefined],
       ['group', params.group],
+      ['library_id', params.libraryId],
       ['sort', params.sort],
       ['q', params.query],
       ['actor', params.actor],
@@ -787,13 +797,14 @@ export const api = {
     if (params.max_height !== undefined) search.set('max_height', String(params.max_height))
     return requestJson<MediaLibraryListPayload>(`/api/library?${search.toString()}`)
   },
-  rebuildMediaLibrary: (expectedRevision: number, acceptRootChange = false) =>
+  rebuildMediaLibrary: (expectedRevision: number, acceptRootChange = false, libraryId?: string) =>
     requestJson<MediaLibraryActionPayload>('/api/library/action', {
       method: 'POST',
       timeoutMs: MAINTENANCE_REQUEST_TIMEOUT_MS,
       body: JSON.stringify({
         action: acceptRootChange ? 'accept_root_change' : 'rebuild',
         expected_revision: expectedRevision,
+        ...(libraryId ? { library_id: libraryId } : {}),
       }),
     }),
   subtitles: (params: { filter?: string; query?: string; limit?: number; offset?: number } = {}) => {

@@ -413,6 +413,7 @@ class DownloadRoutes(CommonErrorResponses):
                 )
                 return
 
+            library_id = str(payload.get("library_id") or "").strip().lower()
             results: list[dict[str, object]] = []
             added_count = 0
             failed_count = 0
@@ -423,7 +424,7 @@ class DownloadRoutes(CommonErrorResponses):
                 for item in batch.items:
                     try:
                         result = submit_qb_download(
-                            import_download_request(item),
+                            import_download_request(item, library_id=library_id),
                             client=client,
                             settings=settings,
                         )
@@ -492,6 +493,7 @@ class DownloadRoutes(CommonErrorResponses):
             result = submit_pt_url_imports(
                 items=payload.get("items"),
                 urls=payload.get("urls"),
+                library_id=str(payload.get("library_id") or "").strip().lower() or None,
             )
         except PtImportError as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)

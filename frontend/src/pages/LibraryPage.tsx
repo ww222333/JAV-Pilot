@@ -15,8 +15,10 @@ import {
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 
+import { LibrarySelect } from '../components/LibrarySelect'
 import { Button, EmptyState, IconButton, InlineNotice, PageHeader, SkeletonRows, StatusBadge } from '../components/ui'
 import { ApiError, api } from '../lib/api'
+import { useQbLibraries } from '../lib/qbLibraries'
 import { webDownloadVariantLabel } from '../lib/webDownloads'
 import type {
   MediaLibraryListParams,
@@ -107,6 +109,8 @@ function appliedFilters(params: URLSearchParams): MediaLibraryListParams {
     group: params.get('group') || undefined,
     sort: params.get('sort') === 'ingested' ? 'ingested' : 'code',
   }
+  const libraryId = (params.get('library') || '').trim()
+  if (libraryId) request.libraryId = libraryId
   if (filters.q) request.query = filters.q
   if (filters.actor) request.actor = filters.actor
   if (filters.maker) request.maker = filters.maker
@@ -160,12 +164,18 @@ function LibraryBrowser() {
   const storage = useStorageSources()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
+  const { multiple, primaryId } = useQbLibraries()
   const routeKey = searchParams.toString()
   const group = searchParams.get('group') || ''
   const ingestedSort = searchParams.get('sort') === 'ingested'
+  const selectedLibraryId = (searchParams.get('library') || '').trim() || primaryId
   const selection = useSelection(routeKey)
   const sentinel = useRef<HTMLDivElement>(null)
-  const applied = useMemo(() => appliedFilters(searchParams), [routeKey])
+  const applied = useMemo(() => {
+    const request = appliedFilters(searchParams)
+    if (!request.libraryId && selectedLibraryId) request.libraryId = selectedLibraryId
+    return request
+  }, [routeKey, selectedLibraryId])
   const appliedDraft = useMemo(() => filtersFromParams(searchParams), [routeKey])
   const [draft, setDraft] = useState<FilterDraft>(appliedDraft)
 
@@ -174,7 +184,7 @@ function LibraryBrowser() {
   }, [appliedDraft])
 
   const pages = useInfiniteQuery({
-    queryKey: ['media-library', routeKey],
+    queryKey: ['media-library', selectedLibraryId, routeKey],
     initialPageParam: 0,
     queryFn: ({ pageParam }) => api.mediaLibrary({ ...applied, offset: pageParam }),
     getNextPageParam: last => last.has_more ? last.offset + last.items.length : undefined,
@@ -196,9 +206,19 @@ function LibraryBrowser() {
     mutationFn: (acceptRootChange: boolean) => api.rebuildMediaLibrary(
       library.data?.revision ?? 0,
       acceptRootChange,
+      selectedLibraryId,
     ),
     onSuccess: () => library.refetch(),
   })
+
+  function selectLibrary(nextLibraryId: string) {
+    const next = new URLSearchParams(searchParams)
+    if (nextLibraryId) next.set('library', nextLibraryId)
+    else next.delete('library')
+    next.delete('group')
+    next.delete('entry')
+    setSearchParams(next)
+  }
 
   const count = library.data?.count ?? 0
   const hasFilters = activeFilterCount(appliedDraft) > 0
@@ -243,6 +263,9 @@ function LibraryBrowser() {
   function submitFilters(event: FormEvent) {
     event.preventDefault()
     const next = new URLSearchParams()
+    if (selectedLibraryId) next.set('library', selectedLibraryId)
+    if (ingestedSort) next.set('sort', 'ingested')
+    if (group) next.set('group', group)
     FILTER_KEYS.forEach((key) => {
       const value = draft[key].trim()
       if (value) next.set(key, value)
@@ -252,7 +275,10 @@ function LibraryBrowser() {
 
   function clearFilters() {
     setDraft(emptyFilters)
-    setSearchParams({})
+    const next = new URLSearchParams()
+    if (selectedLibraryId) next.set('library', selectedLibraryId)
+    if (ingestedSort) next.set('sort', 'ingested')
+    setSearchParams(next)
   }
 
   const unavailable = library.data && !library.data.ok
@@ -276,7 +302,15 @@ function LibraryBrowser() {
       />
       {!group && (
         <div className="library-view-actions">
-          <Link className="button button-secondary" to={ingestedSort ? '/library' : '/library?sort=ingested'}>
+          {multiple ? (
+            <LibrarySelect value={selectedLibraryId} onChange={selectLibrary} />
+          ) : null}
+          <Link
+            className="button button-secondary"
+            to={ingestedSort
+              ? (selectedLibraryId ? `/library?library=${encodeURIComponent(selectedLibraryId)}` : '/library')
+              : (selectedLibraryId ? `/library?library=${encodeURIComponent(selectedLibraryId)}&sort=ingested` : '/library?sort=ingested')}
+          >
             {ingestedSort ? <Library aria-hidden="true" /> : <Clock3 aria-hidden="true" />}
             {ingestedSort ? t('返回默认排序') : t('按入库顺序查看')}
           </Link>

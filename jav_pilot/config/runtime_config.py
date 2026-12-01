@@ -24,6 +24,11 @@ from ..notifications.adapters import (
     WebhookConfig,
 )
 from ..core.migrations import JSONMigration, MigrationError, migrate_json
+from .qb_libraries import (
+    library_mount_root,
+    normalize_library_profiles,
+    sync_flat_fields,
+)
 from .qb_paths import (
     DEFAULT_QB_APP_LIBRARY_PATH,
     DEFAULT_QB_LIBRARY_PATH,
@@ -212,17 +217,35 @@ def update_qbittorrent_config(
     if not isinstance(qb, dict):
         qb = {}
 
-    for key in (
-        "url",
-        "username",
-        "category",
-        "save_path",
-        "library_path",
-        "app_library_path",
-        "tags",
-    ):
+    for key in ("url", "username"):
         if key in fields:
             qb[key] = fields.get(key)
+
+    if "libraries" in fields:
+        qb["libraries"] = fields.get("libraries")
+    else:
+        # Legacy flat save: fold into libraries[0] / create profile.
+        flat_keys = ("category", "save_path", "library_path", "app_library_path", "tags")
+        if any(key in fields for key in flat_keys):
+            existing = qb.get("libraries")
+            if isinstance(existing, list) and existing and isinstance(existing[0], dict):
+                primary = dict(existing[0])
+            else:
+                primary = {
+                    "id": "jav",
+                    "name": "日本",
+                    "category": qb.get("category") or "jav",
+                    "tags": qb.get("tags") or "jav-pilot",
+                    "save_path": qb.get("save_path") or DEFAULT_QB_STAGING_PATH,
+                    "library_path": qb.get("library_path") or "",
+                    "app_library_path": qb.get("app_library_path")
+                    or DEFAULT_QB_APP_LIBRARY_PATH,
+                }
+            for key in flat_keys:
+                if key in fields:
+                    primary[key] = fields.get(key)
+            rest = existing[1:] if isinstance(existing, list) and len(existing) > 1 else []
+            qb["libraries"] = [primary, *rest]
 
     action = str(password_action or "keep").strip().lower()
     if action == "set":
@@ -237,34 +260,38 @@ def update_qbittorrent_config(
     elif action != "keep":
         raise RuntimeConfigError("invalid qB password action")
 
-    if "category" not in qb:
-        qb["category"] = "jav"
-    if "save_path" not in qb:
-        qb["save_path"] = DEFAULT_QB_STAGING_PATH
-    if "library_path" not in qb:
-        qb["library_path"] = DEFAULT_QB_LIBRARY_PATH
-    if "app_library_path" not in qb:
-        qb["app_library_path"] = DEFAULT_QB_APP_LIBRARY_PATH
-
     config["qbittorrent"] = qb
     prospective = normalize_runtime_config(config)
     prospective_qb = prospective.get("qbittorrent", {})
     try:
-        validate_organizer_destinations(
-            settings if settings is not None else load_settings(),
-            category=str(prospective_qb.get("category") or ""),
-            save_path=str(prospective_qb.get("save_path") or ""),
-        )
-    except SettingsError as exc:
-        raise RuntimeConfigError(str(exc)) from exc
-    try:
-        validate_qb_library_mapping(
-            str(prospective_qb.get("library_path") or ""),
-            str(prospective_qb.get("app_library_path") or ""),
-            expected_app_root=expected_app_library_root,
+        profiles = normalize_library_profiles(
+            prospective_qb.get("libraries"),
+            fallback_flat=prospective_qb,
             require_accessible=require_accessible_mapping,
         )
     except QbPathError as exc:
+        raise RuntimeConfigError(str(exc)) from exc
+    mount = library_mount_root() or expected_app_library_root
+    if mount:
+        try:
+            for profile in profiles:
+                validate_qb_library_mapping(
+                    profile.library_path,
+                    profile.app_library_path,
+                    expected_app_root=mount,
+                    require_accessible=require_accessible_mapping
+                    and bool(profile.library_path),
+                )
+        except QbPathError as exc:
+            raise RuntimeConfigError(str(exc)) from exc
+    try:
+        for profile in profiles:
+            validate_organizer_destinations(
+                settings if settings is not None else load_settings(),
+                category=profile.category,
+                save_path=profile.save_path,
+            )
+    except SettingsError as exc:
         raise RuntimeConfigError(str(exc)) from exc
     return save_runtime_config(prospective, path)
 
@@ -559,6 +586,7 @@ def _app_config_migrations() -> tuple[JSONMigration, ...]:
         JSONMigration(6, _migrate_app_config_v6, _verify_app_config_v6),
         JSONMigration(7, _migrate_app_config_v7, _verify_app_config_v7),
         JSONMigration(8, _migrate_app_config_v8, _verify_app_config_v8),
+        JSONMigration(9, _migrate_app_config_v9, _verify_app_config_v9),
     )
 
 
@@ -642,6 +670,12 @@ def _migrate_app_config_v8(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _migrate_app_config_v9(payload: dict[str, Any]) -> dict[str, Any]:
+    if "qbittorrent" in payload:
+        payload["qbittorrent"] = _normalize_qbittorrent(payload.get("qbittorrent"))
+    return payload
+
+
 def _verify_app_config_v2(payload: dict[str, Any]) -> None:
     auth = payload.get("auth")
     if auth is not None and (not isinstance(auth, dict) or "password" in auth):
@@ -694,6 +728,18 @@ def _verify_app_config_v7(payload: dict[str, Any]) -> None:
 
 def _verify_app_config_v8(payload: dict[str, Any]) -> None:
     _verify_app_config_v7(payload)
+
+
+def _verify_app_config_v9(payload: dict[str, Any]) -> None:
+    _verify_app_config_v8(payload)
+    qb = payload.get("qbittorrent")
+    if qb is None:
+        return
+    if not isinstance(qb, dict):
+        raise RuntimeConfigError("app config v9 qBittorrent migration is incomplete")
+    libraries = qb.get("libraries")
+    if not isinstance(libraries, list) or not libraries:
+        raise RuntimeConfigError("app config v9 qBittorrent libraries are incomplete")
 
 
 def _normalize_history_retention(value: Any) -> dict[str, object]:
@@ -865,10 +911,10 @@ def _normalize_qbittorrent(
     *,
     allow_legacy_staging: bool = False,
     migrate_required_destination: bool = False,
-) -> dict[str, str]:
+) -> dict[str, Any]:
     if not isinstance(qb, dict):
         raise RuntimeConfigError("qbittorrent config must be an object")
-    normalized: dict[str, str] = {}
+    normalized: dict[str, Any] = {}
     if "url" in qb:
         url = _safe_text(qb.get("url"), 260).rstrip("/")
         if url:
@@ -882,55 +928,51 @@ def _normalize_qbittorrent(
                     "qBittorrent URL cannot contain credentials, query, or fragment"
                 )
         normalized["url"] = url
-    for key, limit in (
-        ("username", 160),
-        ("password", 512),
-        ("category", 120),
-        ("save_path", 260),
-        ("library_path", 260),
-        ("app_library_path", 260),
-        ("tags", 180),
-    ):
+    for key, limit in (("username", 160), ("password", 512)):
         if key in qb:
             normalized[key] = _safe_text(qb.get(key), limit)
-    for key in ("save_path", "library_path", "app_library_path"):
-        if normalized.get(key):
-            try:
-                normalized[key] = normalize_qb_path(normalized[key])
-            except QbPathError as exc:
-                raise RuntimeConfigError(str(exc)) from exc
+
+    flat_seed = {
+        key: qb.get(key)
+        for key in ("category", "save_path", "library_path", "app_library_path", "tags")
+        if key in qb
+    }
     if migrate_required_destination:
-        if not normalized.get("category"):
-            normalized["category"] = "jav"
-        if not normalized.get("save_path"):
-            normalized["save_path"] = DEFAULT_QB_STAGING_PATH
-    if not normalized.get("category"):
-        raise RuntimeConfigError("qBittorrent category is required")
-    if not normalized.get("save_path"):
-        raise RuntimeConfigError("qBittorrent staging path is required")
-    if not normalized.get("app_library_path"):
-        normalized["app_library_path"] = DEFAULT_QB_APP_LIBRARY_PATH
-    if not allow_legacy_staging:
-        try:
-            validate_qb_staging_path(normalized["save_path"])
-        except QbPathError as exc:
-            raise RuntimeConfigError(str(exc)) from exc
-    if (
-        normalized.get("save_path")
-        and normalized.get("library_path")
-        and not allow_legacy_staging
-    ):
-        try:
-            validate_qb_roots(normalized["save_path"], normalized["library_path"])
-        except QbPathError as exc:
-            raise RuntimeConfigError(str(exc)) from exc
+        flat_seed.setdefault("category", qb.get("category") or "jav")
+        flat_seed.setdefault("save_path", qb.get("save_path") or DEFAULT_QB_STAGING_PATH)
+        flat_seed.setdefault(
+            "app_library_path",
+            qb.get("app_library_path") or DEFAULT_QB_APP_LIBRARY_PATH,
+        )
+
     try:
-        validate_qb_library_mapping(
-            normalized.get("library_path", ""),
-            normalized["app_library_path"],
+        profiles = normalize_library_profiles(
+            qb.get("libraries"),
+            fallback_flat={**qb, **flat_seed},
         )
     except QbPathError as exc:
         raise RuntimeConfigError(str(exc)) from exc
+
+    if allow_legacy_staging:
+        # Skip staging isolation checks used for MoviePilot-era shared roots.
+        pass
+    else:
+        try:
+            for profile in profiles:
+                validate_qb_staging_path(profile.save_path)
+                if profile.library_path:
+                    validate_qb_roots(profile.save_path, profile.library_path)
+                validate_qb_library_mapping(
+                    profile.library_path,
+                    profile.app_library_path,
+                    expected_app_root=library_mount_root() or None,
+                )
+        except QbPathError as exc:
+            raise RuntimeConfigError(str(exc)) from exc
+
+    primary = profiles[0]
+    normalized["libraries"] = [profile.public_dict() for profile in profiles]
+    normalized.update(sync_flat_fields(primary))
     return normalized
 
 

@@ -60,6 +60,9 @@ services:
       - jav-pilot-browser-profile:/app/browser-profile
       - ${JAV_PILOT_QB_STAGING_HOST_PATH:-./downloads/jav}:/downloads/jav
       - ${JAV_PILOT_WEB_DOWNLOAD_HOST_PATH:-./downloads/jav-web}:/downloads/jav-web
+      # Single library default. For multiple libraries, mount a parent folder to
+      # /media/nas, set JAV_PILOT_LIBRARY_MOUNT_ROOT=/media/nas, and configure
+      # each library path under that root in Settings (see PRIVATE_PT.md).
       - ${JAV_PILOT_LIBRARY_HOST_PATH:-./media/JAV}:/media/JAV
 
 networks:

@@ -160,6 +160,63 @@ def organize_completed_downloads(
     file_remover: FileRemover | None = None,
     reviewed_hashes: set[str] | None = None,
 ) -> RelocationResult:
+    from dataclasses import replace
+
+    profiles = list(config.libraries) if config.libraries else [config.primary()]
+    moved: list[str] = []
+    failed: dict[str, str] = {}
+    renamed: list[str] = []
+    removed: list[str] = []
+    skipped = 0
+    organized_any = False
+    for profile in profiles:
+        if not str(profile.library_path or "").strip():
+            continue
+        organized_any = True
+        slice_config = replace(
+            config,
+            category=profile.category,
+            save_path=profile.save_path,
+            library_path=profile.library_path,
+            app_library_path=profile.app_library_path,
+            tags=profile.tags,
+        )
+        result = _organize_completed_downloads_one(
+            client,
+            slice_config,
+            expected_app_library_root=expected_app_library_root
+            or profile.app_library_path,
+            path_resolver=path_resolver,
+            duration_probe=duration_probe,
+            file_remover=file_remover,
+            reviewed_hashes=reviewed_hashes,
+        )
+        moved.extend(result.moved)
+        failed.update(result.failed)
+        renamed.extend(result.renamed)
+        removed.extend(result.removed)
+        skipped += result.skipped
+    if not organized_any:
+        return RelocationResult(moved=(), failed={}, skipped=0)
+    return RelocationResult(
+        moved=tuple(dict.fromkeys(moved)),
+        failed=failed,
+        skipped=skipped,
+        renamed=tuple(dict.fromkeys(renamed)),
+        removed=tuple(dict.fromkeys(removed)),
+    )
+
+
+def _organize_completed_downloads_one(
+    client: QbittorrentClient,
+    config: QbittorrentConfig,
+    *,
+    expected_app_library_root: str | Path | PurePosixPath | None = None,
+    path_resolver: PathResolver | None = None,
+    duration_probe: DurationProbe | None = None,
+    file_remover: FileRemover | None = None,
+    reviewed_hashes: set[str] | None = None,
+) -> RelocationResult:
     category = str(config.category or "").strip()
     if not category:
         raise CompletedDownloadError(
