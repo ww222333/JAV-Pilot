@@ -17,7 +17,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from jav_pilot.core.catalog_code import canonical_catalog_code, normalize_catalog_code
 from jav_pilot.core.guards import looks_like_catalog_query, normalize_query
@@ -51,6 +53,7 @@ _CODE_RE = re.compile(r"(?<![A-Z0-9])([A-Z]{2,12}[-_. ]?\d{2,8})(?![A-Z0-9])", r
 _PLACEHOLDER_ACTIVITY_SOURCES = frozenset(
     {"onejav", "freejavtorrent", "freejav", "fjt"}
 )
+_URL_IN_TEXT_RE = re.compile(r"(?:https?|wss?|ftp)://\S+", re.IGNORECASE)
 
 
 class TorznabError(FetchError):
@@ -562,9 +565,11 @@ class PrivateTorznabIndexer(Indexer):
             )
         except TorznabError:
             raise
-        except Exception:
+        except Exception as exc:
             # Transport exceptions can contain a complete credential-bearing URL.
-            raise TorznabError("Torznab request failed") from None
+            raise TorznabError(
+                f"Torznab request failed ({_transport_error_message(exc)})"
+            ) from None
 
 
 class PendingPrivateTorznabIndexer(PrivateTorznabIndexer):
@@ -776,6 +781,12 @@ def _request_bytes(
     for _ in range(3):
         parsed = _checked_url(url)
         service_request = _origin(url) == configured_origin
+        # Jackett /dl often 302s to the tracker CDN. That hop is public HTTPS and
+        # must use the container proxy (pinned sockets ignore HTTP_PROXY).
+        if download and not service_request:
+            return _proxy_https_download(
+                url, deadline=deadline, max_bytes=max_bytes
+            )
         is_jackett_dl = bool(re.search(r"(?:^|/)dl/", parsed.path or ""))
         pairs = parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=64)
         if service_request:
@@ -934,6 +945,99 @@ def _public_https_download_target(url: str) -> bool:
         return False
     port = parsed.port or 443
     return bool(resolve_public_addresses(parsed.hostname, port))
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
+def _transport_error_message(exc: BaseException) -> str:
+    text = f"{type(exc).__name__}: {exc}"
+    text = " ".join(text.replace("\r", " ").replace("\n", " ").split())
+    text = _URL_IN_TEXT_RE.sub("[redacted-url]", text)
+    if len(text) > 160:
+        text = text[:157] + "..."
+    return text or "transport error"
+
+
+def _proxy_https_download(
+    url: str, *, deadline: float, max_bytes: int
+) -> _Response:
+    """Fetch a public HTTPS torrent via env proxy (HTTP(S)_PROXY / ALL_PROXY)."""
+    current = url
+    opener = build_opener(ProxyHandler(), _NoRedirect())
+    headers = {
+        "Accept": "application/x-bittorrent,application/rss+xml,application/xml,*/*",
+        "Accept-Encoding": "identity",
+        "User-Agent": "JAV-Pilot/Torznab",
+    }
+    for _ in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TorznabError("Torznab request timed out")
+        if current.lower().startswith("magnet:?"):
+            return _Response(magnet=current)
+        if not _public_https_download_target(current):
+            raise TorznabError("Torznab cross-origin redirect was rejected")
+        request = Request(current, headers=headers)
+        response = None
+        try:
+            try:
+                response = opener.open(request, timeout=remaining)
+            except HTTPError as exc:
+                if exc.code in {301, 302, 303, 307, 308}:
+                    location = exc.headers.get("Location") or ""
+                    try:
+                        exc.close()
+                    except Exception:
+                        pass
+                    if not location:
+                        raise TorznabError(
+                            "Torznab cross-origin redirect was rejected"
+                        ) from None
+                    if location.lower().startswith("magnet:?"):
+                        return _Response(magnet=location)
+                    current = urljoin(current, location)
+                    continue
+                try:
+                    exc.close()
+                except Exception:
+                    pass
+                raise TorznabError(f"Torznab HTTP {exc.code}") from None
+            except URLError as exc:
+                reason = exc.reason if isinstance(exc.reason, BaseException) else exc
+                raise TorznabError(
+                    f"Torznab request failed ({_transport_error_message(reason)})"
+                ) from None
+            encoding = str(response.headers.get("Content-Encoding") or "identity").lower()
+            if encoding not in {"", "identity"}:
+                raise TorznabError("Torznab response encoding is unsupported")
+            declared = response.headers.get("Content-Length")
+            if declared is not None:
+                size = _integer(declared, maximum=10**20)
+                if size is not None and size > max_bytes:
+                    raise TorznabError("Torznab response exceeds the byte limit")
+            chunks: list[bytes] = []
+            total = 0
+            while total <= max_bytes:
+                if deadline - time.monotonic() <= 0:
+                    raise TorznabError("Torznab request timed out")
+                chunk = response.read(min(64 * 1024, max_bytes + 1 - total))
+                if not chunk:
+                    body = b"".join(chunks)
+                    _ensure_torrent_payload(body)
+                    return _Response(body=body)
+                chunks.append(chunk)
+                total += len(chunk)
+            raise TorznabError("Torznab response exceeds the byte limit")
+        finally:
+            if response is not None:
+                try:
+                    response.close()
+                except Exception:
+                    pass
+    raise TorznabError("Torznab redirect limit exceeded")
 
 
 def _ensure_torrent_payload(body: bytes) -> None:
