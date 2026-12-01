@@ -818,7 +818,12 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
   const special = isBuiltInWebSite(site) || subtitleSource
   const supportsMetadataSearch = site.capabilities.includes(METADATA_SEARCH_CAPABILITY)
   const ruleBased = ['javbus', 'javdb'].includes(site.parser_profile)
-  const torznab = site.torznab ?? { endpoint: '', pinned_addresses: [], categories: [] }
+  const torznab = site.torznab ?? {
+    endpoint: '',
+    pinned_addresses: [],
+    categories: [],
+    rss_url: '',
+  }
   const filters = site.filters ?? []
   const search = site.search ?? { url_template: '' }
   const set = <K extends keyof SiteSettings>(key: K, value: SiteSettings[K]) => {
@@ -939,13 +944,28 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
             <input value={torznab.categories.join(', ')} inputMode="numeric"
               onChange={(event) => set('torznab', { ...torznab, categories: event.target.value.split(/[,\s]+/).filter(Boolean).map(Number) })} />
           </Field>
+          {site.parser_profile === 'torznab-private' ? (
+            <Field label={t('RSS 订阅地址（可选）')} className="field-span-full">
+              <input
+                type="url"
+                value={torznab.rss_url ?? ''}
+                maxLength={2048}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={t('https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接')}
+                onChange={(event) =>
+                  set('torznab', { ...torznab, rss_url: event.target.value })
+                }
+              />
+            </Field>
+          ) : null}
         </> : null}
       </div>
       {site.parser_profile === 'torznab' && torznab.bundled_jackett ? (
         <InlineNotice>{t('地址和 API 密钥都留空时使用内置 Jackett：自动读取密钥、添加索引，就绪前搜索会跳过此来源。')}</InlineNotice>
       ) : null}
       {site.parser_profile === 'torznab-private' ? (
-        <InlineNotice>{t('私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。')}</InlineNotice>
+        <InlineNotice>{t('私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。')}</InlineNotice>
       ) : null}
       {site.id === 'subtitlecat' && subtitleSource ? (
         <InlineNotice>{t('SubtitleCat 的字幕由机器翻译生成，只在找不到人工字幕时使用。')}</InlineNotice>

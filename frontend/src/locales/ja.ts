@@ -2369,6 +2369,9 @@ const messages: Record<string, string> = {
   "暂无诊断日志": "診断ログはまだありません",
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "先に作品を検索してください。マグネット解析に失敗するとここに記録されます。",
   "运行状态、搜索诊断日志、任务记录清理与数据库空间回收": "実行状態、検索診断ログ、タスク記録の整理、データベース領域回収",
+  "RSS 订阅地址（可选）": "RSS 購読 URL（任意）",
+  "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://サイト/rss?passkey=… または Jackett/Prowlarr の RSS リンク",
+  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "プライベート PT 索引は公式の Sukebei/Tokyo とは別です。Jackett/Prowlarr の Torznab URL と API キーが必須で、内蔵 Jackett は使いません。RSS URL は任意（後の購読用）で、passkey を含むことが多いので截図を共有しないでください。",
 }
 
 export default messages

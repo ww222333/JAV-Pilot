@@ -1793,7 +1793,6 @@ const messages: Record<string, string> = {
   "固定 IP（可选）": "固定 IP（可選）",
   "分类编号（可选，逗号分隔）": "分類編號（可選，逗號分隔）",
   "地址和 API 密钥都留空时使用内置 Jackett：自动读取密钥、添加索引，就绪前搜索会跳过此来源。": "位址和 API 金鑰都留空時使用內建 Jackett：自動讀取金鑰、新增索引，就緒前搜尋會跳過此來源。",
-  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。": "私有 PT 索引與官方 Sukebei/Tokyo 種子索引分開；必須填寫 Jackett/Prowlarr 的站點 Torznab 地址和 API 金鑰，不使用內建 Jackett。",
   "SubtitleCat 的字幕由机器翻译生成，只在找不到人工字幕时使用。": "SubtitleCat 的字幕由機器翻譯產生，只在找不到人工字幕時使用。",
   "字幕文件从迅雷的下载服务器获取。": "字幕檔案從迅雷的下載伺服器取得。",
   "仅按带 FC2 前缀的番号查询详情，不参与自由关键词发现。": "僅按帶 FC2 前綴的番號查詢詳情，不參與自由關鍵詞發現。",
@@ -2371,6 +2370,9 @@ const messages: Record<string, string> = {
   "暂无诊断日志": "暫無診斷日誌",
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "先搜尋一部作品；若磁力解析失敗，原因會記錄在這裡。",
   "运行状态、搜索诊断日志、任务记录清理与数据库空间回收": "執行狀態、搜尋診斷日誌、任務記錄清理與資料庫空間回收",
+  "RSS 订阅地址（可选）": "RSS 訂閱地址（可選）",
+  "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://站點/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 連結",
+  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "私有 PT 索引與官方 Sukebei/Tokyo 種子索引分開；必須填寫 Jackett/Prowlarr 的站點 Torznab 地址和 API 金鑰，不使用內建 Jackett。RSS 訂閱地址可選，供後續訂閱拉取使用；連結裡常含 passkey，請勿截圖外傳。",
 }
 
 export default messages

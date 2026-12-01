@@ -113,6 +113,8 @@ export interface SiteSettings {
     bundled_jackett?: boolean
     pinned_addresses: string[]
     categories: number[]
+    /** Private-PT site RSS feed URL (may include passkey query). */
+    rss_url?: string
   }
 }
 

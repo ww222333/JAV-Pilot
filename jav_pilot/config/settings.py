@@ -475,7 +475,13 @@ def _check_settings_fields(payload: dict[str, Any]) -> None:
             if isinstance(site, dict) and set(site) - allowed:
                 raise SettingsError("站点设置包含未识别字段；原文件已保留，请先检查配置")
             if isinstance(site, dict) and isinstance(site.get("torznab"), dict):
-                if set(site["torznab"]) - {"endpoint", "api_key", "pinned_addresses", "categories"}:
+                if set(site["torznab"]) - {
+                    "endpoint",
+                    "api_key",
+                    "pinned_addresses",
+                    "categories",
+                    "rss_url",
+                }:
                     raise SettingsError("Torznab 设置包含未识别字段；原文件已保留")
 
 
@@ -1202,7 +1208,13 @@ def _normalize_torznab(value: Any) -> dict[str, Any]:
         raise SettingsError("Torznab 配置必须是对象")
     endpoint = str(value.get("endpoint") or "").strip()
     key = str(value.get("api_key") or "").strip()
-    if len(endpoint) > 1024 or len(key) > 512 or any(c in endpoint + key for c in "\r\n\x00"):
+    rss_url = str(value.get("rss_url") or "").strip()
+    if (
+        len(endpoint) > 1024
+        or len(key) > 512
+        or len(rss_url) > 2048
+        or any(c in endpoint + key + rss_url for c in "\r\n\x00")
+    ):
         raise SettingsError("Torznab 配置格式无效")
     pins = value.get("pinned_addresses", [])
     if not isinstance(pins, list) or len(pins) > 8:
@@ -1217,17 +1229,33 @@ def _normalize_torznab(value: Any) -> dict[str, Any]:
                 or parsed.username or parsed.password or parsed.query or parsed.fragment
                 or not 1 <= (parsed.port or (443 if parsed.scheme == "https" else 80)) <= 65535):
                 raise ValueError("invalid endpoint")
+        if rss_url:
+            rss = urlsplit(rss_url)
+            if (
+                rss.scheme not in {"http", "https"}
+                or not rss.hostname
+                or rss.username
+                or rss.password
+                or not 1 <= (rss.port or (443 if rss.scheme == "https" else 80)) <= 65535
+            ):
+                raise ValueError("invalid rss")
     except ValueError:
-        raise SettingsError("Torznab 地址或固定 IP 无效；地址不得包含密钥或查询参数") from None
+        raise SettingsError(
+            "Torznab 地址、RSS 或固定 IP 无效；API 地址不得包含密钥或查询参数"
+        ) from None
     categories = value.get("categories", [])
     if not isinstance(categories, list) or len(categories) > 20 or any(
         isinstance(item, bool) or not isinstance(item, int) or not 1 <= item <= 999999
         for item in categories
     ):
         raise SettingsError("Torznab 分类必须为正整数列表")
-    normalized = {"endpoint": endpoint, "api_key": key,
-                  "pinned_addresses": list(dict.fromkeys(str(ip) for ip in addresses)),
-                  "categories": list(dict.fromkeys(categories))}
+    normalized = {
+        "endpoint": endpoint,
+        "api_key": key,
+        "pinned_addresses": list(dict.fromkeys(str(ip) for ip in addresses)),
+        "categories": list(dict.fromkeys(categories)),
+        "rss_url": rss_url,
+    }
     if endpoint and key:
         from ..indexers.torznab import TorznabConfig, TorznabError
         try:

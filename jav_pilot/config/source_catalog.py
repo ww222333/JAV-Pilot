@@ -54,8 +54,13 @@ def additional_sites() -> list[dict]:
             "parser_profile": "torznab", "enabled": bundled_jackett_site(source_id),
             "capabilities": ["torrent_search"],
             "search": {"url_template": "{base_url}/"}, "filters": [],
-            "torznab": {"endpoint": "", "api_key": "", "pinned_addresses": [],
-                        "categories": []},
+            "torznab": {
+                "endpoint": "",
+                "api_key": "",
+                "pinned_addresses": [],
+                "categories": [],
+                "rss_url": "",
+            },
         })
     for source_id, (name, origin) in PRIVATE_TORRENT_CATALOG.items():
         sites.append({
@@ -63,8 +68,13 @@ def additional_sites() -> list[dict]:
             "parser_profile": "torznab-private", "enabled": False,
             "capabilities": ["torrent_search"],
             "search": {"url_template": "{base_url}/"}, "filters": [],
-            "torznab": {"endpoint": "", "api_key": "", "pinned_addresses": [],
-                        "categories": []},
+            "torznab": {
+                "endpoint": "",
+                "api_key": "",
+                "pinned_addresses": [],
+                "categories": [],
+                "rss_url": "",
+            },
         })
     for source_id, (name, origin) in SUBTITLE_CATALOG.items():
         sites.append({

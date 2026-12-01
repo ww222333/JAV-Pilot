@@ -1793,7 +1793,6 @@ const messages: Record<string, string> = {
   "固定 IP（可选）": "Pinned IP (optional)",
   "分类编号（可选，逗号分隔）": "Category IDs (optional, comma-separated)",
   "地址和 API 密钥都留空时使用内置 Jackett：自动读取密钥、添加索引，就绪前搜索会跳过此来源。": "With both URL and API key empty, the built-in Jackett is used: the key is read and indexers added automatically, and searches skip this source until it is ready.",
-  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。": "Separate from official Sukebei/Tokyo. Enter the Jackett/Prowlarr Torznab URL and API key; bundled Jackett is not used.",
   "SubtitleCat 的字幕由机器翻译生成，只在找不到人工字幕时使用。": "SubtitleCat subtitles are machine-translated and are only used when no human subtitle is found.",
   "字幕文件从迅雷的下载服务器获取。": "Subtitle files are downloaded from Xunlei's download servers.",
   "仅按带 FC2 前缀的番号查询详情，不参与自由关键词发现。": "Looks up details only for codes with the FC2 prefix and takes no part in free keyword discovery.",
@@ -2371,6 +2370,9 @@ const messages: Record<string, string> = {
   "暂无诊断日志": "No diagnostic logs yet",
   "先搜索一部作品；若磁链解析失败，原因会记录在这里。": "Search a title first; magnet parse failures will show up here.",
   "运行状态、搜索诊断日志、任务记录清理与数据库空间回收": "Runtime status, search diagnostic logs, task cleanup, and database vacuum",
+  "RSS 订阅地址（可选）": "RSS feed URL (optional)",
+  "https://站点/rss?passkey=… 或 Jackett/Prowlarr 的 RSS 链接": "https://site/rss?passkey=… or a Jackett/Prowlarr RSS link",
+  "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。RSS 订阅地址可选，供后续订阅拉取使用；链接里常含 passkey，请勿截图外传。": "Private PT indexers are separate from official Sukebei/Tokyo torrent indexes. You must set the site Torznab URL and API key from Jackett/Prowlarr; bundled Jackett is not used. The RSS feed URL is optional for later subscription pulls; it often contains a passkey—do not share screenshots.",
 }
 
 export default messages
