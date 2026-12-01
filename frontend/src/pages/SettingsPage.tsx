@@ -34,16 +34,24 @@ interface QbForm {
   clearPassword: boolean
 }
 
-function emptyLibrary(index = 0): QbLibraryForm {
+function defaultAppLibraryPath(index: number, mountRoot = ''): string {
+  const root = mountRoot.replace(/\/+$/, '')
+  if (root) {
+    return index === 0 ? `${root}/日本` : `${root}/库${index + 1}`
+  }
+  return '/media/JAV'
+}
+
+function emptyLibrary(index = 0, mountRoot = ''): QbLibraryForm {
   if (index === 0) {
     return {
       id: 'jav',
       name: '日本',
       category: 'jav',
       tags: 'jav-pilot',
-      save_path: '/downloads/jav',
+      save_path: '/downloads/jav/日本',
       library_path: '',
-      app_library_path: '/media/JAV',
+      app_library_path: defaultAppLibraryPath(0, mountRoot),
     }
   }
   return {
@@ -51,9 +59,9 @@ function emptyLibrary(index = 0): QbLibraryForm {
     name: t('新媒体库'),
     category: `lib${index + 1}`,
     tags: 'jav-pilot',
-    save_path: '/downloads/jav',
+    save_path: `/downloads/jav/库${index + 1}`,
     library_path: '',
-    app_library_path: '/media/JAV',
+    app_library_path: defaultAppLibraryPath(index, mountRoot),
   }
 }
 
@@ -118,24 +126,26 @@ export function SettingsPage() {
   useEffect(() => {
     const qb = runtime.data?.config.qbittorrent
     if (!qb || qbDirty.current) return
+    const mountRoot = qb.library_mount_root || ''
+    const fallbackApp = defaultAppLibraryPath(0, mountRoot)
     const libraries = Array.isArray(qb.libraries) && qb.libraries.length
-      ? qb.libraries.map((item) => ({
+      ? qb.libraries.map((item, index) => ({
           id: item.id || 'jav',
           name: item.name || item.id || '日本',
           category: item.category || 'jav',
           tags: item.tags || 'jav-pilot',
-          save_path: item.save_path || '/downloads/jav',
+          save_path: item.save_path || `/downloads/jav/${item.name || '日本'}`,
           library_path: item.library_path || '',
-          app_library_path: item.app_library_path || '/media/JAV',
+          app_library_path: item.app_library_path || defaultAppLibraryPath(index, mountRoot),
         }))
       : [{
           id: 'jav',
           name: '日本',
           category: qb.category || 'jav',
           tags: qb.tags || 'jav-pilot',
-          save_path: qb.save_path || '/downloads/jav',
+          save_path: qb.save_path || '/downloads/jav/日本',
           library_path: qb.library_path || '',
-          app_library_path: qb.app_library_path || '/media/JAV',
+          app_library_path: qb.app_library_path || fallbackApp,
         }]
     setQbForm((current) => ({
       ...current,
@@ -494,7 +504,13 @@ export function SettingsPage() {
                   onClick={() =>
                     updateQbForm({
                       ...qbForm,
-                      libraries: [...qbForm.libraries, emptyLibrary(qbForm.libraries.length)],
+                      libraries: [
+                        ...qbForm.libraries,
+                        emptyLibrary(
+                          qbForm.libraries.length,
+                          runtime.data?.config.qbittorrent?.library_mount_root || '',
+                        ),
+                      ],
                     })
                   }
                 >

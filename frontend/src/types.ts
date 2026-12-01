@@ -321,6 +321,7 @@ export interface QbittorrentPublicConfig {
   app_library_path: string
   tags: string
   libraries?: QbLibraryProfile[]
+  library_mount_root?: string
 }
 
 export interface RuntimePayload {

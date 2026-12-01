@@ -7,6 +7,7 @@ from urllib.parse import urlsplit, urlunsplit
 from .qb_libraries import (
     QbLibraryProfile,
     default_library_profile,
+    library_mount_root,
     normalize_library_profiles,
     profiles_from_flat_qb,
     resolve_library,
@@ -66,6 +67,7 @@ class QbittorrentConfig:
             "app_library_path": primary.app_library_path,
             "tags": primary.tags,
             "libraries": [item.public_dict() for item in self.libraries],
+            "library_mount_root": library_mount_root(),
         }
 
 
@@ -130,4 +132,4 @@ def _public_url(url: str) -> str:
             (parsed.scheme, parsed.hostname or "", parsed.path, parsed.query, parsed.fragment)
         )
     return text
-
+

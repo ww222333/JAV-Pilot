@@ -268,17 +268,20 @@ def update_qbittorrent_config(
             prospective_qb.get("libraries"),
             fallback_flat=prospective_qb,
             require_accessible=require_accessible_mapping,
+            enforce_mount_root=True,
         )
     except QbPathError as exc:
         raise RuntimeConfigError(str(exc)) from exc
-    mount = library_mount_root() or expected_app_library_root
-    if mount:
+    # When no parent mount root is set, keep the single-library metadata-root check.
+    mount = library_mount_root()
+    mapping_root = mount or expected_app_library_root
+    if mapping_root and not mount:
         try:
             for profile in profiles:
                 validate_qb_library_mapping(
                     profile.library_path,
                     profile.app_library_path,
-                    expected_app_root=mount,
+                    expected_app_root=mapping_root,
                     require_accessible=require_accessible_mapping
                     and bool(profile.library_path),
                 )
@@ -946,9 +949,11 @@ def _normalize_qbittorrent(
         )
 
     try:
+        # Do not enforce mount root while loading/migrating stored config.
         profiles = normalize_library_profiles(
             qb.get("libraries"),
             fallback_flat={**qb, **flat_seed},
+            enforce_mount_root=False,
         )
     except QbPathError as exc:
         raise RuntimeConfigError(str(exc)) from exc
@@ -965,7 +970,7 @@ def _normalize_qbittorrent(
                 validate_qb_library_mapping(
                     profile.library_path,
                     profile.app_library_path,
-                    expected_app_root=library_mount_root() or None,
+                    expected_app_root=None,
                 )
         except QbPathError as exc:
             raise RuntimeConfigError(str(exc)) from exc

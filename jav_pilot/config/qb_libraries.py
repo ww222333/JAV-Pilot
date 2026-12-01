@@ -104,7 +104,14 @@ def normalize_library_profiles(
     *,
     fallback_flat: dict[str, object] | None = None,
     require_accessible: bool = False,
+    enforce_mount_root: bool = False,
 ) -> list[QbLibraryProfile]:
+    """Normalize library profiles.
+
+    ``enforce_mount_root`` is off for load/migrate so an older ``/media/JAV``
+    config still loads after operators set ``JAV_PILOT_LIBRARY_MOUNT_ROOT``.
+    Saves pass ``enforce_mount_root=True`` to require paths under that root.
+    """
     if raw is None:
         profiles = profiles_from_flat_qb(fallback_flat or {})
     elif not isinstance(raw, list):
@@ -123,7 +130,7 @@ def normalize_library_profiles(
     if len(categories) != len(set(categories)):
         raise QbPathError("media library categories must be unique")
 
-    mount = library_mount_root()
+    mount = library_mount_root() if enforce_mount_root else ""
     for profile in profiles:
         validate_qb_staging_path(profile.save_path)
         if profile.library_path:
@@ -139,7 +146,8 @@ def normalize_library_profiles(
             root = PurePosixPath(normalize_qb_path(mount))
             if not is_at_or_below(app, root):
                 raise QbPathError(
-                    "app library path must be inside JAV_PILOT_LIBRARY_MOUNT_ROOT"
+                    "app library path must be inside JAV_PILOT_LIBRARY_MOUNT_ROOT "
+                    f"({mount}); use e.g. {mount.rstrip('/')}/日本"
                 )
     return profiles
 
