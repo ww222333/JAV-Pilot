@@ -1410,7 +1410,16 @@ def _listing_identity(item: ET.Element) -> str | None:
         text = _text(value, 2048)
         if not text:
             continue
+        # NexusPHP-style: details.php?id=123 / download.php?id=123
         match = re.search(r"[?&]id=(\d{1,12})\b", text, re.I)
+        if match:
+            return match.group(1)
+        # M-Team and similar: /detail/1303122 (same title, different listings)
+        match = re.search(
+            r"/(?:detail|details|torrent|torrents)(?:\.php)?/(\d{1,12})(?:\b|/|$)",
+            text,
+            re.I,
+        )
         if match:
             return match.group(1)
     return None
