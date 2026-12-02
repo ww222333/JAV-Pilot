@@ -10,6 +10,10 @@ export interface WatchSite {
   sections?: WatchSiteSection[]
   default_section?: string
 }
+export interface WatchEpisode {
+  id: string
+  name: string
+}
 export interface WatchEntry {
   source: string
   url: string
@@ -20,6 +24,8 @@ export interface WatchEntry {
   editions: string[]
   description?: string
   recommendations?: WatchEntry[]
+  /** Multi-episode JAVDAY works; stream URLs stay server-side until resolve. */
+  episodes?: WatchEpisode[]
 }
 export type BookmarkKind = 'detail' | 'work' | 'playback'
 export type FavoriteTab = BookmarkKind | 'rss'
@@ -86,8 +92,11 @@ export const watching = {
   detail: (source: string, url: string, signal?: AbortSignal) => requestJson<WatchEntry>(
     `/api/watch/detail?${new URLSearchParams({ source, url })}`, { signal, timeoutMs: 65_000 },
   ),
-  resolve: (entry: WatchEntry, signal?: AbortSignal) => requestJson<Playback>('/api/watch/resolve', {
-    method: 'POST', body: JSON.stringify({ source: entry.source, url: entry.url }), timeoutMs: 85_000, signal,
+  resolve: (entry: WatchEntry, episode = 0, signal?: AbortSignal) => requestJson<Playback>('/api/watch/resolve', {
+    method: 'POST',
+    body: JSON.stringify({ source: entry.source, url: entry.url, episode }),
+    timeoutMs: 85_000,
+    signal,
   }),
   close: (session: string) => requestJson('/api/watch/close', { method: 'POST', body: JSON.stringify({ session }) }),
   bookmarks: () => requestJson<{ items: Bookmark[] }>('/api/bookmarks'),

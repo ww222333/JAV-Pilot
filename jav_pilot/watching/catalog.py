@@ -203,7 +203,7 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
     return result
 
 
-def capture(source: str, url: str) -> ProviderManifest:
+def capture(source: str, url: str, *, episode_index: int = 0) -> ProviderManifest:
     site = enabled_site(source)
     origin = site["base_url"]
     url = detail_url(source, origin, url)
@@ -214,7 +214,7 @@ def capture(source: str, url: str) -> ProviderManifest:
         return capture_av123(session, document, url)
     if source == "javday":
         from .javday import capture as capture_javday
-        return capture_javday(document, url)
+        return capture_javday(document, url, episode_index=episode_index)
     if source == "missav":
         manifest = _extract_missav_manifest(document)
     else:
@@ -264,10 +264,20 @@ def describe(source: str, url: str) -> dict:
     if source == "av123":
         from .av123 import related
         recommendations = related(document, url) or recommendations
+    episodes: list[dict[str, str]] = []
+    if source == "javday":
+        from .javday import extract_episodes
+
+        # Public episode metadata only — stream hosts stay behind resolve/capture.
+        episodes = [
+            {"id": item["id"], "name": item["name"]}
+            for item in extract_episodes(document)
+        ]
     return {"source": source, "url": url, "title": title, "code": code,
             "recommendations": recommendations,
             "cover": cover if urlsplit(cover).scheme == "https" else "", "editions": editions,
-            "description": description.get_text(" ", strip=True)[:3000] if description else ""}
+            "description": description.get_text(" ", strip=True)[:3000] if description else "",
+            "episodes": episodes}
 
 
 def recommendations(source: str, url: str) -> list[dict]:

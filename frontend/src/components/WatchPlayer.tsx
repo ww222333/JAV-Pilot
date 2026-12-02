@@ -16,6 +16,7 @@ export function WatchPlayer({ entry }: { entry: WatchEntry }) {
   const activity = usePlaybackActivity()
   const video = useRef<HTMLVideoElement>(null)
   const [attempt, setAttempt] = useState(0)
+  const [episode, setEpisode] = useState(0)
   const [status, setStatus] = useState('正在解析播放线路；访问验证会在后台进行。')
   const [error, setError] = useState('')
   const [height, setHeight] = useState<number | null>(null)
@@ -25,6 +26,14 @@ export function WatchPlayer({ entry }: { entry: WatchEntry }) {
   const resume = useRef(0)
   const initialized = useRef(false)
   const [saveError, setSaveError] = useState(false)
+  const episodes = entry.episodes?.length ? entry.episodes : null
+  const episodeIndex = episodes ? Math.min(Math.max(episode, 0), episodes.length - 1) : 0
+  const episodeLabel = episodes?.[episodeIndex]?.name || ''
+
+  useEffect(() => {
+    setEpisode(0)
+  }, [entry.source, entry.url])
+
   useEffect(() => {
     if (activity.active) hlsRef.current?.startLoad(-1)
     else { video.current?.pause(); hlsRef.current?.stopLoad() }
@@ -39,7 +48,8 @@ export function WatchPlayer({ entry }: { entry: WatchEntry }) {
       if (position === lastSaved) return
       lastSaved = position
       resume.current = position
-      const body = JSON.stringify({ source: entry.source, url: entry.url, title: entry.title, code: entry.code, cover: entry.cover, position, duration: element.duration, completed: element.ended })
+      const title = episodeLabel ? `${entry.title} · ${episodeLabel}` : entry.title
+      const body = JSON.stringify({ source: entry.source, url: entry.url, title, code: entry.code, cover: entry.cover, position, duration: element.duration, completed: element.ended })
       void savePlaybackProgress('/api/playback-history/action', body).then(() => {
         if (!disposed) setSaveError(false)
       }).catch(() => {
@@ -57,7 +67,7 @@ export function WatchPlayer({ entry }: { entry: WatchEntry }) {
       window.removeEventListener('pagehide', save)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [entry.source, entry.url])
+  }, [entry.source, entry.url, entry.title, entry.code, entry.cover, episodeLabel])
   useEffect(() => {
     let disposed = false
     let session = ''
@@ -72,8 +82,13 @@ export function WatchPlayer({ entry }: { entry: WatchEntry }) {
     void (async () => {
       try {
         // Let an in-flight resolve finish so navigation can close its session.
-        const [playback, history] = await Promise.all([watching.resolve(entry), waitForPlaybackSaves().then(() => requestJson<{ items: { position: number }[] }>(`/api/playback-history?${new URLSearchParams({ source: entry.source, url: entry.url })}`)).catch(() => null)])
-        if (!attempt) resume.current = activity.snapshot?.position ?? history?.items[0]?.position ?? 0
+        const [playback, history] = await Promise.all([
+          watching.resolve(entry, episodeIndex),
+          waitForPlaybackSaves().then(() => requestJson<{ items: { position: number }[] }>(`/api/playback-history?${new URLSearchParams({ source: entry.source, url: entry.url })}`)).catch(() => null),
+        ])
+        // Episode switches start from the beginning; first open may resume page progress.
+        if (!attempt && !episodeIndex) resume.current = activity.snapshot?.position ?? history?.items[0]?.position ?? 0
+        else if (episodeIndex > 0 || attempt > 0) resume.current = episodeIndex > 0 ? 0 : resume.current
         session = playback.session
         if (disposed || !element) { void watching.close(session).catch(() => undefined); return }
         setHeight(playback.height)
@@ -136,7 +151,7 @@ export function WatchPlayer({ entry }: { entry: WatchEntry }) {
       }
       if (session) void watching.close(session).catch(() => undefined)
     }
-  }, [entry.source, entry.url, attempt])
+  }, [entry.source, entry.url, attempt, episodeIndex])
 
   return <section className="watch-player" aria-label={t('应用内播放器')}>
     <VideoControls video={video} resolution={qualities.length > 1 ? <PlayerChoice label={t('清晰度')} value={quality} onChange={selected => {
@@ -146,9 +161,38 @@ export function WatchPlayer({ entry }: { entry: WatchEntry }) {
     <video ref={video} poster={activity.snapshot?.image || undefined} controls={false} playsInline preload="auto" aria-label={entry.title || t('在线观看')}
       onError={() => { setError(t('播放资源无法加载，请重新解析或切换站点。')); setStatus('') }} />
     </VideoControls>
+    {episodes && episodes.length > 1 ? (
+      <div className="watch-episode-panel" aria-label={t('选集')}>
+        <div className="watch-episode-heading">
+          <strong>{t('选集')}</strong>
+          <span>{episodeLabel}</span>
+        </div>
+        <div className="watch-episode-list" role="listbox" aria-label={t('选集')}>
+          {episodes.map((item, index) => (
+            <button
+              key={`${item.id}:${item.name}`}
+              type="button"
+              role="option"
+              aria-selected={index === episodeIndex}
+              className={index === episodeIndex ? 'watch-episode-btn is-active' : 'watch-episode-btn'}
+              disabled={status !== '' && index === episodeIndex}
+              onClick={() => {
+                if (index === episodeIndex) return
+                resume.current = 0
+                setEpisode(index)
+                setAttempt((value) => value + 1)
+              }}
+            >
+              {item.name}
+            </button>
+          ))}
+        </div>
+      </div>
+    ) : null}
     <div className="watch-player-toolbar">
       <div className="watch-inline-actions">
         <StatusBadge tone="info">{t('应用内播放')}</StatusBadge>
+        {episodeLabel ? <StatusBadge>{episodeLabel}</StatusBadge> : null}
       </div>
       <div className="watch-inline-actions">
         <BookmarkButton entry={entry} kind="playback" />

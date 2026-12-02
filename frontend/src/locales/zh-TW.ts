@@ -2404,6 +2404,7 @@ const messages: Record<string, string> = {
   "AI 换脸": "AI 換臉",
   "色情短片": "色情短片",
   "在线观看 {value}": "線上觀看 {value}",
+  "选集": "選集",
 }
 
 export default messages

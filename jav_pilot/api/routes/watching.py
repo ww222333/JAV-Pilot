@@ -119,7 +119,16 @@ class WatchingRoutes(BaseHandler):
             return
         try:
             payload = self._read_json_body(8192)
-            manifest = catalog.capture(str(payload.get("source") or ""), str(payload.get("url") or ""))
+            episode_index = 0
+            if "episode" in payload and payload.get("episode") is not None:
+                episode_index = int(payload.get("episode"))
+                if not 0 <= episode_index < 200:
+                    raise ValueError("选集无效")
+            manifest = catalog.capture(
+                str(payload.get("source") or ""),
+                str(payload.get("url") or ""),
+                episode_index=episode_index,
+            )
             self._send_json(playback.create_session(manifest))
         except Exception as exc:
             self._watch_error(exc)
