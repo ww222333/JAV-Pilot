@@ -21,6 +21,7 @@ import { InventoryStatus } from '../components/WorkStatus'
 import { t } from '../lib/i18n'
 import { serverText } from '../lib/serverTexts'
 import { useRankingCategories } from '../lib/rankingCategories'
+import { watchHref } from '../lib/watching'
 
 import '../styles/rankings.css'
 
@@ -59,6 +60,19 @@ function detailHref(item: RankingItem, enabled: string[]): string | null {
     params.set('detail_url', item.detail_url)
   }
   return `/works/${encodeURIComponent(item.work_id)}?${params.toString()}`
+}
+
+/** Online-watch boards (e.g. JAVDAY) often list title-only cards without a catalog code. */
+function onlineWatchSource(item: RankingItem): string | null {
+  if (item.source_id === 'ranking-javday') return 'javday'
+  return null
+}
+
+function onlineWatchHref(item: RankingItem): string | null {
+  const source = onlineWatchSource(item)
+  const url = externalHttpUrl(item.detail_url)
+  if (!source || !url) return null
+  return watchHref({ source, url })
 }
 
 interface StoredView {
@@ -467,26 +481,34 @@ export function RankingsPage() {
             }
             const translated = translation.preferences.enabled ? titles.translate(item.title) : null
             const detailLink = detailHref(item, searchSources)
+            const watchLink = onlineWatchHref(item)
+            const primaryLink = detailLink || watchLink
+            // Title-only JAVDAY cards have no catalog code; use the name in the code slot.
+            const displayCode = (item.code || item.title || '').trim()
+            const primaryLabel = detailLink
+              ? t('查看 {code} 详情', { code: displayCode || item.title })
+              : t('在线观看 {value}', { value: displayCode || item.title })
+            const codeLabel = displayCode || t('未知番号')
             const prefetchStatus = item.work_id ? prefetchItems.get(item.work_id) : undefined
             return (
               <li className="ranking-row" key={`${item.rank}-${item.code ?? item.title}`}>
                 <span className="ranking-rank"><span className="sr-only">{t('第 {rank} 名', { rank: item.rank })}</span><span aria-hidden="true">{item.rank}</span></span>
                 <div className="ranking-cover">
-                  {detailLink ? (
-                    <Link data-focus-return-key={viewKey+':cover:'+item.rank} to={detailLink} state={{ returnTo: '/rankings' }} aria-label={t('查看 {code} 详情', { code: item.code ?? item.title })}>
-                      <StableImage src={cover} alt={t('{value} 封面', { value: item.code ?? item.title })} referrerPolicy="no-referrer" />
+                  {primaryLink ? (
+                    <Link data-focus-return-key={viewKey+':cover:'+item.rank} to={primaryLink} state={{ returnTo: '/rankings' }} aria-label={primaryLabel}>
+                      <StableImage src={cover} alt={t('{value} 封面', { value: displayCode || item.title })} referrerPolicy="no-referrer" />
                     </Link>
                   ) : <StableImage src={cover} alt={item.title} referrerPolicy="no-referrer" />}
                 </div>
                 <div className="ranking-main">
                   <span className="ranking-code-line">
-                    <strong>{detailLink ? <Link data-focus-return-key={viewKey+':code:'+item.rank} to={detailLink} state={{ returnTo: '/rankings' }}>{item.code ?? t('详情')}</Link> : item.code ?? t('未知番号')}</strong>
+                    <strong>{primaryLink ? <Link data-focus-return-key={viewKey+':code:'+item.rank} to={primaryLink} state={{ returnTo: '/rankings' }}>{codeLabel}</Link> : codeLabel}</strong>
                     {item.code && <InventoryStatus code={item.code}/>}
                     {prefetchStatus ? <StatusBadge tone={PREFETCH_STATUS[prefetchStatus].tone}>{PREFETCH_STATUS[prefetchStatus].label}</StatusBadge> : null}
                   </span>
-                  <p>{translated || item.title}</p>
-                  {translated && translation.preferences.showOriginal ? <small>{item.title}</small> : null}
-                  <AiTranslationLine text={aiTitles.translate(item.title)} />
+                  {item.code ? <p>{translated || item.title}</p> : null}
+                  {item.code && translated && translation.preferences.showOriginal ? <small>{item.title}</small> : null}
+                  {item.code ? <AiTranslationLine text={aiTitles.translate(item.title)} /> : null}
                   <span className="ranking-meta">
                     {item.release_date || t('日期未知')}
                     {item.subtitle ? <span className="ranking-subtitle">{item.subtitle}</span> : null}
@@ -495,9 +517,14 @@ export function RankingsPage() {
                 </div>
                 <div className="ranking-actions">
                   {detailLink ? (
-                    <Link data-focus-return-key={viewKey+':detail:'+item.rank} className="button button-secondary button-small" to={detailLink} state={{ returnTo: '/rankings' }} aria-label={t('查看 {code} 详情', { code: item.code ?? item.title })}>
+                    <Link data-focus-return-key={viewKey+':detail:'+item.rank} className="button button-secondary button-small" to={detailLink} state={{ returnTo: '/rankings' }} aria-label={primaryLabel}>
                       <FileText aria-hidden="true" />
                       {t('详情')}
+                    </Link>
+                  ) : watchLink ? (
+                    <Link data-focus-return-key={viewKey+':watch:'+item.rank} className="button button-secondary button-small" to={watchLink} state={{ returnTo: '/rankings' }} aria-label={primaryLabel}>
+                      <FileText aria-hidden="true" />
+                      {t('在线观看')}
                     </Link>
                   ) : null}
                   {item.code && <WatchLink code={item.code} />}

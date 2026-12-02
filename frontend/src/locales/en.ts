@@ -2403,6 +2403,7 @@ const messages: Record<string, string> = {
   "国产AV": "Chinese AV",
   "AI 换脸": "AI face-swap",
   "色情短片": "Adult shorts",
+  "在线观看 {value}": "Watch online {value}",
 }
 
 export default messages
