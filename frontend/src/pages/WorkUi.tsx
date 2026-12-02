@@ -525,7 +525,7 @@ export function WorkMagnetList({
       }
       const nextReason = String(result.error || result.excluded?.reason || t('重新解析失败')).trim()
       setReasonOverrides((current) => ({ ...current, [key]: nextReason }))
-      toast.push(nextReason || t('重新解析失败'), 'warning')
+      toast.push(nextReason || t('重新解析失败'), 'info')
     } catch (error) {
       toast.push((error as Error).message || t('重新解析失败'), 'error')
     } finally {
