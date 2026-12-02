@@ -2398,6 +2398,11 @@ const messages: Record<string, string> = {
   "诊断日志": "Diagnostic logs",
   "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。固定 IP 请填 Jackett 主机（与 Torznab 地址一致），不要填代理地址。RSS 订阅地址可选；链接里常含 passkey，请勿截图外传。": "Private PT indexers are separate from official Sukebei/Tokyo. Set the Jackett/Prowlarr Torznab URL and API key; bundled Jackett is not used. Pin the Jackett host IP (same as the Torznab URL host), not your proxy. RSS is optional and often includes a passkey—do not share screenshots.",
   "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA、私有 PT 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "Test codes confirm a site can find a real work: the JAV code is used for JavBus, JavDB, FANZA, private PT and Web video sites; the FC2 code for FC2/FC2DB. Empty fields use built-in samples. Entered codes are saved when testing and used by scheduled diagnostics.",
+  "按 JAVDAY 分类页的站点顺序展示，相当于各分类最新榜。": "Lists each JAVDAY category in site order (category latest boards).",
+  "最新更新": "Latest updates",
+  "国产AV": "Chinese AV",
+  "AI 换脸": "AI face-swap",
+  "色情短片": "Adult shorts",
 }
 
 export default messages

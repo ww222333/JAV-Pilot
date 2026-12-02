@@ -1,4 +1,4 @@
-"""Ranking boards from JavDB, FANZA, FC2, MGStage, uncensored studios, JavMenu and Netflav.
+"""Ranking boards from JavDB, FANZA, FC2, MGStage, uncensored studios, JavMenu, Netflav and JAVDAY.
 
 Every board is a fixed first-party list fetched through the app's proxy.
 Lists are cached for 30 minutes and dynamic category lists (FANZA genres)
@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Any
 
-from . import fanza, fc2, javdb, javmenu, mgs, netflav, studios
+from . import fanza, fc2, javday, javdb, javmenu, mgs, netflav, studios
 from .common import Board, Option, RankingError, RankingRequest
 
 __all__ = ["RankingError", "RankingRequest", "fetch_ranking", "ranking_boards"]
@@ -77,6 +77,18 @@ BOARDS: tuple[Board, ...] = (
         id="javmenu", label="JavMenu", group="works", item_kind="work", source="JavMenu",
         periods=(_DAILY, _WEEKLY, _MONTHLY),
         fetch=javmenu.works, note="有码榜单，可在 JavDB 暂时无法访问时使用。",
+    ),
+    Board(
+        id="javday",
+        label="JAVDAY",
+        group="works",
+        item_kind="work",
+        source="JAVDAY",
+        periods=(Option("latest", "最新"),),
+        categories=tuple(Option(section_id, label) for section_id, label in javday.CATEGORIES),
+        fetch=javday.works,
+        scope=javday.javday_scope,
+        note="按 JAVDAY 分类页的站点顺序展示，相当于各分类最新榜。",
     ),
     Board(
         id="netflav", label="Netflav", group="works", item_kind="work", source="Netflav",
