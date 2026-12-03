@@ -33,6 +33,7 @@ from .content_types import (
     normalize_priority_by_type,
 )
 from .source_catalog import (
+    MANJU_WEB_SITE_IDS,
     METADATA_CATALOG,
     SEARCH_PROFILES,
     SUBTITLE_CATALOG,
@@ -52,7 +53,9 @@ RULE_BASED_SEARCH_PROFILES = frozenset({"javbus", "javdb"})
 MISSAV_SITE_ID = "missav"
 JABLE_SITE_ID = "jable"
 FC2_SITE_ID = "fc2"
-BUILTIN_WEB_DOWNLOAD_SITE_IDS = tuple(WEB_CATALOG)
+CLASSIC_WEB_SITE_IDS = tuple(WEB_CATALOG)
+CLASSIC_WEB_SITE_ID_SET = frozenset(CLASSIC_WEB_SITE_IDS)
+BUILTIN_WEB_DOWNLOAD_SITE_IDS = (*CLASSIC_WEB_SITE_IDS, *MANJU_WEB_SITE_IDS)
 BUILTIN_WEB_RESOURCE_SITE_IDS = BUILTIN_WEB_DOWNLOAD_SITE_IDS
 DEFAULT_METADATA_SEARCH_SITE_IDS = ("javbus", "javdb", FC2_SITE_ID)
 DEFAULT_METADATA_SCRAPER_SITE_IDS = ("javbus", "javdb", FC2_SITE_ID)
@@ -1147,7 +1150,7 @@ def _normalize_sites(
         if site_id in seen_ids:
             raise SettingsError(f"duplicate site id: {site_id}")
         seen_ids.add(site_id)
-        if site_id in BUILTIN_WEB_RESOURCE_SITE_IDS:
+        if site_id in CLASSIC_WEB_SITE_ID_SET:
             normalized.append(
                 _normalize_builtin_web_download_site(
                     site,
@@ -1188,10 +1191,16 @@ def _normalize_sites(
             "filters": filters,
         }
         if parser_profile in METADATA_CATALOG:
-            normalized_site["capabilities"] = (
+            capabilities = (
                 [METADATA_SEARCH_CAPABILITY, METADATA_DETAIL_CAPABILITY]
-                if METADATA_CATALOG[parser_profile][2] else [METADATA_DETAIL_CAPABILITY]
+                if METADATA_CATALOG[parser_profile][2]
+                else [METADATA_DETAIL_CAPABILITY]
             )
+            if parser_profile in MANJU_WEB_SITE_IDS:
+                capabilities = list(
+                    dict.fromkeys([*capabilities, *WEB_RESOURCE_CAPABILITIES])
+                )
+            normalized_site["capabilities"] = capabilities
         if parser_profile in SUBTITLE_CATALOG:
             normalized_site["capabilities"] = [SUBTITLE_CAPABILITY]
         if is_torznab_profile(parser_profile):
@@ -1233,7 +1242,7 @@ def _normalize_sites(
                 }
             )
         normalized.append(_migrate_builtin_site(normalized_site))
-    for builtin_id in BUILTIN_WEB_RESOURCE_SITE_IDS:
+    for builtin_id in CLASSIC_WEB_SITE_IDS:
         if builtin_id in builtin_seen:
             continue
         default = _default_site(builtin_id)
@@ -1312,7 +1321,7 @@ def _normalize_builtin_web_download_site(
     migrate_legacy_base_url: bool = False,
 ) -> dict[str, Any]:
     site_id = _safe_id(site.get("id"))
-    if site_id not in BUILTIN_WEB_RESOURCE_SITE_IDS:
+    if site_id not in CLASSIC_WEB_SITE_ID_SET:
         raise SettingsError("built-in Web download site is invalid")
     default = _default_site(site_id)
     if default is None:  # pragma: no cover - guarded by the module default.

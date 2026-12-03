@@ -977,13 +977,16 @@ class SearchRoutes(BaseHandler):
             requested = requested[5:].strip()
         if not requested and work_id.lower().startswith("code:"):
             requested = work_id[5:].strip()
+        # Only real catalog codes drive code-key recovery. CJK drama titles keep
+        # the display value but recover via work_id / q / detail_url instead.
+        requested_key = ""
         if has_explicit_code:
             normalized_requested = normalize_catalog_code(requested)
             if normalized_requested is not None:
                 requested = normalized_requested[0]
-        requested_key = code_key(requested)
+                requested_key = code_key(requested)
         if (
-            has_explicit_code
+            requested_key
             and work_id.lower().startswith("code:")
             and requested_key != code_key(work_id[5:])
         ):

@@ -1,0 +1,370 @@
+"""Shared online-watch / web-download capture for manju API sites.
+
+huangguoai / aihuangdou / crdj91 expose the same playback contract:
+``POST /api/videos/{id}/episodes/{ep}/playback`` (empty JSON body) returns an
+HLS manifest under ``streams.main`` on rotating ``*.tjyyjk.cn`` CDNs.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from urllib.parse import quote, urlsplit
+
+from bs4 import BeautifulSoup
+
+from ..net.network_guard import PublicHostResolver
+from ..web_download.media import media_provider_scope, require_allowed_media_url
+from ..web_download.providers import (
+    ProviderManifest,
+    WebDownloadProviderError,
+    _bounded_get,
+    _bounded_page,
+    _session,
+)
+
+MANJU_WEB_SITE_IDS = ("huangguoai", "aihuangdou", "crdj91")
+MANJU_WEB_SITE_ID_SET = frozenset(MANJU_WEB_SITE_IDS)
+MANJU_MEDIA_HOST_SUFFIXES = (".tjyyjk.cn", ".qnlycc.cn")
+MAX_EPISODES = 120
+
+_DETAIL_PATH = {
+    "huangguoai": re.compile(r"^/video/(?P<id>\d+)/?$", re.I),
+    "aihuangdou": re.compile(r"^/drama/(?P<id>\d+)/?$", re.I),
+    "crdj91": re.compile(
+        r"^/(?P<kind>duanju|manju)/(?P<slug>(?P<id>\d+)(?:-[^/]+)?)/?$", re.I
+    ),
+}
+_SEARCH_PATH = {
+    "huangguoai": "/api/search?q={query}",
+    "aihuangdou": "/search/?q={query}",
+    "crdj91": "/search/{query}/",
+}
+
+
+def is_manju_media_host(hostname: object) -> bool:
+    host = str(hostname or "").strip().lower()
+    if not host:
+        return False
+    if host in {"tjyyjk.cn", "qnlycc.cn"}:
+        return True
+    return any(host.endswith(suffix) for suffix in MANJU_MEDIA_HOST_SUFFIXES)
+
+
+def detail_path_allowed(source: str, path: str) -> bool:
+    pattern = _DETAIL_PATH.get(source)
+    return bool(pattern and pattern.fullmatch(path or ""))
+
+
+def video_id_from_url(source: str, url: str) -> str:
+    parsed = urlsplit(url)
+    match = _DETAIL_PATH[source].fullmatch(parsed.path)
+    if match is None:
+        raise WebDownloadProviderError("作品地址无效", code="response_invalid")
+    return match.group("id")
+
+
+def search_url(source: str, origin: str, query: str) -> str:
+    template = _SEARCH_PATH[source]
+    return origin.rstrip("/") + template.format(query=quote(query, safe=""))
+
+
+def parse_search(source: str, origin: str, document: str, *, query: str = "") -> dict:
+    """Return watch-catalog entries for a title query."""
+    items: list[dict] = []
+    seen: set[str] = set()
+    want = _title_key(query)
+
+    def append(url: str, title: str, cover: str = "") -> None:
+        if len(items) >= 40:
+            return
+        clean_title = re.sub(r"\s+", " ", str(title or "").strip())[:200]
+        if not clean_title:
+            return
+        if want and _title_key(clean_title) != want:
+            return
+        if not detail_path_allowed(source, urlsplit(url).path):
+            return
+        if url in seen:
+            return
+        seen.add(url)
+        items.append(
+            {
+                "source": source,
+                "url": url,
+                "title": clean_title,
+                "code": clean_title,
+                "editions": ["原片"],
+                "cover": cover if str(cover).startswith("https://") else "",
+                "preview": "",
+            }
+        )
+
+    if source == "huangguoai":
+        try:
+            payload = json.loads(document)
+        except (TypeError, ValueError) as exc:
+            raise WebDownloadProviderError("搜索结果无效", code="response_invalid") from exc
+        data = payload.get("data") if isinstance(payload, dict) else None
+        rows = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise WebDownloadProviderError("搜索结果无效", code="response_invalid")
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                site_id = int(row["id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            title = str(row.get("title") or "").strip()
+            cover = str(row.get("cover") or "").strip()
+            append(f"{origin.rstrip('/')}/video/{site_id}/", title, cover)
+        return {"items": items, "has_more": False, "page": 1}
+
+    soup = BeautifulSoup(document or "", "html.parser")
+    if source == "aihuangdou":
+        for anchor in soup.select('a[href*="/drama/"]'):
+            href = str(anchor.get("href") or "")
+            match = _DETAIL_PATH["aihuangdou"].search(urlsplit(href).path)
+            if match is None:
+                continue
+            title = (
+                str(anchor.get("data-track-item-name") or "").strip()
+                or anchor.get_text(" ", strip=True)
+            )
+            image = anchor.select_one("img")
+            cover = str(
+                (image.get("data-src") if image else "")
+                or (image.get("src") if image else "")
+                or ""
+            )
+            append(f"{origin.rstrip('/')}/drama/{match.group('id')}/", title, cover)
+        return {"items": items, "has_more": False, "page": 1}
+
+    # crdj91
+    for anchor in soup.select('a.card[href], a[href*="/duanju/"], a[href*="/manju/"]'):
+        href = str(anchor.get("href") or "")
+        match = _DETAIL_PATH["crdj91"].search(urlsplit(href).path)
+        if match is None:
+            continue
+        title = (
+            str(anchor.get("data-track-item-name") or "").strip()
+            or anchor.get_text(" ", strip=True)
+        )
+        image = anchor.select_one("img")
+        cover = str(
+            (image.get("data-src") if image else "")
+            or (image.get("src") if image else "")
+            or ""
+        )
+        append(
+            f"{origin.rstrip('/')}/{match.group('kind').lower()}/{match.group('slug')}/",
+            title,
+            cover,
+        )
+    return {"items": items, "has_more": False, "page": 1}
+
+
+def list_episodes(session, source: str, page_url: str, origin: str) -> list[dict[str, str]]:
+    video_id = video_id_from_url(source, page_url)
+    detail = _video_detail(session, origin, video_id)
+    episodes = detail.get("episodes") if isinstance(detail, dict) else None
+    items: list[dict[str, str]] = []
+    if isinstance(episodes, list):
+        for row in episodes[:MAX_EPISODES]:
+            if not isinstance(row, dict):
+                continue
+            try:
+                ep_num = int(row.get("ep_num") or row.get("episode") or 0)
+            except (TypeError, ValueError):
+                continue
+            if ep_num < 1:
+                continue
+            name = str(row.get("title") or f"第{ep_num}集").strip()[:80] or f"第{ep_num}集"
+            items.append({"id": str(ep_num - 1), "name": name, "ep": str(ep_num)})
+    if items:
+        return items
+    return [{"id": "0", "name": "第1集", "ep": "1"}]
+
+
+def capture(
+    source: str,
+    page_url: str,
+    *,
+    episode_index: int = 0,
+    session=None,
+) -> ProviderManifest:
+    if source not in MANJU_WEB_SITE_ID_SET:
+        raise WebDownloadProviderError("不支持的漫剧站点", code="configuration")
+    origin = f"{urlsplit(page_url).scheme}://{urlsplit(page_url).netloc}"
+    client = session or _session()
+    video_id = video_id_from_url(source, page_url)
+    episodes = list_episodes(client, source, page_url, origin)
+    index = max(0, min(int(episode_index), len(episodes) - 1))
+    ep = int(episodes[index].get("ep") or (index + 1))
+    payload = _playback(client, origin, video_id, ep)
+    streams = payload.get("streams") if isinstance(payload, dict) else None
+    if not isinstance(streams, dict):
+        raise WebDownloadProviderError("播放源无效", code="response_invalid")
+    manifest = str(streams.get("main") or streams.get("hevc") or "").strip()
+    if not manifest.startswith("https://") or ".m3u8" not in manifest.lower():
+        raise WebDownloadProviderError("暂无可用播放线路", code="not_found")
+    host = (urlsplit(manifest).hostname or "").lower()
+    if not is_manju_media_host(host):
+        raise WebDownloadProviderError("媒体域名被拒绝", code="host_policy")
+    cdn = payload.get("cdn") if isinstance(payload.get("cdn"), dict) else {}
+    headers = {
+        "Referer": f"{origin}/",
+        "Origin": origin,
+    }
+    auth_key = str(cdn.get("authKey") or "").strip()
+    auth_value = str(cdn.get("authValue") or "").strip()
+    if auth_key and auth_value and len(auth_key) <= 64 and len(auth_value) <= 128:
+        headers[auth_key] = auth_value
+    with media_provider_scope(source, allowed_hosts=(host,)):
+        require_allowed_media_url(manifest, resolver=PublicHostResolver(max_hosts=1))
+        # Confirm the playlist itself is reachable before handing to the player.
+        body = _bounded_get(
+            client,
+            manifest,
+            20,
+            allowed_hosts={host},
+            headers=headers,
+            max_bytes=1024 * 1024,
+        )
+        if not str(body).lstrip().startswith("#EXTM3U"):
+            raise WebDownloadProviderError("播放清单无效", code="manifest_invalid")
+    return ProviderManifest(
+        source,
+        manifest,
+        headers,
+        page_url,
+        allowed_media_hosts=_media_hosts_from_playlist(manifest, str(body), host),
+    )
+
+
+def describe(source: str, page_url: str) -> dict:
+    site_origin = f"{urlsplit(page_url).scheme}://{urlsplit(page_url).netloc}"
+    session = _session()
+    video_id = video_id_from_url(source, page_url)
+    detail = _video_detail(session, site_origin, video_id)
+    title = str((detail or {}).get("title") or "").strip()
+    if not title:
+        document = _bounded_page(
+            session,
+            page_url,
+            40,
+            allowed_hosts={urlsplit(site_origin).hostname or ""},
+        )
+        soup = BeautifulSoup(document, "html.parser")
+        heading = soup.select_one("h1")
+        meta = soup.select_one('meta[property="og:title"]')
+        title = (
+            (heading.get_text(" ", strip=True) if heading else "")
+            or str((meta.get("content") if meta else "") or "")
+        ).strip()
+    if not title:
+        raise WebDownloadProviderError("站点作品暂时无法解析", code="response_invalid")
+    cover = str((detail or {}).get("cover") or "").strip()
+    if not cover.startswith("https://"):
+        cover = ""
+    episodes = [
+        {"id": item["id"], "name": item["name"]}
+        for item in list_episodes(session, source, page_url, site_origin)
+    ]
+    plot = str((detail or {}).get("description") or "").strip()[:3000]
+    return {
+        "source": source,
+        "url": page_url,
+        "title": title[:500],
+        "code": title[:200],
+        "recommendations": [],
+        "cover": cover,
+        "editions": ["原片"],
+        "description": plot,
+        "episodes": episodes,
+    }
+
+
+def _video_detail(session, origin: str, video_id: str) -> dict:
+    raw = _bounded_get(
+        session,
+        f"{origin.rstrip('/')}/api/videos/{quote(video_id, safe='')}",
+        20,
+        allowed_hosts={urlsplit(origin).hostname or ""},
+        headers={"Referer": f"{origin}/", "Accept": "application/json"},
+        max_bytes=2 * 1024 * 1024,
+    )
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise WebDownloadProviderError("详情无效", code="response_invalid") from exc
+    if not isinstance(payload, dict) or payload.get("status") != 1:
+        raise WebDownloadProviderError("详情不可用", code="not_found")
+    data = payload.get("data")
+    return data if isinstance(data, dict) else {}
+
+
+def _playback(session, origin: str, video_id: str, ep: int) -> dict:
+    path = (
+        f"/api/videos/{quote(video_id, safe='')}/episodes/{int(ep)}/playback"
+        if ep > 1
+        else f"/api/videos/{quote(video_id, safe='')}/playback"
+    )
+    response = session.post(
+        origin.rstrip("/") + path,
+        data=b"{}",
+        headers={
+            "Content-Type": "application/json",
+            "Referer": f"{origin}/",
+            "Origin": origin,
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0",
+        },
+        timeout=20,
+        allow_redirects=False,
+    )
+    if int(response.status_code) != 200 or len(response.content) > 1024 * 1024:
+        raise WebDownloadProviderError("播放接口不可用", code="upstream")
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise WebDownloadProviderError("播放接口无效", code="response_invalid") from exc
+    if not isinstance(payload, dict) or payload.get("status") != 1:
+        raise WebDownloadProviderError("播放源不可用", code="not_found")
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise WebDownloadProviderError("播放源无效", code="response_invalid")
+    return data
+
+
+def _media_hosts_from_playlist(
+    manifest_url: str, body: str, primary_host: str
+) -> tuple[str, ...]:
+    hosts = {primary_host}
+    for match in re.finditer(r'URI="(https://[^"]+)"', body or ""):
+        host = (urlsplit(match.group(1)).hostname or "").lower()
+        if is_manju_media_host(host):
+            hosts.add(host)
+    manifest_host = (urlsplit(manifest_url).hostname or "").lower()
+    if is_manju_media_host(manifest_host):
+        hosts.add(manifest_host)
+    return tuple(sorted(hosts))
+
+
+def _title_key(value: object) -> str:
+    return re.sub(r"[\s\-_.·・]+", "", str(value or "").strip()).casefold()
+
+
+__all__ = [
+    "MANJU_WEB_SITE_IDS",
+    "MANJU_WEB_SITE_ID_SET",
+    "capture",
+    "describe",
+    "detail_path_allowed",
+    "is_manju_media_host",
+    "list_episodes",
+    "parse_search",
+    "search_url",
+    "video_id_from_url",
+]

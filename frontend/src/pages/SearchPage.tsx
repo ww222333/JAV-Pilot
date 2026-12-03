@@ -114,6 +114,14 @@ export function buildDetailTarget(result: WorkResult, context: DetailTargetConte
     context.filters.forEach(([id, value]) => detailParams.set(`filter.${id}`, value))
   }
   if (lookupCode) detailParams.set('code', lookupCode)
+  // Record-style works (CJK drama titles) need a concrete detail URL + owner
+  // source so /api/works can rebuild without catalog-code recovery.
+  const primarySource = result.sources.find((source) => source.detail_url?.trim())
+  if (primarySource?.detail_url) {
+    detailParams.set('detail_url', primarySource.detail_url)
+    detailParams.set('source', primarySource.source_id)
+    if (result.title.trim()) detailParams.set('title', result.title.trim())
+  }
   detailParams.delete('replacement_id')
   const detailQuery = detailParams.size ? `?${detailParams.toString()}` : ''
   const returnParams = new URLSearchParams(context.locationSearch)

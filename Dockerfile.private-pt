@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.68
+ARG PT_VERSION=0.3.16-pt.69
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -26,6 +26,7 @@ COPY jav_pilot/api/routes/settings.py /app/jav_pilot/api/routes/settings.py
 COPY jav_pilot/api/routes/sites.py /app/jav_pilot/api/routes/sites.py
 COPY jav_pilot/api/routes/system.py /app/jav_pilot/api/routes/system.py
 COPY jav_pilot/api/routes/watching.py /app/jav_pilot/api/routes/watching.py
+COPY jav_pilot/api/routes/search.py /app/jav_pilot/api/routes/search.py
 COPY jav_pilot/api/routes/downloads.py /app/jav_pilot/api/routes/downloads.py
 COPY jav_pilot/api/routes/library.py /app/jav_pilot/api/routes/library.py
 COPY jav_pilot/api/routing.py /app/jav_pilot/api/routing.py
@@ -75,6 +76,7 @@ COPY jav_pilot/torrent/pt_lane.py /app/jav_pilot/torrent/pt_lane.py
 COPY jav_pilot/torrent/pt_import.py /app/jav_pilot/torrent/pt_import.py
 COPY jav_pilot/watching/catalog.py /app/jav_pilot/watching/catalog.py
 COPY jav_pilot/watching/javday.py /app/jav_pilot/watching/javday.py
+COPY jav_pilot/watching/manju.py /app/jav_pilot/watching/manju.py
 COPY jav_pilot/watching/previews.py /app/jav_pilot/watching/previews.py
 COPY jav_pilot/library/worker.py /app/jav_pilot/library/worker.py
 COPY jav_pilot/web_download/config.py /app/jav_pilot/web_download/config.py

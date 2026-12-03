@@ -237,6 +237,17 @@ class PriorityWebDownloadProvider:
                         quality_strategy=quality_strategy,
                         cancel_event=cancel_event,
                     )
+                if provider_id in {"huangguoai", "aihuangdou", "crdj91"}:
+                    return _capture_manju(
+                        provider_id,
+                        code,
+                        str(site.get("base_url") or ""),
+                        variant=str(variant),
+                        timeout_seconds=timeout_seconds,
+                        requested_height=requested_height,
+                        quality_strategy=quality_strategy,
+                        cancel_event=cancel_event,
+                    )
                 if str(variant) != "original" and provider_id != JABLE_SITE_ID:
                     raise WebDownloadProviderNotFound()
                 if provider_id == JABLE_SITE_ID:
@@ -435,6 +446,16 @@ def probe_exact_web_download_provider(
                 timeout_seconds=timeout_seconds, requested_height=None, quality_strategy="legacy")
         if provider_id == "javday":
             return _capture_javday(
+                code,
+                str(base_url or ""),
+                variant="original",
+                timeout_seconds=timeout_seconds,
+                requested_height=None,
+                quality_strategy="legacy",
+            )
+        if provider_id in {"huangguoai", "aihuangdou", "crdj91"}:
+            return _capture_manju(
+                provider_id,
                 code,
                 str(base_url or ""),
                 variant="original",
@@ -735,6 +756,10 @@ def _resource_search_url(
         return f"{origin}/cn/search?keyword={encoded}&sort=relevant&page={page}"
     if source_id == "javday":
         return f"{origin}/search/?wd={encoded}" + (f"&page={page}" if page > 1 else "")
+    if source_id in {"huangguoai", "aihuangdou", "crdj91"}:
+        from ..watching.manju import search_url
+
+        return search_url(source_id, origin, query)
     if source_id == JABLE_SITE_ID:
         return (
             f"{origin}/search/?q={encoded}"
@@ -754,12 +779,14 @@ def _parse_resource_search_page(
     work: ResourceSearchWork,
     page: int,
 ) -> tuple[tuple[ResourceSearchItem, ...], int]:
-    if source_id in {"av123", "javday"}:
+    if source_id in {"av123", "javday", "huangguoai", "aihuangdou", "crdj91"}:
         # Share the validated card/identity parser with online browsing.
         from ..watching.catalog import parse_catalog
 
         try:
-            parsed = parse_catalog(source_id, origin, document, page=page)
+            parsed = parse_catalog(
+                source_id, origin, document, query=work.query, page=page
+            )
         except WebDownloadProviderError as exc:
             raise _ResourceSearchPageError(retryable=exc.code != "response_invalid") from exc
         exact = canonical_catalog_code(work.query, max_length=32) if work.start is None else None
@@ -769,6 +796,21 @@ def _parse_resource_search_page(
             "无码": "uncensored_leak",
             "无码流出": "uncensored_leak",
         }
+        if source_id in {"huangguoai", "aihuangdou", "crdj91"}:
+            # Drama titles are not catalog codes; keep exact title rows.
+            want = re.sub(r"[\s\-_.·・]+", "", work.query).casefold()
+            items: list[ResourceSearchItem] = []
+            for entry in parsed["items"]:
+                title = str(entry.get("title") or entry.get("code") or "").strip()
+                if not title:
+                    continue
+                got = re.sub(r"[\s\-_.·・]+", "", title).casefold()
+                if want and got != want:
+                    continue
+                items.append(
+                    ResourceSearchItem(title, ("original",), _safe_resource_title(title))
+                )
+            return tuple(items), page + int(bool(parsed.get("has_more")))
         for entry in parsed["items"]:
             normalized = normalize_catalog_code(entry["code"], max_length=32)
             if normalized is None or (exact is not None and normalized[1] != exact):
@@ -1026,6 +1068,80 @@ def _safe_resource_title(value: object) -> str | None:
     if not clean or len(clean) > 512 or contains_sensitive_transport_text(clean):
         return None
     return clean
+
+
+def _capture_manju(
+    provider_id: str,
+    code: object,
+    base_url: str,
+    *,
+    variant: str,
+    timeout_seconds: float,
+    requested_height: object | None,
+    quality_strategy: object,
+    cancel_event: threading.Event | None = None,
+) -> ProviderManifest:
+    """Resolve a manju drama title to an HLS manifest (episode 1 by default)."""
+    from ..watching.catalog import detail_url
+    from ..watching.manju import capture, parse_search, search_url
+    from .media import fetch_safe_media_resource, media_provider_scope
+
+    if str(variant) not in {"", "original"}:
+        raise WebDownloadProviderNotFound()
+    origin = _safe_origin(base_url, expected_profile=provider_id)
+    session = _session()
+    deadline = time.monotonic() + timeout_seconds
+    title = str(code or "").strip()
+    if not title:
+        raise WebDownloadProviderNotFound()
+    if cancel_event is not None and cancel_event.is_set():
+        raise WebDownloadProviderError("Capture cancelled", code="interrupted")
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise WebDownloadProviderError("Capture timed out", code="timeout")
+    document = _bounded_page(
+        session,
+        search_url(provider_id, origin, title),
+        remaining,
+        allowed_hosts={urlsplit(origin).hostname or ""},
+    )
+    result = parse_search(provider_id, origin, document, query=title)
+    for entry in result["items"]:
+        if cancel_event is not None and cancel_event.is_set():
+            raise WebDownloadProviderError("Capture cancelled", code="interrupted")
+        target = detail_url(provider_id, origin, entry["url"])
+        manifest = capture(provider_id, target, episode_index=0, session=session)
+        with media_provider_scope(
+            provider_id, allowed_hosts=manifest.allowed_media_hosts
+        ):
+            playlist = fetch_safe_media_resource(
+                manifest.url,
+                manifest.headers,
+                max_bytes=_MAX_PAGE_BYTES,
+                timeout_seconds=max(1, deadline - time.monotonic()),
+            )
+            text = playlist.body.decode("utf-8-sig")
+            if "#EXT-X-STREAM-INF:" in text:
+                url, height = _select_media_playlist(
+                    manifest.url,
+                    text,
+                    requested_height=requested_height,
+                    quality_strategy=quality_strategy,
+                )
+                return ProviderManifest(
+                    provider_id,
+                    url,
+                    manifest.headers,
+                    target,
+                    height,
+                    allowed_media_hosts=manifest.allowed_media_hosts,
+                )
+            if requested_height is not None:
+                raise WebDownloadProviderError(
+                    "Requested quality is unavailable", code="quality_unavailable"
+                )
+        return manifest
+    raise WebDownloadProviderNotFound()
 
 
 def _capture_javday(
@@ -1702,4 +1818,7 @@ def _provider_label(provider: str) -> str:
         JABLE_SITE_ID: "JableTV",
         "av123": "123AV",
         "javday": "JAVDAY",
+        "huangguoai": "黄果短剧",
+        "aihuangdou": "黄豆短剧",
+        "crdj91": "91成人短剧",
     }.get(provider, "Web")

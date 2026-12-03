@@ -59,15 +59,22 @@ def detail_url(source: str, origin: str, value: object) -> str:
     if len(raw) > 2048 or any(c in raw for c in "\r\n\0\\"):
         raise ValueError("站点作品地址无效")
     parsed = urlsplit(raw)
+    from .manju import MANJU_WEB_SITE_ID_SET, detail_path_allowed
+
     patterns = {
         "jable": r"/videos/[a-z0-9][a-z0-9._-]{1,150}/?",
         "javday": r"/videos/[a-z0-9][a-z0-9._-]{1,150}/?",
         "av123": r"/cn/v/[a-z0-9][a-z0-9_-]{1,120}",
         "missav": r"/(?:dm\d*/)?(?:cn/)?[a-z0-9][a-z0-9._-]{1,150}",
     }
+    path_ok = (
+        detail_path_allowed(source, parsed.path)
+        if source in MANJU_WEB_SITE_ID_SET
+        else bool(re.fullmatch(patterns.get(source, r"(?!)"), parsed.path, re.I))
+    )
     if (parsed.scheme != "https" or parsed.netloc != urlsplit(origin).netloc
             or parsed.username or parsed.password or parsed.query or parsed.fragment
-            or not re.fullmatch(patterns[source], parsed.path, re.I)):
+            or not path_ok):
         raise ValueError("作品地址不属于当前站点或地址格式不受支持")
     if source == "missav" and not identity(parsed.path.rsplit("/", 1)[-1])[0]:
         raise ValueError("作品地址没有可识别的番号")
@@ -93,6 +100,10 @@ def identity(value: str) -> tuple[str, list[str]]:
 def parse_catalog(source: str, origin: str, document: str, query: str = "", page: int = 1) -> dict:
     if is_challenge(document):
         raise WebDownloadProviderError("站点验证尚未完成", code="challenge_active")
+    from .manju import MANJU_WEB_SITE_ID_SET, parse_search
+
+    if source in MANJU_WEB_SITE_ID_SET:
+        return parse_search(source, origin, document, query=query)
     soup = BeautifulSoup(document, "html.parser")
     selectors = {
         "jable": ".video-img-box",
@@ -181,6 +192,16 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
     site = enabled_site(source)
     origin = site["base_url"]
     encoded = quote(query, safe="")
+    from .manju import MANJU_WEB_SITE_ID_SET, search_url
+
+    if source in MANJU_WEB_SITE_ID_SET:
+        if not query.strip():
+            raise WebDownloadProviderError("请输入剧名搜索", code="not_found")
+        target = search_url(source, origin, query)
+        document = _bounded_page(
+            _session(), target, 40, allowed_hosts={urlsplit(origin).hostname}
+        )
+        return {**parse_catalog(source, origin, document, query, page), "page": page}
     if source == "jable":
         path = (f"/search/{encoded}/" if query else "/latest-updates/") + (f"{page}/" if page > 1 else "")
     elif source == "javday":
@@ -208,6 +229,10 @@ def capture(source: str, url: str, *, episode_index: int = 0) -> ProviderManifes
     origin = site["base_url"]
     url = detail_url(source, origin, url)
     session = _session()
+    from .manju import MANJU_WEB_SITE_ID_SET, capture as capture_manju
+
+    if source in MANJU_WEB_SITE_ID_SET:
+        return capture_manju(source, url, episode_index=episode_index, session=session)
     document = _bounded_page(session, url, 40, allowed_hosts={urlsplit(origin).hostname})
     if source == "av123":
         from .av123 import capture as capture_av123
@@ -238,6 +263,10 @@ def describe(source: str, url: str) -> dict:
     site = enabled_site(source)
     origin = site["base_url"]
     url = detail_url(source, origin, url)
+    from .manju import MANJU_WEB_SITE_ID_SET, describe as describe_manju
+
+    if source in MANJU_WEB_SITE_ID_SET:
+        return describe_manju(source, url)
     document = _bounded_page(_session(), url, 40, allowed_hosts={urlsplit(origin).hostname})
     soup = BeautifulSoup(document, "html.parser")
     meta = soup.select_one('meta[property="og:title"]')

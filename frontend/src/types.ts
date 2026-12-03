@@ -285,8 +285,8 @@ export interface AppSettings {
   site_diagnostic_codes?: SiteDiagnosticCodes
   detail_default_site_id?: string
   metadata_search_site_priority?: string[]
-  web_resource_search_provider_priority?: Array<'jable' | 'missav' | 'av123' | 'javday'>
-  web_download_provider_priority?: Array<'jable' | 'missav' | 'av123' | 'javday'>
+  web_resource_search_provider_priority?: Array<'jable' | 'missav' | 'av123' | 'javday' | 'huangguoai' | 'aihuangdou' | 'crdj91'>
+  web_download_provider_priority?: Array<'jable' | 'missav' | 'av123' | 'javday' | 'huangguoai' | 'aihuangdou' | 'crdj91'>
   metadata_scraper_site_priority?: string[]
   metadata_scraper_site_priority_by_type?: {
     jav?: string[]

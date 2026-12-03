@@ -18,6 +18,9 @@ METADATA_CATALOG = {
 MANJU_METADATA_IDS = frozenset(
     {"huangguoai", "huangguodrama", "crdj91", "aihuangdou", "javday-manju"}
 )
+# Subset that also exposes online watch + web download via the shared playback API.
+MANJU_WEB_SITE_IDS = ("huangguoai", "aihuangdou", "crdj91")
+MANJU_WEB_SITE_ID_SET = frozenset(MANJU_WEB_SITE_IDS)
 TORRENT_CATALOG = {
     "sukebei": ("Sukebei", "https://sukebei.nyaa.si"),
     "tokyotoshokan": ("Tokyo Toshokan", "https://www.tokyotosho.se"),
@@ -50,11 +53,20 @@ def is_torznab_profile(profile: object) -> bool:
 def additional_sites() -> list[dict]:
     sites = []
     for source_id, (name, origin, keywords) in METADATA_CATALOG.items():
+        capabilities = (
+            ["metadata_search", "metadata_detail"] if keywords else ["metadata_detail"]
+        )
+        if source_id in MANJU_WEB_SITE_ID_SET:
+            capabilities = [
+                *capabilities,
+                "resource_search",
+                "web_download",
+                "online_watch",
+            ]
         sites.append({
             "id": source_id, "name": name, "base_url": origin,
             "parser_profile": source_id, "enabled": False,
-            "capabilities": (["metadata_search", "metadata_detail"] if keywords
-                             else ["metadata_detail"]),
+            "capabilities": capabilities,
             "content_types": (
                 ["tv"] if source_id in MANJU_METADATA_IDS
                 else list(DEFAULT_CONTENT_TYPES)
