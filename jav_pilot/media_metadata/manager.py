@@ -281,6 +281,10 @@ _WAIT_QB_FILES_PENDING = "qb_files_pending"
 _WAIT_QB_UNAVAILABLE = "qb_unavailable"
 _WAIT_WEB_PATH_MISSING = "web_path_missing"
 _WAIT_KNOWN_PATH_MISSING = "known_path_missing"
+_WAIT_LIBRARY_TIMEOUT = "library_timeout"
+_RESOLVE_MEDIA_TIMEOUT_SECONDS = 20.0
+_RESOLVE_HEARTBEAT_SECONDS = 2.0
+_QB_RESOLVE_TIMEOUT_SECONDS = 8.0
 _ARCHIVE_RELOCATION_DIRECTORY = "archive_relocations"
 _ARCHIVE_RELOCATION_REVISION = 2
 _READABLE_ARCHIVE_RELOCATION_REVISIONS = frozenset({1, 2})
@@ -467,21 +471,25 @@ class MediaMetadataManager:
             return self._public_job(cancelled)
 
     def request_delete(self, job_id: object) -> dict[str, object]:
-        """Remove a metadata task record (and its process trail) from history."""
+        """Remove a metadata task record (and its process trail) from history.
+
+        Running jobs are force-deleted immediately so a hung locate-media step
+        cannot trap the row; the worker is still signaled to abandon work.
+        """
 
         self._require_enabled()
         clean_id = str(job_id)
         with self._lifecycle_lock:
             job = self.store.get(clean_id)
-            if self._public_status(job) == "running":
+            was_running = self._public_status(job) == "running"
+            if was_running:
                 with self._job_controls_lock:
                     self._job_controls[clean_id] = "delete"
-                self.notify()
-                return self._public_job(job)
-            deleted = self.store.delete_job(clean_id)
+            deleted = self.store.delete_job(clean_id, force=was_running)
             self.clear_live_process(clean_id)
-            with self._job_controls_lock:
-                self._job_controls.pop(clean_id, None)
+            if not was_running:
+                with self._job_controls_lock:
+                    self._job_controls.pop(clean_id, None)
             self.notify()
             return self._public_job(deleted)
 
@@ -1107,7 +1115,7 @@ class MediaMetadataManager:
                 detail="正在确认媒体库中的视频文件",
             )
             try:
-                media_file = self._resolve_media_file(job)
+                media_file = self._resolve_media_file_bounded(job, trail)
             except _MediaNotReady as exc:
                 trail.stage(
                     "resolve_media",
@@ -1117,7 +1125,7 @@ class MediaMetadataManager:
                 with self._lifecycle_lock:
                     self._wait_for_media(job, exc)
                 return
-            root = _regular_library_root(self.config.library_path)
+            root = _library_root_fast(self.config.library_path)
             resolved_relative = media_file.relative_to(root).as_posix()
             current_relative = job.get("relative_media_path")
             with self._lifecycle_lock:
@@ -1682,30 +1690,85 @@ class MediaMetadataManager:
                 "qBittorrent archive rename outcome is ambiguous"
             ) from exc
 
+    def _resolve_media_file_bounded(
+        self,
+        job: dict[str, object],
+        trail: _ProcessTrail,
+        *,
+        timeout_seconds: float = _RESOLVE_MEDIA_TIMEOUT_SECONDS,
+    ) -> Path:
+        """Resolve the media path with heartbeat + hard timeout.
+
+        NAS mounts and qB calls can block forever; never leave the UI on
+        "进行中" without a next state.
+        """
+        job_id = str(job["job_id"])
+        box: dict[str, object] = {}
+
+        def runner() -> None:
+            try:
+                box["path"] = self._resolve_media_file(job)
+            except BaseException as exc:  # noqa: BLE001 - marshalled to caller
+                box["error"] = exc
+
+        worker = threading.Thread(
+            target=runner,
+            name=f"jav-meta-resolve-{job_id[:12]}",
+            daemon=True,
+        )
+        started = float(self._clock())
+        worker.start()
+        while worker.is_alive():
+            self.raise_if_interrupted(job_id)
+            elapsed = float(self._clock()) - started
+            if elapsed >= timeout_seconds:
+                trail.stage(
+                    "resolve_media",
+                    status="running",
+                    detail=f"媒体库响应过慢，已等待 {int(elapsed)} 秒，转入重试",
+                )
+                raise _MediaNotReady(_WAIT_LIBRARY_TIMEOUT)
+            trail.stage(
+                "resolve_media",
+                status="running",
+                detail=f"正在确认媒体库中的视频文件（已等待 {int(elapsed)} 秒）",
+            )
+            worker.join(timeout=_RESOLVE_HEARTBEAT_SECONDS)
+        error = box.get("error")
+        if isinstance(error, _JobInterrupted):
+            raise error
+        if isinstance(error, _MediaNotReady):
+            raise error
+        if isinstance(error, BaseException):
+            raise error
+        path = box.get("path")
+        if not isinstance(path, Path):
+            raise _MediaNotReady(_WAIT_KNOWN_PATH_MISSING)
+        return path
+
     def _resolve_media_file(self, job: dict[str, object]) -> Path:
         self.raise_if_interrupted(str(job["job_id"]))
-        root = _regular_library_root(self.config.library_path)
+        root = _library_root_fast(self.config.library_path)
         relative = job.get("relative_media_path")
         if relative:
             clean = safe_relative_media_path(relative)
             target = root.joinpath(*PurePosixPath(clean).parts)
             self.raise_if_interrupted(str(job["job_id"]))
-            if not target.exists():
+            try:
+                target_stat = target.lstat()
+            except OSError:
+                target_stat = None
+            if target_stat is None or not stat.S_ISREG(target_stat.st_mode):
                 self.raise_if_interrupted(str(job["job_id"]))
-                relocated = _recover_canonical_media_path(
-                    root,
-                    clean,
-                    job["code"],
-                    variant=job.get("variant"),
-                )
-                if relocated is not None:
-                    return relocated
+                # Avoid deep recovery walks that hang on flaky NAS directories.
                 reason = (
                     _WAIT_WEB_PATH_MISSING
                     if str(job["kind"]) == "web"
                     else _WAIT_KNOWN_PATH_MISSING
                 )
                 raise _MediaNotReady(reason)
+            if stat.S_ISLNK(target_stat.st_mode) or target_stat.st_size <= 0:
+                raise _MediaNotReady(_WAIT_KNOWN_PATH_MISSING)
             return target
         if str(job["kind"]) != "qb":
             raise _MediaNotReady(_WAIT_KNOWN_PATH_MISSING)
@@ -1748,16 +1811,19 @@ class MediaMetadataManager:
         if matched_library is None:
             raise _MediaNotReady(_WAIT_QB_NOT_ARCHIVED)
         library = PurePosixPath(normalize_qb_path(matched_library.library_path))
-        app_library = _regular_library_root(Path(matched_library.app_library_path))
+        app_library = _library_root_fast(Path(matched_library.app_library_path))
         # Metadata worker currently indexes the primary library root only.
-        if app_library != root and not app_library.is_relative_to(root):
+        if app_library != root and not str(app_library).startswith(str(root)):
             raise _MediaNotReady(_WAIT_QB_NOT_ARCHIVED)
         relative_save_path = save_path.relative_to(library)
         mapped_save_path = app_library.joinpath(*relative_save_path.parts)
         candidates: list[tuple[int, str, Path]] = []
         self.raise_if_interrupted(str(job["job_id"]))
         try:
-            torrent_files = client.torrent_files(str(job["download_key"]))
+            torrent_files = client.torrent_files(
+                str(job["download_key"]),
+                timeout_seconds=_QB_RESOLVE_TIMEOUT_SECONDS,
+            )
         except DownloaderError as exc:
             raise _MediaNotReady(_WAIT_QB_UNAVAILABLE) from exc
         for item in torrent_files:
@@ -1772,18 +1838,21 @@ class MediaMetadataManager:
                 continue
             path = mapped_save_path.joinpath(*PurePosixPath(name).parts)
             try:
-                path_stat = path.stat(follow_symlinks=False)
-                resolved = path.resolve(strict=True)
+                path_stat = path.lstat()
             except OSError:
                 continue
             if (
-                path.is_symlink()
-                or not resolved.is_relative_to(root)
+                stat.S_ISLNK(path_stat.st_mode)
+                or not stat.S_ISREG(path_stat.st_mode)
                 or not path_stat.st_size
                 or path_stat.st_size != size
             ):
                 continue
-            candidates.append((size, resolved.relative_to(root).as_posix(), resolved))
+            try:
+                relative_posix = path.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            candidates.append((size, relative_posix, path))
         if not candidates:
             raise _MediaNotReady(_WAIT_QB_FILES_PENDING)
         candidates.sort(key=lambda item: (-item[0], item[1]))
@@ -2545,16 +2614,37 @@ def _media_wait_detail(reason: str) -> str:
         _WAIT_QB_UNAVAILABLE: "暂时连不上 qBittorrent",
         _WAIT_WEB_PATH_MISSING: "Web 下载成品路径不存在",
         _WAIT_KNOWN_PATH_MISSING: "记录的媒体路径不存在，正在等待入库或移动完成",
+        _WAIT_LIBRARY_TIMEOUT: "媒体库或 qB 响应超时，稍后自动重试",
     }.get(reason, "媒体尚未就绪，等待后自动重试")
 
 
-def _regular_library_root(path: Path) -> Path:
+def _library_root_fast(path: Path) -> Path:
+    """Validate library root without resolve(strict=True) NFS hangs."""
     try:
-        if path.is_symlink() or not path.is_dir():
+        clean = path.expanduser()
+        if not clean.is_absolute():
+            clean = clean.resolve()
+        st = clean.lstat()
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
             raise MediaMetadataUnavailableError("metadata library is unavailable")
-        return path.resolve(strict=True)
+        return clean
     except OSError as exc:
         raise MediaMetadataUnavailableError("metadata library is unavailable") from exc
+
+
+def _regular_library_root(path: Path) -> Path:
+    # Prefer the fast path; fall back to strict resolve only when needed.
+    try:
+        return _library_root_fast(path)
+    except MediaMetadataUnavailableError:
+        try:
+            if path.is_symlink() or not path.is_dir():
+                raise MediaMetadataUnavailableError("metadata library is unavailable")
+            return path.resolve(strict=True)
+        except OSError as exc:
+            raise MediaMetadataUnavailableError(
+                "metadata library is unavailable"
+            ) from exc
 
 
 def _safe_error(value: object) -> str:

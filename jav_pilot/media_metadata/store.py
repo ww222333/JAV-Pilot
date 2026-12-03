@@ -347,7 +347,12 @@ class MediaMetadataStore:
             ).fetchone()
         return _row_to_job(row) if row is not None else None
 
-    def delete_job(self, job_id: object) -> dict[str, object]:
+    def delete_job(
+        self,
+        job_id: object,
+        *,
+        force: bool = False,
+    ) -> dict[str, object]:
         clean_job_id = _validate_job_id(job_id)
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -358,16 +363,22 @@ class MediaMetadataStore:
             if row is None:
                 connection.rollback()
                 raise MediaMetadataNotFoundError("metadata job was not found")
-            if str(row["status"]) == "running":
+            if str(row["status"]) == "running" and not force:
                 connection.rollback()
                 raise MediaMetadataConflictError(
                     "running metadata job cannot be deleted until it stops"
                 )
             deleted = _row_to_job(row)
-            changed = connection.execute(
-                "DELETE FROM jobs WHERE job_id = ? AND status != 'running'",
-                (clean_job_id,),
-            ).rowcount
+            if force:
+                changed = connection.execute(
+                    "DELETE FROM jobs WHERE job_id = ?",
+                    (clean_job_id,),
+                ).rowcount
+            else:
+                changed = connection.execute(
+                    "DELETE FROM jobs WHERE job_id = ? AND status != 'running'",
+                    (clean_job_id,),
+                ).rowcount
             if changed != 1:
                 connection.rollback()
                 raise MediaMetadataConflictError(

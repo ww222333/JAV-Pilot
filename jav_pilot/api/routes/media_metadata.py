@@ -186,7 +186,7 @@ class MediaMetadataRoutes(BaseHandler):
         except (MediaMetadataError, MediaMetadataStoreError) as exc:
             self._send_media_metadata_error(exc)
             return
-        if action == "delete" and str(job.get("status") or "") != "running":
+        if action == "delete":
             self._send_json({"ok": True, "deleted": True, "job_id": job_id, "job": job})
             return
         self._send_json({"ok": True, "job": job})
