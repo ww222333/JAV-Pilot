@@ -44,6 +44,8 @@ from .sources import (
     resolve_media_metadata,
 )
 from .store import (
+    CANCELLED_ERROR,
+    PAUSED_ERROR,
     MediaMetadataConflictError,
     MediaMetadataNotFoundError,
     MediaMetadataStore,
@@ -126,6 +128,12 @@ class _ArchiveTargetExists(MetadataPublishConflict):
     pass
 
 
+class _JobInterrupted(MediaMetadataError):
+    def __init__(self, action: str) -> None:
+        self.action = action
+        super().__init__(f"metadata job {action}")
+
+
 class _MediaNotReady(MediaMetadataError):
     def __init__(self, reason: str) -> None:
         self.reason = reason
@@ -137,15 +145,20 @@ class _ProcessTrail:
 
     def __init__(
         self,
-        store: MediaMetadataStore,
+        manager: "MediaMetadataManager",
         job_id: str,
-        clock: Callable[[], float],
+        *,
+        initial: Sequence[Mapping[str, object]] | None = None,
     ) -> None:
-        self._store = store
+        self._manager = manager
+        self._store = manager.store
         self._job_id = job_id
-        self._clock = clock
-        self.steps: list[dict[str, object]] = []
-        self._counter = 0
+        self._clock = manager._clock
+        self.steps: list[dict[str, object]] = [
+            dict(step) for step in (initial or ())
+        ]
+        self._counter = len(self.steps)
+        self._publish()
 
     def stage(
         self,
@@ -154,6 +167,7 @@ class _ProcessTrail:
         status: str,
         detail: str | None = None,
     ) -> None:
+        self._manager.raise_if_interrupted(self._job_id)
         self._upsert(
             {
                 "kind": "stage",
@@ -164,9 +178,13 @@ class _ProcessTrail:
         )
 
     def progress_event(self, event: dict[str, object]) -> None:
+        self._manager.raise_if_interrupted(self._job_id)
         payload = dict(event)
         payload.setdefault("kind", "site" if payload.get("site_id") else "stage")
         self._upsert(payload)
+
+    def finish(self) -> None:
+        self._manager.clear_live_process(self._job_id)
 
     def _upsert(self, event: Mapping[str, object] | dict[str, object]) -> None:
         kind = str(event.get("kind") or "stage")
@@ -224,21 +242,31 @@ class _ProcessTrail:
             if site_name:
                 step["site_name"] = site_name
             if detail:
-                step["detail"] = detail
+                step["detail"] = detail[:240]
             self.steps.append(step)
         else:
             step = self.steps[match_index]
             step["status"] = status
             step["at"] = now
             if detail:
-                step["detail"] = detail
+                step["detail"] = detail[:240]
             site_name = str(event.get("site_name") or "").strip()
             if site_name:
                 step["site_name"] = site_name
+        self._publish()
+
+    def _publish(self) -> None:
+        snapshot = [dict(step) for step in self.steps]
+        self._manager.set_live_process(self._job_id, snapshot)
         try:
-            self._store.set_process(self._job_id, self.steps)
-        except (MediaMetadataConflictError, MediaMetadataNotFoundError, MediaMetadataStoreError):
+            self._store.set_process(self._job_id, snapshot)
+        except (MediaMetadataConflictError, MediaMetadataNotFoundError):
             return
+        except MediaMetadataStoreError as exc:
+            LOGGER.warning("metadata process persist failed: %s", exc)
+            return
+        except Exception:
+            LOGGER.exception("unexpected metadata process persist failure")
 
 
 _WAIT_QB_MISSING = "qb_missing"
@@ -356,6 +384,10 @@ class MediaMetadataManager:
         self._lifecycle_lock = threading.RLock()
         self._nfo_migration_lock = threading.Lock()
         self._nfo_migration_previews: dict[str, dict[str, object]] = {}
+        self._live_process: dict[str, list[dict[str, object]]] = {}
+        self._live_process_lock = threading.Lock()
+        self._job_controls: dict[str, str] = {}
+        self._job_controls_lock = threading.Lock()
         self._stopping = False
         self._recover_archive_relocations()
         self.store.recover_running()
@@ -366,6 +398,103 @@ class MediaMetadataManager:
         )
         if start_worker:
             self._worker.start()
+
+    def set_live_process(
+        self,
+        job_id: str,
+        process: Sequence[Mapping[str, object]],
+    ) -> None:
+        with self._live_process_lock:
+            self._live_process[job_id] = [dict(step) for step in process]
+
+    def clear_live_process(self, job_id: str) -> None:
+        with self._live_process_lock:
+            self._live_process.pop(job_id, None)
+
+    def live_process(self, job_id: str) -> list[dict[str, object]] | None:
+        with self._live_process_lock:
+            current = self._live_process.get(job_id)
+            return None if current is None else [dict(step) for step in current]
+
+    def request_pause(self, job_id: object) -> dict[str, object]:
+        self._require_enabled()
+        clean_id = str(job_id)
+        with self._lifecycle_lock:
+            job = self.store.get(clean_id)
+            public = self._public_status(job)
+            if public in {"completed", "failed", "cancelled", "paused"}:
+                raise MediaMetadataConflictError("metadata job cannot be paused")
+            if public == "running":
+                with self._job_controls_lock:
+                    self._job_controls[clean_id] = "pause"
+                self.notify()
+                return self._public_job(job)
+            paused = self.store.set_paused(clean_id, from_running=False)
+            self.notify()
+            return self._public_job(paused)
+
+    def request_resume(self, job_id: object) -> dict[str, object]:
+        self._require_enabled()
+        with self._lifecycle_lock:
+            job = self.store.get(job_id)
+            if self._public_status(job) != "paused":
+                raise MediaMetadataConflictError("metadata job is not paused")
+            resumed = self.store.clear_pause(job_id)
+            self.notify()
+            return self._public_job(resumed)
+
+    def request_cancel(self, job_id: object) -> dict[str, object]:
+        self._require_enabled()
+        clean_id = str(job_id)
+        with self._lifecycle_lock:
+            job = self.store.get(clean_id)
+            public = self._public_status(job)
+            if public in {"completed", "cancelled"}:
+                raise MediaMetadataConflictError("metadata job cannot be cancelled")
+            if public == "running":
+                with self._job_controls_lock:
+                    self._job_controls[clean_id] = "cancel"
+                self.notify()
+                return self._public_job(job)
+            cancelled = self.store.set_cancelled(clean_id, from_running=False)
+            self.clear_live_process(clean_id)
+            self.notify()
+            return self._public_job(cancelled)
+
+    def request_delete(self, job_id: object) -> dict[str, object]:
+        """Remove a metadata task record (and its process trail) from history."""
+
+        self._require_enabled()
+        clean_id = str(job_id)
+        with self._lifecycle_lock:
+            job = self.store.get(clean_id)
+            if self._public_status(job) == "running":
+                with self._job_controls_lock:
+                    self._job_controls[clean_id] = "delete"
+                self.notify()
+                return self._public_job(job)
+            deleted = self.store.delete_job(clean_id)
+            self.clear_live_process(clean_id)
+            with self._job_controls_lock:
+                self._job_controls.pop(clean_id, None)
+            self.notify()
+            return self._public_job(deleted)
+
+    def raise_if_interrupted(self, job_id: str) -> None:
+        with self._job_controls_lock:
+            action = self._job_controls.pop(job_id, None)
+        if action in {"pause", "cancel", "delete"}:
+            raise _JobInterrupted(action)
+
+    def _public_status(self, job: Mapping[str, object]) -> str:
+        status = str(job.get("status") or "")
+        error = str(job.get("error") or "")
+        if status == "retry" and error == PAUSED_ERROR:
+            return "paused"
+        if status == "failed" and error == CANCELLED_ERROR:
+            return "cancelled"
+        return status
+
 
     def enqueue_qb(self, info_hash: str, code: object) -> dict[str, object]:
         self._require_enabled()
@@ -864,7 +993,25 @@ class MediaMetadataManager:
         job = self.store.claim_ready()
         if job is None:
             return False
-        self._process_job(job)
+        job_id = str(job["job_id"])
+        try:
+            self._process_job(job)
+        except _JobInterrupted as interrupted:
+            try:
+                if interrupted.action == "pause":
+                    self.store.set_paused(job_id, from_running=True)
+                elif interrupted.action == "delete":
+                    try:
+                        self.store.set_cancelled(job_id, from_running=True)
+                    except (MediaMetadataNotFoundError, MediaMetadataConflictError):
+                        pass
+                    self.store.delete_job(job_id)
+                else:
+                    self.store.set_cancelled(job_id, from_running=True)
+            except (MediaMetadataNotFoundError, MediaMetadataConflictError):
+                pass
+        finally:
+            self.clear_live_process(job_id)
         return True
 
     def _dispatch(self) -> None:
@@ -892,7 +1039,8 @@ class MediaMetadataManager:
 
     def _process_job(self, job: dict[str, object]) -> None:
         job_id = str(job["job_id"])
-        trail = _ProcessTrail(self.store, job_id, self._clock)
+        initial = job.get("process") if isinstance(job.get("process"), list) else []
+        trail = _ProcessTrail(self, job_id, initial=initial)  # type: ignore[arg-type]
         trail.stage(
             "attempt",
             status="running",
@@ -1123,6 +1271,29 @@ class MediaMetadataManager:
                         assets=assets,
                     )
             self._notify_published(relative)
+        except _JobInterrupted as interrupted:
+            if interrupted.action == "pause":
+                trail.stage("done", status="failed", detail="已暂停")
+                try:
+                    self.store.set_paused(job_id, from_running=True)
+                except MediaMetadataNotFoundError:
+                    return
+            elif interrupted.action == "delete":
+                trail.stage("done", status="failed", detail="已删除")
+                try:
+                    self.store.set_cancelled(job_id, from_running=True)
+                except (MediaMetadataNotFoundError, MediaMetadataConflictError):
+                    pass
+                try:
+                    self.store.delete_job(job_id)
+                except (MediaMetadataNotFoundError, MediaMetadataConflictError):
+                    return
+            else:
+                trail.stage("done", status="failed", detail="已取消")
+                try:
+                    self.store.set_cancelled(job_id, from_running=True)
+                except MediaMetadataNotFoundError:
+                    return
         except MediaMetadataNotFoundError:
             return
         except MediaMetadataNotFound:
@@ -1593,12 +1764,19 @@ class MediaMetadataManager:
             return
 
     def _public_job(self, job: dict[str, object]) -> dict[str, object]:
-        status = str(job["status"])
+        raw_status = str(job["status"])
+        status = self._public_status(job)
         orphaned_qb = (
             str(job["kind"]) == "qb"
             and not job.get("relative_media_path")
             and str(job.get("error") or "") == QB_TASK_MISSING_ERROR
         )
+        process = self.live_process(str(job["job_id"]))
+        if process is None:
+            process = list(job.get("process") or [])
+        error = job["error"]
+        if status in {"paused", "cancelled"}:
+            error = None
         return {
             "job_id": job["job_id"],
             "kind": job["kind"],
@@ -1608,13 +1786,17 @@ class MediaMetadataManager:
             "relative_media_path": job["relative_media_path"],
             "attempts": job["attempts"],
             "max_attempts": self.config.max_attempts,
-            "next_attempt_at": job.get("next_attempt_at") if status == "retry" else None,
-            "error": job["error"],
+            "next_attempt_at": job.get("next_attempt_at") if raw_status == "retry" and status != "paused" else None,
+            "error": error,
             "assets": job["assets"],
-            "process": list(job.get("process") or []),
+            "process": process,
             "created_at": job["created_at"],
             "updated_at": job["updated_at"],
-            "can_retry": status in {"completed", "failed", "retry"} and not orphaned_qb,
+            "can_retry": status in {"completed", "failed", "retry", "cancelled"} and not orphaned_qb,
+            "can_pause": status in {"queued", "waiting_media", "retry", "running"},
+            "can_resume": status == "paused",
+            "can_cancel": status in {"queued", "waiting_media", "retry", "running", "paused"},
+            "can_delete": True,
         }
 
     def _require_enabled(self) -> None:

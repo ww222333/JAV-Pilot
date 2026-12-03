@@ -906,6 +906,26 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ job_id: jobId, action: 'retry' }),
     }),
+  pauseMediaMetadata: (jobId: string) =>
+    requestJson<{ ok: boolean; job?: MediaMetadataJob }>('/api/media-metadata/action', {
+      method: 'POST',
+      body: JSON.stringify({ job_id: jobId, action: 'pause' }),
+    }),
+  resumeMediaMetadata: (jobId: string) =>
+    requestJson<{ ok: boolean; job?: MediaMetadataJob }>('/api/media-metadata/action', {
+      method: 'POST',
+      body: JSON.stringify({ job_id: jobId, action: 'resume' }),
+    }),
+  cancelMediaMetadata: (jobId: string) =>
+    requestJson<{ ok: boolean; job?: MediaMetadataJob }>('/api/media-metadata/action', {
+      method: 'POST',
+      body: JSON.stringify({ job_id: jobId, action: 'cancel' }),
+    }),
+  deleteMediaMetadata: (jobId: string) =>
+    requestJson<{ ok: boolean; deleted?: boolean; job_id?: string; job?: MediaMetadataJob }>('/api/media-metadata/action', {
+      method: 'POST',
+      body: JSON.stringify({ job_id: jobId, action: 'delete' }),
+    }),
   openMediaMetadataReview: (code: string, relativeMediaPath: string) =>
     requestJson<MediaMetadataReviewPayload>('/api/media-metadata/review/open', {
       method: 'POST',

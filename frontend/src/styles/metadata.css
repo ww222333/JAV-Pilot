@@ -596,7 +596,7 @@
 .metadata-table-head,
 .metadata-row {
   display: grid;
-  grid-template-columns: minmax(180px, 0.8fr) minmax(130px, 0.55fr) minmax(250px, 1.25fr) minmax(160px, 0.75fr) 64px;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(130px, 0.55fr) minmax(220px, 1.15fr) minmax(140px, 0.7fr) minmax(150px, auto);
   align-items: center;
   gap: 12px;
 }
@@ -684,6 +684,8 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 2px;
+  flex-wrap: wrap;
 }
 
 .metadata-row-actions > span {

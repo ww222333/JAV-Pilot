@@ -164,9 +164,19 @@ class MediaMetadataRoutes(BaseHandler):
                 return
             if not job_id:
                 raise ValueError("job_id is required")
-            if action != "retry":
+            manager = media_metadata_manager()
+            if action == "retry":
+                job = manager.retry(job_id)
+            elif action == "pause":
+                job = manager.request_pause(job_id)
+            elif action == "resume":
+                job = manager.request_resume(job_id)
+            elif action == "cancel":
+                job = manager.request_cancel(job_id)
+            elif action == "delete":
+                job = manager.request_delete(job_id)
+            else:
                 raise ValueError("unsupported media metadata action")
-            job = media_metadata_manager().retry(job_id)
         except ValueError as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
@@ -175,6 +185,9 @@ class MediaMetadataRoutes(BaseHandler):
             return
         except (MediaMetadataError, MediaMetadataStoreError) as exc:
             self._send_media_metadata_error(exc)
+            return
+        if action == "delete" and str(job.get("status") or "") != "running":
+            self._send_json({"ok": True, "deleted": True, "job_id": job_id, "job": job})
             return
         self._send_json({"ok": True, "job": job})
 

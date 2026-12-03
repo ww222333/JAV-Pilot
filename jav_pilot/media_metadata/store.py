@@ -43,10 +43,14 @@ STATUSES = (
     "failed",
 )
 READY_STATUSES = ("waiting_media", "queued", "retry")
+PAUSED_ERROR = "paused by user"
+CANCELLED_ERROR = "cancelled by user"
+PAUSE_UNTIL = 4102444800.0  # 2100-01-01 UTC
 SCHEMA_COMPONENT = "media_metadata"
 CURRENT_SCHEMA_VERSION = 4
 _ASSET_SUFFIXES = frozenset({".jpg", ".nfo"})
 _PROCESS_MAX_STEPS = 80
+_PROCESS_DETAIL_MAX = 240
 _PROCESS_STATUSES = frozenset({"pending", "running", "ok", "failed", "skipped"})
 _PROCESS_KINDS = frozenset({"stage", "site"})
 
@@ -224,9 +228,7 @@ class MediaMetadataStore:
         query_key = _normalize_history_query(query)
         clauses: list[str] = []
         values: list[object] = []
-        if status != "all":
-            clauses.append("status = ?")
-            values.append(status)
+        _append_status_filter(clauses, values, status)
         if query_key is not None:
             clauses.append("code_key LIKE ?")
             values.append(f"%{query_key}%")
@@ -250,9 +252,7 @@ class MediaMetadataStore:
         query_key = _normalize_history_query(query)
         clauses: list[str] = []
         values: list[object] = []
-        if status != "all":
-            clauses.append("status = ?")
-            values.append(status)
+        _append_status_filter(clauses, values, status)
         if query_key is not None:
             clauses.append("code_key LIKE ?")
             values.append(f"%{query_key}%")
@@ -269,12 +269,24 @@ class MediaMetadataStore:
                 """
                 SELECT
                     COUNT(*) AS total,
-                    SUM(CASE WHEN status IN ('waiting_media', 'queued', 'retry') THEN 1 ELSE 0 END) AS waiting,
+                    SUM(
+                        CASE
+                            WHEN status IN ('waiting_media', 'queued') THEN 1
+                            WHEN status = 'retry' AND IFNULL(error, '') != ? THEN 1
+                            ELSE 0
+                        END
+                    ) AS waiting,
                     SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END) AS running,
                     SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
-                    SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
+                    SUM(
+                        CASE
+                            WHEN status = 'failed' AND IFNULL(error, '') != ? THEN 1
+                            ELSE 0
+                        END
+                    ) AS failed
                 FROM jobs
-                """
+                """,
+                (PAUSED_ERROR, CANCELLED_ERROR),
             ).fetchone()
         return {
             "total": int(row["total"] or 0),
@@ -328,6 +340,35 @@ class MediaMetadataStore:
                 (clean_kind, clean_key),
             ).fetchone()
         return _row_to_job(row) if row is not None else None
+
+    def delete_job(self, job_id: object) -> dict[str, object]:
+        clean_job_id = _validate_job_id(job_id)
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM jobs WHERE job_id = ?",
+                (clean_job_id,),
+            ).fetchone()
+            if row is None:
+                connection.rollback()
+                raise MediaMetadataNotFoundError("metadata job was not found")
+            if str(row["status"]) == "running":
+                connection.rollback()
+                raise MediaMetadataConflictError(
+                    "running metadata job cannot be deleted until it stops"
+                )
+            deleted = _row_to_job(row)
+            changed = connection.execute(
+                "DELETE FROM jobs WHERE job_id = ? AND status != 'running'",
+                (clean_job_id,),
+            ).rowcount
+            if changed != 1:
+                connection.rollback()
+                raise MediaMetadataConflictError(
+                    "metadata job could not be deleted"
+                )
+            connection.commit()
+        return deleted
 
     def delete_incomplete_qb(
         self,
@@ -563,15 +604,33 @@ class MediaMetadataStore:
                 connection.commit()
                 return None
             job_id = str(row["job_id"])
+            started = _validate_process(
+                [
+                    {
+                        "id": "step-1",
+                        "kind": "stage",
+                        "stage": "attempt",
+                        "status": "running",
+                        "detail": "任务已领取，开始补全",
+                        "at": claim_time,
+                    }
+                ]
+            )
+            encoded_process = json.dumps(
+                started,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
             changed = connection.execute(
                 f"""
                 UPDATE jobs
                 SET status = 'running', attempts = attempts + 1, updated_at = ?,
-                    error = NULL, process_json = '[]'
+                    error = NULL, process_json = ?
                 WHERE job_id = ? AND status IN ({_sql_slots(READY_STATUSES)})
                   AND next_attempt_at <= ?
                 """,
-                (claim_time, job_id, *READY_STATUSES, claim_time),
+                (claim_time, encoded_process, job_id, *READY_STATUSES, claim_time),
             ).rowcount
             if changed != 1:
                 connection.rollback()
@@ -625,6 +684,83 @@ class MediaMetadataStore:
         if updated is None:
             raise MediaMetadataStoreError("metadata job could not be read")
         return _row_to_job(updated)
+
+    def set_paused(
+        self,
+        job_id: object,
+        *,
+        assets: Mapping[str, object] | None = None,
+        from_running: bool = False,
+    ) -> dict[str, object]:
+        clean_assets = _validate_assets(assets)
+        encoded_assets = (
+            Ellipsis
+            if assets is None
+            else json.dumps(
+                clean_assets,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        allowed = ("running", "queued", "waiting_media", "retry") if from_running else (
+            "queued",
+            "waiting_media",
+            "retry",
+        )
+        return self._transition(
+            job_id,
+            allowed=allowed,
+            status="retry",
+            next_attempt_at=PAUSE_UNTIL,
+            error=PAUSED_ERROR,
+            assets_json=encoded_assets,
+            decrement_attempts=from_running,
+        )
+
+    def set_cancelled(
+        self,
+        job_id: object,
+        *,
+        assets: Mapping[str, object] | None = None,
+        from_running: bool = False,
+    ) -> dict[str, object]:
+        clean_assets = _validate_assets(assets)
+        encoded_assets = (
+            Ellipsis
+            if assets is None
+            else json.dumps(
+                clean_assets,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        allowed = (
+            ("running", "queued", "waiting_media", "retry")
+            if from_running
+            else ("queued", "waiting_media", "retry")
+        )
+        return self._transition(
+            job_id,
+            allowed=allowed,
+            status="failed",
+            error=CANCELLED_ERROR,
+            assets_json=encoded_assets,
+            decrement_attempts=from_running,
+        )
+
+    def clear_pause(
+        self,
+        job_id: object,
+    ) -> dict[str, object]:
+        return self._transition(
+            job_id,
+            allowed=("retry",),
+            status="queued",
+            next_attempt_at=None,
+            error=None,
+        )
 
     def set_waiting(
         self,
@@ -1256,9 +1392,36 @@ def _validate_offset(value: object) -> int:
 
 def _validate_status_filter(value: object) -> str:
     clean = str(value or "all").strip().lower()
-    if clean != "all" and clean not in STATUSES:
+    if clean != "all" and clean not in STATUSES and clean not in {"paused", "cancelled"}:
         raise MediaMetadataStoreError("metadata job status filter is invalid")
     return clean
+
+
+def _append_status_filter(
+    clauses: list[str],
+    values: list[object],
+    status: str,
+) -> None:
+    if status == "all":
+        return
+    if status == "paused":
+        clauses.append("status = 'retry' AND IFNULL(error, '') = ?")
+        values.append(PAUSED_ERROR)
+        return
+    if status == "cancelled":
+        clauses.append("status = 'failed' AND IFNULL(error, '') = ?")
+        values.append(CANCELLED_ERROR)
+        return
+    if status == "retry":
+        clauses.append("status = 'retry' AND IFNULL(error, '') != ?")
+        values.append(PAUSED_ERROR)
+        return
+    if status == "failed":
+        clauses.append("status = 'failed' AND IFNULL(error, '') != ?")
+        values.append(CANCELLED_ERROR)
+        return
+    clauses.append("status = ?")
+    values.append(status)
 
 
 def _normalize_history_query(value: object | None) -> str | None:
@@ -1353,11 +1516,11 @@ def _validate_process(value: object) -> list[dict[str, object]]:
         action = str(item.get("action") or "").strip()
         if len(action) > 40:
             raise MediaMetadataStoreError("metadata process action is invalid")
-        site_id = str(item.get("site_id") or "").strip()
-        site_name = str(item.get("site_name") or "").strip()
+        site_id = str(item.get("site_id") or "").strip()[:64]
+        site_name = str(item.get("site_name") or "").strip()[:80]
         detail = str(item.get("detail") or "").strip()
-        if len(site_id) > 64 or len(site_name) > 80 or len(detail) > 240:
-            raise MediaMetadataStoreError("metadata process text is too long")
+        if len(detail) > _PROCESS_DETAIL_MAX:
+            detail = detail[: _PROCESS_DETAIL_MAX - 1].rstrip() + "…"
         if _SENSITIVE_MARKER_RE.search(detail) or _SENSITIVE_MARKER_RE.search(site_name):
             detail = "detail omitted"
         at_raw = item.get("at")

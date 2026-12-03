@@ -1,6 +1,6 @@
 import { AdaptiveDisclosure } from '../components/AdaptiveDisclosure'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronLeft, ChevronRight, FileImage, FilePenLine, Library, RefreshCw, RotateCcw, ScanLine, Search, ShieldCheck, WandSparkles, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, FileImage, FilePenLine, Library, Pause, Play, RefreshCw, RotateCcw, ScanLine, Search, ShieldCheck, Square, Trash2, WandSparkles, X } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
@@ -36,8 +36,10 @@ const metadataHistoryFilters = [
   { value: 'queued', label: t('排队中') },
   { value: 'running', label: t('补全中') },
   { value: 'retry', label: t('等待重试') },
+  { value: 'paused', label: t('已暂停') },
   { value: 'completed', label: t('已完成') },
   { value: 'failed', label: t('失败') },
+  { value: 'cancelled', label: t('已取消') },
 ]
 const DISPLAY_CODE_PATTERN = /^[A-Z0-9]+(?:[-._][A-Z0-9]+)*$/
 const QUALITY_CODE_PATTERN = /^(?:(?:[248]K|720P|1080P|2160P|4320P|SD|HD|FHD|UHD|VR|HDR|HEVC|H26[45]|X26[45]|AV1|\d{2,3}FPS))+$/
@@ -182,9 +184,9 @@ function MigrationItemList({
 
 function statusTone(status: MediaMetadataStatus) {
   if (status === 'completed') return 'success' as const
-  if (status === 'failed') return 'danger' as const
+  if (status === 'failed' || status === 'cancelled') return 'danger' as const
   if (status === 'running') return 'info' as const
-  if (status === 'retry') return 'warning' as const
+  if (status === 'retry' || status === 'paused') return 'warning' as const
   return 'neutral' as const
 }
 
@@ -350,6 +352,41 @@ export function MetadataPage() {
       void queryClient.invalidateQueries({ queryKey: ['media-metadata'] })
     },
     onError: (error) => toast.push(metadataActionErrorMessage(error, 'retry'), 'error'),
+  })
+  const pauseJob = useMutation({
+    mutationFn: (jobId: string) => api.pauseMediaMetadata(jobId),
+    onSuccess: () => {
+      toast.push(t('元数据任务已暂停'), 'success')
+      void queryClient.invalidateQueries({ queryKey: ['media-metadata'] })
+    },
+    onError: (error) => toast.push((error as Error).message || t('暂停失败'), 'error'),
+  })
+  const resumeJob = useMutation({
+    mutationFn: (jobId: string) => api.resumeMediaMetadata(jobId),
+    onSuccess: () => {
+      toast.push(t('元数据任务已继续'), 'success')
+      void queryClient.invalidateQueries({ queryKey: ['media-metadata'] })
+    },
+    onError: (error) => toast.push((error as Error).message || t('继续失败'), 'error'),
+  })
+  const cancelJob = useMutation({
+    mutationFn: (jobId: string) => api.cancelMediaMetadata(jobId),
+    onSuccess: () => {
+      toast.push(t('元数据任务已取消'), 'success')
+      void queryClient.invalidateQueries({ queryKey: ['media-metadata'] })
+    },
+    onError: (error) => toast.push((error as Error).message || t('取消失败'), 'error'),
+  })
+  const deleteJob = useMutation({
+    mutationFn: (jobId: string) => api.deleteMediaMetadata(jobId),
+    onSuccess: (payload) => {
+      toast.push(
+        payload.deleted ? t('元数据任务记录已删除') : t('正在停止并删除该任务'),
+        'success',
+      )
+      void queryClient.invalidateQueries({ queryKey: ['media-metadata'] })
+    },
+    onError: (error) => toast.push((error as Error).message || t('删除失败'), 'error'),
   })
 
   const openReview = useMutation({
@@ -783,11 +820,19 @@ export function MetadataPage() {
               <MetadataRow
                 job={job}
                 retrying={retry.isPending && retry.variables === job.job_id}
+                pausing={pauseJob.isPending && pauseJob.variables === job.job_id}
+                resuming={resumeJob.isPending && resumeJob.variables === job.job_id}
+                cancelling={cancelJob.isPending && cancelJob.variables === job.job_id}
+                deleting={deleteJob.isPending && deleteJob.variables === job.job_id}
                 reviewing={openReview.isPending && openReview.variables?.job_id === job.job_id}
                 selected={metadataReview?.relative_media_path === job.relative_media_path}
                 disabled={metadataPageLocked}
                 onReview={() => openReview.mutate(job)}
                 onRetry={() => retry.mutate(job.job_id)}
+                onPause={() => pauseJob.mutate(job.job_id)}
+                onResume={() => resumeJob.mutate(job.job_id)}
+                onCancel={() => cancelJob.mutate(job.job_id)}
+                onDelete={() => deleteJob.mutate(job.job_id)}
                 key={job.job_id}
               />
             ))}
@@ -860,30 +905,47 @@ function processStepTitle(step: MediaMetadataProcessStep): string {
 function MetadataRow({
   job,
   retrying,
+  pausing,
+  resuming,
+  cancelling,
+  deleting,
   reviewing,
   selected,
   disabled,
   onReview,
   onRetry,
+  onPause,
+  onResume,
+  onCancel,
+  onDelete,
 }: {
   job: MediaMetadataJob
   retrying: boolean
+  pausing: boolean
+  resuming: boolean
+  cancelling: boolean
+  deleting: boolean
   reviewing: boolean
   selected: boolean
   disabled: boolean
   onReview: () => void
   onRetry: () => void
+  onPause: () => void
+  onResume: () => void
+  onCancel: () => void
+  onDelete: () => void
 }) {
-  const [expanded, setExpanded] = useState(() => ACTIVE_STATUSES.has(job.status))
+  const [expanded, setExpanded] = useState(() => ACTIVE_STATUSES.has(job.status) || job.status === 'paused')
   const assets = assetSummary(job)
   const process = job.process ?? []
   const retryLabel = job.status === 'completed' ? t('检查缺失文件 {code}', { code: job.code }) : t('重试 {code}', { code: job.code })
   const currentStep = [...process].reverse().find((step) => step.status === 'running')
     || process[process.length - 1]
     || null
+  const controlBusy = retrying || pausing || resuming || cancelling || deleting
 
   useEffect(() => {
-    if (ACTIVE_STATUSES.has(job.status)) setExpanded(true)
+    if (ACTIVE_STATUSES.has(job.status) || job.status === 'paused') setExpanded(true)
   }, [job.status, job.job_id])
 
   return (
@@ -952,11 +1014,44 @@ function MetadataRow({
               <FilePenLine className={reviewing ? 'spin' : ''} aria-hidden="true" />
             </IconButton>
           ) : null}
+          {job.can_pause ? (
+            <IconButton label={t('暂停 {code}', { code: job.code })} onClick={onPause} disabled={disabled || controlBusy}>
+              <Pause className={pausing ? 'spin' : ''} aria-hidden="true" />
+            </IconButton>
+          ) : null}
+          {job.can_resume ? (
+            <IconButton label={t('继续 {code}', { code: job.code })} onClick={onResume} disabled={disabled || controlBusy}>
+              <Play className={resuming ? 'spin' : ''} aria-hidden="true" />
+            </IconButton>
+          ) : null}
+          {job.can_cancel ? (
+            <IconButton label={t('取消 {code}', { code: job.code })} onClick={onCancel} disabled={disabled || controlBusy}>
+              <Square className={cancelling ? 'spin' : ''} aria-hidden="true" />
+            </IconButton>
+          ) : null}
           {job.can_retry ? (
-            <IconButton label={retryLabel} onClick={onRetry} disabled={disabled}>
+            <IconButton label={retryLabel} onClick={onRetry} disabled={disabled || controlBusy}>
               <RotateCcw className={retrying ? 'spin' : ''} aria-hidden="true" />
             </IconButton>
-          ) : <span aria-hidden="true">-</span>}
+          ) : null}
+          {job.can_delete !== false ? (
+            <IconButton
+              label={t('删除进度记录 {code}', { code: job.code })}
+              className="danger-icon"
+              onClick={onDelete}
+              disabled={disabled || controlBusy}
+            >
+              <Trash2 className={deleting ? 'spin' : ''} aria-hidden="true" />
+            </IconButton>
+          ) : null}
+          {!job.relative_media_path
+            && !job.can_pause
+            && !job.can_resume
+            && !job.can_cancel
+            && !job.can_retry
+            && job.can_delete === false ? (
+            <span aria-hidden="true">-</span>
+          ) : null}
         </div>
       </div>
       {expanded ? (
@@ -964,11 +1059,13 @@ function MetadataRow({
           <header>
             <strong>{t('补全进程')}</strong>
             <span>
-              {ACTIVE_STATUSES.has(job.status)
+              {job.status === 'running'
                 ? t('正在按实际执行步骤刷新')
-                : process.length
-                  ? t('共 {count} 步', { count: process.length })
-                  : t('暂无进程记录')}
+                : job.status === 'queued' || job.status === 'retry'
+                  ? t('等待执行，开始后会显示站点步骤')
+                  : process.length
+                    ? t('共 {count} 步', { count: process.length })
+                    : t('暂无进程记录')}
             </span>
           </header>
           {process.length ? (
@@ -997,9 +1094,11 @@ function MetadataRow({
             </ol>
           ) : (
             <p className="metadata-process-empty">
-              {ACTIVE_STATUSES.has(job.status)
-                ? t('任务已排队，开始执行后会在这里逐站点显示实际进度。')
-                : t('此任务没有可展示的进程轨迹（可能完成于进程追踪上线前）。重试后会记录。')}
+              {job.status === 'running'
+                ? t('任务正在执行，但还没回报步骤。可暂停或取消后重试；升级后新任务会即时显示站点进度。')
+                : job.status === 'queued' || job.status === 'retry' || job.status === 'waiting_media'
+                  ? t('任务还在排队，轮到执行后会在这里逐站点显示实际进度。')
+                  : t('此任务没有可展示的进程轨迹（可能完成于进程追踪上线前）。重试后会记录。')}
             </p>
           )}
         </div>

@@ -1546,8 +1546,10 @@ export type MediaMetadataStatus =
   | 'queued'
   | 'running'
   | 'retry'
+  | 'paused'
   | 'completed'
   | 'failed'
+  | 'cancelled'
 
 export interface MediaMetadataProcessStep {
   id: string
@@ -1582,6 +1584,10 @@ export interface MediaMetadataJob {
   created_at: number
   updated_at: number
   can_retry: boolean
+  can_pause?: boolean
+  can_resume?: boolean
+  can_cancel?: boolean
+  can_delete?: boolean
 }
 
 export interface MediaMetadataCompletePayload {
