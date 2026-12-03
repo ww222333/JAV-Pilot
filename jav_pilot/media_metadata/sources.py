@@ -6,6 +6,7 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from datetime import date
 from html.parser import HTMLParser
+from collections.abc import Callable
 from typing import Any, Iterable, Literal, Mapping
 
 from ..core.catalog_code import canonical_catalog_code, normalize_catalog_code
@@ -353,6 +354,7 @@ def resolve_media_metadata(
     description: str | None = None,
     indexers: Mapping[str, object] | None = None,
     bounds: SearchBounds | None = None,
+    on_progress: Callable[[dict[str, object]], None] | None = None,
 ) -> MediaMetadata:
     """Resolve exact-code metadata without requesting magnets or magnet AJAX."""
 
@@ -362,6 +364,7 @@ def resolve_media_metadata(
         settings=active_settings,
         indexers=indexers,
         bounds=bounds,
+        on_progress=on_progress,
     )
     metadata = merge_media_metadata(
         display_code,
@@ -380,12 +383,14 @@ def resolve_media_metadata_snapshots(
     settings: dict[str, Any] | None = None,
     indexers: Mapping[str, object] | None = None,
     bounds: SearchBounds | None = None,
+    on_progress: Callable[[dict[str, object]], None] | None = None,
 ) -> tuple[MediaMetadataSourceSnapshot, ...]:
     _display_code, snapshots = _resolve_source_snapshots(
         code,
         settings=settings,
         indexers=indexers,
         bounds=bounds,
+        on_progress=on_progress,
     )
     return tuple(
         MediaMetadataSourceSnapshot(
@@ -416,6 +421,7 @@ def _resolve_source_snapshots(
     settings: dict[str, Any] | None,
     indexers: Mapping[str, object] | None,
     bounds: SearchBounds | None,
+    on_progress: Callable[[dict[str, object]], None] | None = None,
 ) -> tuple[str, tuple[_SourceMetadata, ...]]:
     display_code, canonical_code = _validated_code(code)
     active_settings = settings if settings is not None else load_settings()
@@ -452,54 +458,213 @@ def _resolve_source_snapshots(
     snapshots: list[_SourceMetadata] = []
     source_failed = False
     login_gated: set[str] = set()
-    ordered =_ordered_metadata_indexers(active_settings, registry)
+    ordered = _ordered_metadata_indexers(active_settings, registry)
     fallback = _fallback_metadata_indexers(
         active_settings, {source_id for source_id, _, _ in ordered}, canonical_code
     ) if indexers is None else ()
-    for position, (source_id, profile, indexer) in enumerate((*ordered, *fallback)):
+    planned = (*ordered, *fallback)
+    if on_progress is not None:
+        on_progress(
+            {
+                "kind": "stage",
+                "stage": "scrape_plan",
+                "status": "ok",
+                "detail": "、".join(
+                    _site_display_name(active_settings, source_id)
+                    for source_id, _, _ in planned[:12]
+                ) or "无可用站点",
+            }
+        )
+    for position, (source_id, profile, indexer) in enumerate(planned):
         if position >= len(ordered) and _snapshots_sufficient(snapshots):
             # Built-in sources that are not enabled for search are only
             # consulted when the configured sources failed to verify the work
             # or supplied no cover art.
+            if on_progress is not None:
+                for skipped_id, _, _ in planned[position:]:
+                    on_progress(
+                        {
+                            "kind": "site",
+                            "site_id": skipped_id,
+                            "site_name": _site_display_name(active_settings, skipped_id),
+                            "action": "fallback",
+                            "status": "skipped",
+                            "detail": "已有足够资料，跳过备用站点",
+                        }
+                    )
             break
+        site_name = _site_display_name(active_settings, source_id)
+        is_fallback = position >= len(ordered)
         active_bounds = _metadata_source_bounds(source_bounds, profile)
+        _emit_progress(
+            on_progress,
+            {
+                "kind": "site",
+                "site_id": source_id,
+                "site_name": site_name,
+                "action": "fallback_search" if is_fallback else "search",
+                "status": "running",
+                "detail": "正在精确搜索番号",
+            },
+        )
         try:
             result = _find_exact_result(
                 indexer, display_code, canonical_code, active_bounds
             )
         except Exception:  # noqa: BLE001 - one source must not prevent the configured fallback.
             source_failed = True
+            _emit_progress(
+                on_progress,
+                {
+                    "kind": "site",
+                    "site_id": source_id,
+                    "site_name": site_name,
+                    "action": "search",
+                    "status": "failed",
+                    "detail": "搜索失败，改试下一站点",
+                },
+            )
             continue
         if result is None:
+            _emit_progress(
+                on_progress,
+                {
+                    "kind": "site",
+                    "site_id": source_id,
+                    "site_name": site_name,
+                    "action": "search",
+                    "status": "failed",
+                    "detail": "未找到精确匹配，改试下一站点",
+                },
+            )
             continue
         if isinstance(indexer, MetadataCatalogIndexer):
+            _emit_progress(
+                on_progress,
+                {
+                    "kind": "site",
+                    "site_id": source_id,
+                    "site_name": site_name,
+                    "action": "detail",
+                    "status": "running",
+                    "detail": "正在读取详情",
+                },
+            )
             try:
                 if not result.metadata.get("detail_identity_verified"):
                     result = indexer.resolve(result, active_bounds)
                 snapshot = _snapshot_from_native_result(source_id, profile, indexer, result)
             except (FetchError, NotImplementedError):
                 source_failed = True
+                _emit_progress(
+                    on_progress,
+                    {
+                        "kind": "site",
+                        "site_id": source_id,
+                        "site_name": site_name,
+                        "action": "detail",
+                        "status": "failed",
+                        "detail": "详情读取失败，改试下一站点",
+                    },
+                )
                 continue
             if not snapshot.detail_verified:
                 source_failed = True
+                _emit_progress(
+                    on_progress,
+                    {
+                        "kind": "site",
+                        "site_id": source_id,
+                        "site_name": site_name,
+                        "action": "detail",
+                        "status": "failed",
+                        "detail": "详情未通过番号校验，改试下一站点",
+                    },
+                )
                 continue
             snapshots.append(snapshot)
+            _emit_progress(
+                on_progress,
+                {
+                    "kind": "site",
+                    "site_id": source_id,
+                    "site_name": site_name,
+                    "action": "detail",
+                    "status": "ok",
+                    "detail": "详情已确认",
+                },
+            )
             continue
         if isinstance(indexer, Fc2Indexer):
             snapshot = _snapshot_from_fc2_result(source_id, indexer, result)
             if not snapshot.detail_verified:
                 source_failed = True
+                _emit_progress(
+                    on_progress,
+                    {
+                        "kind": "site",
+                        "site_id": source_id,
+                        "site_name": site_name,
+                        "action": "detail",
+                        "status": "failed",
+                        "detail": "FC2 详情未通过校验，改试下一站点",
+                    },
+                )
                 continue
             snapshots.append(snapshot)
+            _emit_progress(
+                on_progress,
+                {
+                    "kind": "site",
+                    "site_id": source_id,
+                    "site_name": site_name,
+                    "action": "detail",
+                    "status": "ok",
+                    "detail": "FC2 详情已确认",
+                },
+            )
             continue
         detail_html = ""
         if result.url:
+            _emit_progress(
+                on_progress,
+                {
+                    "kind": "site",
+                    "site_id": source_id,
+                    "site_name": site_name,
+                    "action": "detail",
+                    "status": "running",
+                    "detail": "正在打开详情页",
+                },
+            )
             try:
                 detail_html = _fetch_detail_html(indexer, result.url, active_bounds)
             except _JavDbLoginRequired:
                 login_gated.add(source_id)
+                _emit_progress(
+                    on_progress,
+                    {
+                        "kind": "site",
+                        "site_id": source_id,
+                        "site_name": site_name,
+                        "action": "detail",
+                        "status": "failed",
+                        "detail": "需要登录，仅保留搜索卡片",
+                    },
+                )
             except Exception:  # noqa: BLE001 - retain exact search-card metadata.
                 source_failed = True
+                _emit_progress(
+                    on_progress,
+                    {
+                        "kind": "site",
+                        "site_id": source_id,
+                        "site_name": site_name,
+                        "action": "detail",
+                        "status": "failed",
+                        "detail": "详情页请求失败，改试下一站点",
+                    },
+                )
             if detail_html and not _detail_page_matches_code(
                 detail_html,
                 profile,
@@ -508,6 +673,17 @@ def _resolve_source_snapshots(
             ):
                 source_failed = True
                 detail_html = ""
+                _emit_progress(
+                    on_progress,
+                    {
+                        "kind": "site",
+                        "site_id": source_id,
+                        "site_name": site_name,
+                        "action": "detail",
+                        "status": "failed",
+                        "detail": "详情页番号不匹配，改试下一站点",
+                    },
+                )
         snapshots.append(
             _snapshot_from_html(
                 source_id,
@@ -517,6 +693,30 @@ def _resolve_source_snapshots(
                 detail_html,
             )
         )
+        if detail_html:
+            _emit_progress(
+                on_progress,
+                {
+                    "kind": "site",
+                    "site_id": source_id,
+                    "site_name": site_name,
+                    "action": "detail",
+                    "status": "ok",
+                    "detail": "详情页已解析",
+                },
+            )
+        elif source_id not in login_gated:
+            _emit_progress(
+                on_progress,
+                {
+                    "kind": "site",
+                    "site_id": source_id,
+                    "site_name": site_name,
+                    "action": "search",
+                    "status": "ok",
+                    "detail": "仅使用搜索卡片数据",
+                },
+            )
 
     if not snapshots:
         if source_failed:
@@ -535,6 +735,41 @@ def _resolve_source_snapshots(
             )
         snapshots = gated
     return display_code, tuple(snapshots)
+
+
+def _emit_progress(
+    on_progress: Callable[[dict[str, object]], None] | None,
+    event: dict[str, object],
+) -> None:
+    if on_progress is None:
+        return
+    try:
+        on_progress(event)
+    except Exception:  # noqa: BLE001 - progress must not abort scraping.
+        return
+
+
+def _site_display_name(settings: dict[str, Any], source_id: str) -> str:
+    sites = settings.get("sites")
+    if isinstance(sites, list):
+        for site in sites:
+            if not isinstance(site, dict):
+                continue
+            if str(site.get("id") or "").strip() != source_id:
+                continue
+            name = str(site.get("name") or "").strip()
+            if name:
+                return name
+    labels = {
+        "javbus": "JavBus",
+        "javdb": "JavDB",
+        "fc2": "FC2",
+        "fanza": "FANZA",
+        "mgs": "MGS",
+        "avbase": "AVBase",
+        "fc2db": "FC2DB",
+    }
+    return labels.get(source_id, source_id)
 
 
 def _snapshots_sufficient(snapshots: Iterable[_SourceMetadata]) -> bool:

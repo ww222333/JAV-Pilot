@@ -1,6 +1,6 @@
 import { AdaptiveDisclosure } from '../components/AdaptiveDisclosure'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, FileImage, FilePenLine, Library, RefreshCw, RotateCcw, ScanLine, Search, ShieldCheck, WandSparkles, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, FileImage, FilePenLine, Library, RefreshCw, RotateCcw, ScanLine, Search, ShieldCheck, WandSparkles, X } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
@@ -17,6 +17,7 @@ import type {
   MediaMetadataMigrationPayload,
   MediaMetadataMigrationPreviewPayload,
   MediaMetadataMigrationResult,
+  MediaMetadataProcessStep,
   MediaMetadataReview,
   MediaMetadataStatus,
 } from '../types'
@@ -818,6 +819,44 @@ export function MetadataPage() {
   )
 }
 
+const processStatusLabels: Record<MediaMetadataProcessStep['status'], string> = {
+  pending: t('等待'),
+  running: t('进行中'),
+  ok: t('成功'),
+  failed: t('失败'),
+  skipped: t('跳过'),
+}
+
+const processStageLabels: Record<string, string> = {
+  attempt: t('开始尝试'),
+  resolve_media: t('定位媒体'),
+  inspect_assets: t('检查本地资料'),
+  scrape: t('站点刮削'),
+  scrape_plan: t('站点顺序'),
+  description: t('补抓简介'),
+  artwork: t('挑选图片'),
+  publish: t('写入文件'),
+  relocate: t('整理归档'),
+  done: t('结束'),
+}
+
+const processActionLabels: Record<string, string> = {
+  search: t('精确搜索'),
+  fallback_search: t('备用搜索'),
+  detail: t('读取详情'),
+  fallback: t('备用站点'),
+}
+
+function processStepTitle(step: MediaMetadataProcessStep): string {
+  if (step.kind === 'site') {
+    const site = step.site_name || step.site_id || t('未知站点')
+    const action = step.action ? (processActionLabels[step.action] || step.action) : t('处理')
+    return `${site} · ${action}`
+  }
+  if (step.stage) return processStageLabels[step.stage] || step.stage
+  return t('处理步骤')
+}
+
 function MetadataRow({
   job,
   retrying,
@@ -835,53 +874,144 @@ function MetadataRow({
   onReview: () => void
   onRetry: () => void
 }) {
+  const [expanded, setExpanded] = useState(() => ACTIVE_STATUSES.has(job.status))
   const assets = assetSummary(job)
+  const process = job.process ?? []
   const retryLabel = job.status === 'completed' ? t('检查缺失文件 {code}', { code: job.code }) : t('重试 {code}', { code: job.code })
+  const currentStep = [...process].reverse().find((step) => step.status === 'running')
+    || process[process.length - 1]
+    || null
+
+  useEffect(() => {
+    if (ACTIVE_STATUSES.has(job.status)) setExpanded(true)
+  }, [job.status, job.job_id])
+
   return (
-    <div className={`metadata-row metadata-stage-${job.status}`} role="row">
-      <div className="metadata-name-cell" role="cell">
-        <strong>{job.code}</strong>
-        <div>
-          <StatusBadge>{kindLabels[job.kind]}</StatusBadge>
-          <span>{t('更新于 {dateTime}', { dateTime: formatDateTime(job.updated_at) })}</span>
+    <article className={`metadata-job metadata-stage-${job.status}${expanded ? ' is-expanded' : ''}`}>
+      <div
+        className="metadata-row"
+        role="row"
+        tabIndex={0}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            setExpanded((value) => !value)
+          }
+        }}
+      >
+        <div className="metadata-name-cell" role="cell">
+          <strong>
+            <ChevronDown className={`metadata-expand-chevron${expanded ? ' is-open' : ''}`} aria-hidden="true" />
+            {job.code}
+          </strong>
+          <div>
+            <StatusBadge>{kindLabels[job.kind]}</StatusBadge>
+            <span>{t('更新于 {dateTime}', { dateTime: formatDateTime(job.updated_at) })}</span>
+          </div>
+          {job.error ? <span className="metadata-job-error">{serviceErrorMessage(job.error, t('元数据处理失败，请稍后重试'))}</span> : null}
+          {assets.searchCardOnly ? <span className="metadata-job-note">{t('NFO 仅含搜索卡片数据（详情页需登录），可审校补全')}</span> : null}
+          {!expanded && currentStep ? (
+            <span className="metadata-process-preview">
+              {processStepTitle(currentStep)}
+              {currentStep.detail ? ` · ${currentStep.detail}` : ''}
+            </span>
+          ) : null}
         </div>
-        {job.error ? <span className="metadata-job-error">{serviceErrorMessage(job.error, t('元数据处理失败，请稍后重试'))}</span> : null}
-        {assets.searchCardOnly ? <span className="metadata-job-note">{t('NFO 仅含搜索卡片数据（详情页需登录），可审校补全')}</span> : null}
+        <div className="metadata-status-cell" role="cell">
+          <StatusBadge tone={statusTone(job.status)}>{statusLabels[job.status]}</StatusBadge>
+          <span>
+            {job.attempts
+              ? t('已尝试 {attempts}{value} 次', { attempts: job.attempts, value: job.max_attempts ? ` / ${job.max_attempts}` : '' })
+              : t('尚未执行')}
+            {job.status === 'retry' && job.next_attempt_at ? t('，{dateTime} 自动重试', { dateTime: formatDateTime(job.next_attempt_at) }) : ''}
+          </span>
+        </div>
+        <div className="metadata-path-cell" role="cell">
+          <strong title={job.relative_media_path || undefined}>{job.relative_media_path || t('等待媒体入库')}</strong>
+          <span>{t('创建于 {dateTime}', { dateTime: formatDateTime(job.created_at) })}</span>
+        </div>
+        <div className="metadata-assets-cell" role="cell" title={assets.paths || undefined}>
+          <strong>{t('{count} 项', { count: assets.count })}</strong>
+          <span>{assets.labels || t('尚未发布')}</span>
+        </div>
+        <div
+          className="metadata-row-actions"
+          role="cell"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          {job.relative_media_path ? (
+            <IconButton
+              label={t('审校 {code}', { code: job.code })}
+              onClick={onReview}
+              disabled={disabled && !selected}
+              aria-pressed={selected}
+            >
+              <FilePenLine className={reviewing ? 'spin' : ''} aria-hidden="true" />
+            </IconButton>
+          ) : null}
+          {job.can_retry ? (
+            <IconButton label={retryLabel} onClick={onRetry} disabled={disabled}>
+              <RotateCcw className={retrying ? 'spin' : ''} aria-hidden="true" />
+            </IconButton>
+          ) : <span aria-hidden="true">-</span>}
+        </div>
       </div>
-      <div className="metadata-status-cell" role="cell">
-        <StatusBadge tone={statusTone(job.status)}>{statusLabels[job.status]}</StatusBadge>
-        <span>
-          {job.attempts
-            ? t('已尝试 {attempts}{value} 次', { attempts: job.attempts, value: job.max_attempts ? ` / ${job.max_attempts}` : '' })
-            : t('尚未执行')}
-          {job.status === 'retry' && job.next_attempt_at ? t('，{dateTime} 自动重试', { dateTime: formatDateTime(job.next_attempt_at) }) : ''}
-        </span>
-      </div>
-      <div className="metadata-path-cell" role="cell">
-        <strong title={job.relative_media_path || undefined}>{job.relative_media_path || t('等待媒体入库')}</strong>
-        <span>{t('创建于 {dateTime}', { dateTime: formatDateTime(job.created_at) })}</span>
-      </div>
-      <div className="metadata-assets-cell" role="cell" title={assets.paths || undefined}>
-        <strong>{t('{count} 项', { count: assets.count })}</strong>
-        <span>{assets.labels || t('尚未发布')}</span>
-      </div>
-      <div className="metadata-row-actions" role="cell">
-        {job.relative_media_path ? (
-          <IconButton
-            label={t('审校 {code}', { code: job.code })}
-            onClick={onReview}
-            disabled={disabled && !selected}
-            aria-pressed={selected}
-          >
-            <FilePenLine className={reviewing ? 'spin' : ''} aria-hidden="true" />
-          </IconButton>
-        ) : null}
-        {job.can_retry ? (
-          <IconButton label={retryLabel} onClick={onRetry} disabled={disabled}>
-            <RotateCcw className={retrying ? 'spin' : ''} aria-hidden="true" />
-          </IconButton>
-        ) : <span aria-hidden="true">-</span>}
-      </div>
-    </div>
+      {expanded ? (
+        <div className="metadata-process" role="region" aria-label={t('{code} 补全进程', { code: job.code })}>
+          <header>
+            <strong>{t('补全进程')}</strong>
+            <span>
+              {ACTIVE_STATUSES.has(job.status)
+                ? t('正在按实际执行步骤刷新')
+                : process.length
+                  ? t('共 {count} 步', { count: process.length })
+                  : t('暂无进程记录')}
+            </span>
+          </header>
+          {process.length ? (
+            <ol className="metadata-process-list">
+              {process.map((step, index) => {
+                const next = process[index + 1]
+                return (
+                  <li key={step.id} className={`metadata-process-step is-${step.status}`}>
+                    <div className="metadata-process-step-main">
+                      <StatusBadge tone={processTone(step.status)}>{processStatusLabels[step.status]}</StatusBadge>
+                      <strong>{processStepTitle(step)}</strong>
+                      <time dateTime={new Date(step.at * 1000).toISOString()}>{formatDateTime(step.at)}</time>
+                    </div>
+                    {step.detail ? <p>{step.detail}</p> : null}
+                    {next ? (
+                      <span className="metadata-process-next">
+                        {t('下一步')}：{processStepTitle(next)}
+                        {next.detail ? ` · ${next.detail}` : ''}
+                      </span>
+                    ) : step.status === 'running' ? (
+                      <span className="metadata-process-next">{t('正在执行这一步')}</span>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ol>
+          ) : (
+            <p className="metadata-process-empty">
+              {ACTIVE_STATUSES.has(job.status)
+                ? t('任务已排队，开始执行后会在这里逐站点显示实际进度。')
+                : t('此任务没有可展示的进程轨迹（可能完成于进程追踪上线前）。重试后会记录。')}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </article>
   )
+}
+
+function processTone(status: MediaMetadataProcessStep['status']): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
+  if (status === 'ok') return 'success'
+  if (status === 'failed') return 'danger'
+  if (status === 'running') return 'info'
+  if (status === 'skipped') return 'neutral'
+  return 'warning'
 }

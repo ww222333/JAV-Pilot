@@ -44,8 +44,11 @@ STATUSES = (
 )
 READY_STATUSES = ("waiting_media", "queued", "retry")
 SCHEMA_COMPONENT = "media_metadata"
-CURRENT_SCHEMA_VERSION = 3
+CURRENT_SCHEMA_VERSION = 4
 _ASSET_SUFFIXES = frozenset({".jpg", ".nfo"})
+_PROCESS_MAX_STEPS = 80
+_PROCESS_STATUSES = frozenset({"pending", "running", "ok", "failed", "skipped"})
+_PROCESS_KINDS = frozenset({"stage", "site"})
 
 _DOWNLOAD_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$")
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{15,79}$")
@@ -177,8 +180,8 @@ class MediaMetadataStore:
                     INSERT INTO jobs (
                         job_id, kind, download_key, code, code_key, variant, status,
                         relative_media_path, attempts, next_attempt_at, error,
-                        assets_json, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, '{}', ?, ?)
+                        assets_json, process_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, '{}', '[]', ?, ?)
                     """,
                     (
                         job_id,
@@ -564,7 +567,7 @@ class MediaMetadataStore:
                 f"""
                 UPDATE jobs
                 SET status = 'running', attempts = attempts + 1, updated_at = ?,
-                    error = NULL
+                    error = NULL, process_json = '[]'
                 WHERE job_id = ? AND status IN ({_sql_slots(READY_STATUSES)})
                   AND next_attempt_at <= ?
                 """,
@@ -580,6 +583,48 @@ class MediaMetadataStore:
         if claimed is None:
             raise MediaMetadataStoreError("claimed metadata job could not be read")
         return _row_to_job(claimed)
+
+    def set_process(
+        self,
+        job_id: object,
+        process: object,
+    ) -> dict[str, object]:
+        """Replace the live process trail while a job is running."""
+
+        clean_job_id = _validate_job_id(job_id)
+        encoded = json.dumps(
+            _validate_process(process),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        now = self._now()
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT status FROM jobs WHERE job_id = ?",
+                (clean_job_id,),
+            ).fetchone()
+            if row is None:
+                connection.rollback()
+                raise MediaMetadataNotFoundError("metadata job was not found")
+            if str(row["status"]) != "running":
+                connection.rollback()
+                raise MediaMetadataConflictError(
+                    "metadata process can only be updated while running"
+                )
+            connection.execute(
+                "UPDATE jobs SET process_json = ?, updated_at = ? WHERE job_id = ?",
+                (encoded, now, clean_job_id),
+            )
+            updated = connection.execute(
+                "SELECT * FROM jobs WHERE job_id = ?",
+                (clean_job_id,),
+            ).fetchone()
+            connection.commit()
+        if updated is None:
+            raise MediaMetadataStoreError("metadata job could not be read")
+        return _row_to_job(updated)
 
     def set_waiting(
         self,
@@ -841,6 +886,7 @@ class MediaMetadataStore:
                         SQLiteMigration(1, _migrate_metadata_v1),
                         SQLiteMigration(2, _migrate_metadata_v2),
                         SQLiteMigration(3, _migrate_metadata_v3),
+                        SQLiteMigration(4, _migrate_metadata_v4),
                     ),
                     clock=self._clock,
                     verify_current=_verify_metadata_schema,
@@ -933,6 +979,15 @@ def _migrate_metadata_v3(connection: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_metadata_v4(connection: sqlite3.Connection) -> None:
+    add_column_if_missing(
+        connection,
+        "jobs",
+        "process_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )
+
+
 def _verify_metadata_schema(connection: sqlite3.Connection) -> None:
     require_columns(
         connection,
@@ -950,6 +1005,7 @@ def _verify_metadata_schema(connection: sqlite3.Connection) -> None:
             "next_attempt_at",
             "error",
             "assets_json",
+            "process_json",
             "created_at",
             "updated_at",
         ),
@@ -1243,6 +1299,14 @@ def _row_to_job(row: sqlite3.Row) -> dict[str, object]:
     if not isinstance(assets, dict):
         raise MediaMetadataStoreError("metadata assets could not be read")
     clean_assets = _validate_assets(assets)
+    try:
+        process_raw = row["process_json"]
+    except (KeyError, IndexError):
+        process_raw = "[]"
+    try:
+        process = json.loads(str(process_raw or "[]"))
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise MediaMetadataStoreError("metadata process could not be read") from exc
     return {
         "job_id": str(row["job_id"]),
         "kind": str(row["kind"]),
@@ -1260,9 +1324,67 @@ def _row_to_job(row: sqlite3.Row) -> dict[str, object]:
         "next_attempt_at": float(row["next_attempt_at"]),
         "error": str(row["error"]) if row["error"] is not None else None,
         "assets": clean_assets,
+        "process": _validate_process(process),
         "created_at": float(row["created_at"]),
         "updated_at": float(row["updated_at"]),
     }
+
+
+def _validate_process(value: object) -> list[dict[str, object]]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise MediaMetadataStoreError("metadata process must be a list")
+    if len(value) > _PROCESS_MAX_STEPS:
+        raise MediaMetadataStoreError("metadata process is too long")
+    output: list[dict[str, object]] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, Mapping):
+            raise MediaMetadataStoreError("metadata process step is invalid")
+        kind = str(item.get("kind") or "stage").strip()
+        if kind not in _PROCESS_KINDS:
+            raise MediaMetadataStoreError("metadata process step kind is invalid")
+        status = str(item.get("status") or "").strip()
+        if status not in _PROCESS_STATUSES:
+            raise MediaMetadataStoreError("metadata process step status is invalid")
+        stage = str(item.get("stage") or "").strip()
+        if len(stage) > 40:
+            raise MediaMetadataStoreError("metadata process stage is invalid")
+        action = str(item.get("action") or "").strip()
+        if len(action) > 40:
+            raise MediaMetadataStoreError("metadata process action is invalid")
+        site_id = str(item.get("site_id") or "").strip()
+        site_name = str(item.get("site_name") or "").strip()
+        detail = str(item.get("detail") or "").strip()
+        if len(site_id) > 64 or len(site_name) > 80 or len(detail) > 240:
+            raise MediaMetadataStoreError("metadata process text is too long")
+        if _SENSITIVE_MARKER_RE.search(detail) or _SENSITIVE_MARKER_RE.search(site_name):
+            detail = "detail omitted"
+        at_raw = item.get("at")
+        try:
+            at = float(at_raw) if at_raw is not None else 0.0
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise MediaMetadataStoreError("metadata process timestamp is invalid") from exc
+        if not math.isfinite(at) or at < 0:
+            raise MediaMetadataStoreError("metadata process timestamp is invalid")
+        step: dict[str, object] = {
+            "id": str(item.get("id") or f"step-{index + 1}"),
+            "kind": kind,
+            "status": status,
+            "at": at,
+        }
+        if stage:
+            step["stage"] = stage
+        if action:
+            step["action"] = action
+        if site_id:
+            step["site_id"] = site_id
+        if site_name:
+            step["site_name"] = site_name
+        if detail:
+            step["detail"] = detail
+        output.append(step)
+    return output
 
 
 def _sql_slots(values: tuple[object, ...]) -> str:

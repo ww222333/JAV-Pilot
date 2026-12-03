@@ -17,7 +17,7 @@ import unicodedata
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
-from typing import Callable, Iterator, Sequence
+from typing import Callable, Iterator, Mapping, Sequence
 
 from ..config.app_config import AppConfig
 from ..library.archive import plan_archive_layout
@@ -130,6 +130,115 @@ class _MediaNotReady(MediaMetadataError):
     def __init__(self, reason: str) -> None:
         self.reason = reason
         super().__init__("media file is not ready")
+
+
+class _ProcessTrail:
+    """Persist the live scrape/publish trail for the metadata UI."""
+
+    def __init__(
+        self,
+        store: MediaMetadataStore,
+        job_id: str,
+        clock: Callable[[], float],
+    ) -> None:
+        self._store = store
+        self._job_id = job_id
+        self._clock = clock
+        self.steps: list[dict[str, object]] = []
+        self._counter = 0
+
+    def stage(
+        self,
+        stage: str,
+        *,
+        status: str,
+        detail: str | None = None,
+    ) -> None:
+        self._upsert(
+            {
+                "kind": "stage",
+                "stage": stage,
+                "status": status,
+                "detail": detail or "",
+            }
+        )
+
+    def progress_event(self, event: dict[str, object]) -> None:
+        payload = dict(event)
+        payload.setdefault("kind", "site" if payload.get("site_id") else "stage")
+        self._upsert(payload)
+
+    def _upsert(self, event: Mapping[str, object] | dict[str, object]) -> None:
+        kind = str(event.get("kind") or "stage")
+        stage = str(event.get("stage") or "")
+        site_id = str(event.get("site_id") or "")
+        action = str(event.get("action") or "")
+        status = str(event.get("status") or "running")
+        detail = str(event.get("detail") or "").strip()
+        now = float(self._clock())
+        match_index = None
+        for index in range(len(self.steps) - 1, -1, -1):
+            step = self.steps[index]
+            if str(step.get("status")) != "running":
+                continue
+            if kind == "site":
+                if (
+                    str(step.get("kind")) == "site"
+                    and str(step.get("site_id") or "") == site_id
+                    and str(step.get("action") or "") == action
+                ):
+                    match_index = index
+                    break
+            elif (
+                str(step.get("kind")) == "stage"
+                and str(step.get("stage") or "") == stage
+            ):
+                match_index = index
+                break
+        if match_index is None and status == "running":
+            for index in range(len(self.steps) - 1, -1, -1):
+                step = self.steps[index]
+                if str(step.get("status")) != "running":
+                    continue
+                # A new running step closes the previous open one as skipped.
+                step["status"] = "skipped"
+                step["at"] = now
+                if not str(step.get("detail") or "").strip():
+                    step["detail"] = "进入下一步"
+                break
+        if match_index is None:
+            self._counter += 1
+            step = {
+                "id": f"step-{self._counter}",
+                "kind": kind,
+                "status": status,
+                "at": now,
+            }
+            if stage:
+                step["stage"] = stage
+            if action:
+                step["action"] = action
+            if site_id:
+                step["site_id"] = site_id
+            site_name = str(event.get("site_name") or "").strip()
+            if site_name:
+                step["site_name"] = site_name
+            if detail:
+                step["detail"] = detail
+            self.steps.append(step)
+        else:
+            step = self.steps[match_index]
+            step["status"] = status
+            step["at"] = now
+            if detail:
+                step["detail"] = detail
+            site_name = str(event.get("site_name") or "").strip()
+            if site_name:
+                step["site_name"] = site_name
+        try:
+            self._store.set_process(self._job_id, self.steps)
+        except (MediaMetadataConflictError, MediaMetadataNotFoundError, MediaMetadataStoreError):
+            return
 
 
 _WAIT_QB_MISSING = "qb_missing"
@@ -783,11 +892,23 @@ class MediaMetadataManager:
 
     def _process_job(self, job: dict[str, object]) -> None:
         job_id = str(job["job_id"])
+        trail = _ProcessTrail(self.store, job_id, self._clock)
+        trail.stage(
+            "attempt",
+            status="running",
+            detail=f"开始第 {int(job.get('attempts') or 1)} 次补全",
+        )
         try:
             with self._lifecycle_lock:
+                trail.stage("resolve_media", status="running", detail="定位媒体文件")
                 try:
                     media_file = self._resolve_media_file(job)
                 except _MediaNotReady as exc:
+                    trail.stage(
+                        "resolve_media",
+                        status="failed",
+                        detail="媒体尚未入库，等待文件就绪",
+                    )
                     self._wait_for_media(job, exc)
                     return
                 root = _regular_library_root(self.config.library_path)
@@ -826,6 +947,7 @@ class MediaMetadataManager:
                         raise
                 else:
                     job = self.store.bind_media_path(job_id, resolved_relative)
+                trail.stage("resolve_media", status="ok", detail=resolved_relative)
         except (
             DownloaderError,
             MediaMetadataError,
@@ -835,21 +957,26 @@ class MediaMetadataManager:
             WebDownloadError,
             OSError,
         ):
+            trail.stage("resolve_media", status="failed", detail="媒体文件未就绪")
             self._retry_or_fail(job, "media file is not ready")
             return
 
         try:
+            trail.stage("inspect_assets", status="running", detail="检查本地 NFO 与图片")
             plan = inspect_movie_metadata_assets(
                 library_root=self.config.library_path,
                 media_file=media_file,
             )
         except MetadataPublishError:
+            trail.stage("inspect_assets", status="failed", detail="本地目标暂不可用")
             self._retry_or_fail(job, "metadata targets are temporarily unavailable")
             return
         if plan.complete:
+            trail.stage("inspect_assets", status="ok", detail="本地资料已完整")
             try:
                 nfo = read_movie_nfo(media_file.with_suffix(".nfo"), root)
                 with self._lifecycle_lock:
+                    trail.stage("relocate", status="running", detail="整理归档目录")
                     if nfo is not None:
                         media_file, assets = self._relocate_published_archive(
                             job,
@@ -861,6 +988,7 @@ class MediaMetadataManager:
                     else:
                         assets = plan.assets
                     relative = media_file.relative_to(root).as_posix()
+                    trail.stage("done", status="ok", detail="无需刮削，已完成")
                     self.store.set_completed(
                         job_id,
                         relative_media_path=relative,
@@ -868,20 +996,30 @@ class MediaMetadataManager:
                     )
                 self._notify_published(relative)
             except _ArchiveTargetExists:
+                trail.stage("relocate", status="failed", detail="归档目标已存在")
                 self.store.set_failed(job_id, ARCHIVE_TARGET_EXISTS_ERROR)
             except (MetadataPublishError, MediaMetadataStoreError, OSError):
+                trail.stage("relocate", status="failed", detail="归档命名暂不可用")
                 self._retry_or_fail(job, "archive naming is temporarily unavailable")
             return
         if plan.has_conflict:
+            trail.stage("inspect_assets", status="failed", detail="目标文件受保护")
             self.store.set_failed(job_id, "metadata target is protected")
             return
+        trail.stage("inspect_assets", status="ok", detail="需要补全缺失资料")
 
         try:
+            trail.stage("scrape", status="running", detail="开始按站点优先级刮削")
             if self._metadata_resolver is None:
-                metadata = resolve_media_metadata(str(job["code"]))
+                metadata = resolve_media_metadata(
+                    str(job["code"]),
+                    on_progress=trail.progress_event,
+                )
             else:
                 metadata = self._metadata_resolver(str(job["code"]))
+            trail.stage("scrape", status="ok", detail="站点资料已汇总")
             if plan.needs_nfo and not metadata.description:
+                trail.stage("description", status="running", detail="补抓简介")
                 try:
                     description = self._description_resolver(
                         str(job["code"]),
@@ -892,6 +1030,9 @@ class MediaMetadataManager:
                     description = None
                 if description:
                     metadata = _with_description(metadata, description)
+                    trail.stage("description", status="ok", detail="简介已写入")
+                else:
+                    trail.stage("description", status="skipped", detail="未获取到简介")
             selection = (
                 self._artwork_selector(
                     metadata.image_candidates,
@@ -900,6 +1041,11 @@ class MediaMetadataManager:
                 )
                 if plan.needs_portrait or plan.needs_landscape
                 else MetadataArtworkSelection(portrait=None, landscape=None)
+            )
+            trail.stage(
+                "artwork",
+                status="running",
+                detail="挑选封面与横图",
             )
             has_artwork = (
                 selection.portrait is not None
@@ -923,10 +1069,19 @@ class MediaMetadataManager:
                 and selection.transient_failure
                 and int(job.get("attempts") or 0) < self.config.max_attempts
             )
+            if artwork_missing:
+                trail.stage(
+                    "artwork",
+                    status="failed",
+                    detail="图片暂不可用，将重试",
+                )
+            else:
+                trail.stage("artwork", status="ok", detail="图片已选定")
             portrait = _artwork(selection.portrait)
             landscape = _artwork(selection.landscape)
             with self._lifecycle_lock:
                 self.store.get(job_id)
+                trail.stage("publish", status="running", detail="写入 NFO 与图片")
                 published = publish_movie_metadata(
                     library_root=self.config.library_path,
                     media_file=media_file,
@@ -935,6 +1090,8 @@ class MediaMetadataManager:
                     landscape=landscape,
                     variant=job.get("variant"),
                 )
+                trail.stage("publish", status="ok", detail="本地文件已发布")
+                trail.stage("relocate", status="running", detail="整理归档目录")
                 media_file, assets = self._relocate_published_archive(
                     job,
                     media_file,
@@ -952,12 +1109,14 @@ class MediaMetadataManager:
                     # NFO/title publication is independent from remote artwork.
                     # Keep the job retryable so a later pass can fill missing
                     # images without leaving the media under a provisional name.
+                    trail.stage("done", status="failed", detail="资料已写入，图片待重试")
                     self._retry_or_fail(
                         job,
                         "metadata artwork is temporarily unavailable",
                         assets=assets,
                     )
                 else:
+                    trail.stage("done", status="ok", detail="补全完成")
                     self.store.set_completed(
                         job_id,
                         relative_media_path=relative,
@@ -967,14 +1126,19 @@ class MediaMetadataManager:
         except MediaMetadataNotFoundError:
             return
         except MediaMetadataNotFound:
+            trail.stage("scrape", status="failed", detail="所有站点都未找到该番号")
             self._retry_or_fail(job, "metadata was not found")
         except _ArchiveTargetExists:
+            trail.stage("relocate", status="failed", detail="归档目标已存在")
             self.store.set_failed(job_id, ARCHIVE_TARGET_EXISTS_ERROR)
         except MetadataPublishConflict:
+            trail.stage("publish", status="failed", detail="目标文件受保护")
             self.store.set_failed(job_id, "metadata target is protected")
         except (MediaMetadataSourceError, MetadataPublishError, OSError):
+            trail.stage("scrape", status="failed", detail="站点或发布暂时失败")
             self._retry_or_fail(job, "metadata is temporarily unavailable")
         except Exception:
+            trail.stage("done", status="failed", detail="补全过程异常")
             self._retry_or_fail(job, "metadata processing failed")
 
     def _notify_published(self, relative_media_path: str) -> None:
@@ -1447,6 +1611,7 @@ class MediaMetadataManager:
             "next_attempt_at": job.get("next_attempt_at") if status == "retry" else None,
             "error": job["error"],
             "assets": job["assets"],
+            "process": list(job.get("process") or []),
             "created_at": job["created_at"],
             "updated_at": job["updated_at"],
             "can_retry": status in {"completed", "failed", "retry"} and not orphaned_qb,

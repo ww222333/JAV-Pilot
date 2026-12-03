@@ -696,6 +696,128 @@
   flex-basis: 38px;
 }
 
+.metadata-job {
+  border-bottom: 1px solid var(--border);
+}
+
+.metadata-job:last-child {
+  border-bottom: 0;
+}
+
+.metadata-job > .metadata-row {
+  border-bottom: 0;
+  cursor: pointer;
+}
+
+.metadata-job.is-expanded > .metadata-row {
+  background: var(--surface-raised);
+}
+
+.metadata-name-cell > strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.metadata-expand-chevron {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--muted);
+  transition: transform 0.16s ease;
+}
+
+.metadata-expand-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.metadata-process-preview,
+.metadata-job-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.metadata-process {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in oklch, var(--surface-muted) 72%, var(--surface));
+  padding: 12px 14px 14px;
+}
+
+.metadata-process > header {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.metadata-process > header strong {
+  font-size: 13px;
+}
+
+.metadata-process > header span,
+.metadata-process-empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.metadata-process-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.metadata-process-step {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  padding: 10px 12px;
+}
+
+.metadata-process-step.is-running {
+  border-color: color-mix(in oklch, var(--primary) 42%, var(--border));
+}
+
+.metadata-process-step.is-failed {
+  border-color: color-mix(in oklch, var(--danger) 36%, var(--border));
+}
+
+.metadata-process-step-main {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.metadata-process-step-main strong {
+  min-width: 0;
+  font-size: 13px;
+}
+
+.metadata-process-step-main time,
+.metadata-process-next {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.metadata-process-step-main time {
+  margin-inline-start: auto;
+}
+
+.metadata-process-step > p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 @media (max-width: 1240px) {
 
   .metadata-table-head {

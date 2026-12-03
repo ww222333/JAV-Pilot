@@ -1549,6 +1549,18 @@ export type MediaMetadataStatus =
   | 'completed'
   | 'failed'
 
+export interface MediaMetadataProcessStep {
+  id: string
+  kind: 'stage' | 'site'
+  status: 'pending' | 'running' | 'ok' | 'failed' | 'skipped'
+  stage?: string
+  action?: string
+  site_id?: string
+  site_name?: string
+  detail?: string
+  at: number
+}
+
 export interface MediaMetadataJob {
   job_id: string
   kind: MediaMetadataKind
@@ -1566,6 +1578,7 @@ export interface MediaMetadataJob {
     height?: number
     detail?: 'search_card'
   }>
+  process?: MediaMetadataProcessStep[]
   created_at: number
   updated_at: number
   can_retry: boolean
