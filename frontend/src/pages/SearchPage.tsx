@@ -42,7 +42,7 @@ import {
   type SearchSessionStatus,
   useSearchSessions,
 } from '../lib/searchSessions'
-import type { DetailPrefetchBatch, SearchKind, SearchMatch, SearchSort, SiteFilter, WorkMagnet, WorkResult } from '../types'
+import type { DetailPrefetchBatch, SearchKind, SearchMatch, SearchSort, SiteFilter, SiteSettings, WorkMagnet, WorkResult } from '../types'
 import { QuickWebDownload } from './QuickWebDownload'
 import { SearchResultCard } from './SearchResultCard'
 import { SearchSourceSummary, summarizeSources } from './SearchSourceSummary'
@@ -98,7 +98,7 @@ interface DetailTargetContext {
   match: SearchMatch
   filters: Array<[string, string]>
   contentTypes: ContentType[]
-  sites: Array<{ id: string; content_types?: Array<'jav' | 'domestic' | 'tv'> }>
+  sites: SiteSettings[]
 }
 
 export function buildDetailTarget(result: WorkResult, context: DetailTargetContext) {
