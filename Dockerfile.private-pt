@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.47
+ARG PT_VERSION=0.3.16-pt.48
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -75,7 +75,7 @@ COPY jav_pilot/web_download/runner.py /app/jav_pilot/web_download/runner.py
 COPY jav_pilot/web_download/worker_task.py /app/jav_pilot/web_download/worker_task.py
 COPY jav_pilot/maintenance/archive_migration.py /app/jav_pilot/maintenance/archive_migration.py
 
-# Corner badge on every page (including /results) so updates are obvious.
+# Keep the document title versioned; the in-app brand shows the live runtime version.
 RUN PT_VERSION="${PT_VERSION}" python - <<'PY'
 from pathlib import Path
 import os
@@ -83,38 +83,9 @@ import os
 version = os.environ["PT_VERSION"].strip()
 path = Path("/app/frontend/dist/index.html")
 text = path.read_text(encoding="utf-8")
-snippet = f"""
-<div id="jav-pilot-pt-version" title="JAV Pilot private-PT fork"
-  style="position:fixed;right:10px;bottom:10px;z-index:99999;padding:6px 10px;
-  border-radius:8px;font:12px/1.4 ui-sans-serif,system-ui,sans-serif;
-  background:rgba(15,23,42,.88);color:#e2e8f0;box-shadow:0 2px 8px rgba(0,0,0,.25)">
-  jav-pilot-pt {version}
-</div>
-<script>
-(function () {{
-  var el = document.getElementById('jav-pilot-pt-version');
-  if (!el) return;
-  fetch('/healthz', {{ credentials: 'same-origin' }})
-    .then(function (r) {{ return r.json(); }})
-    .then(function (data) {{
-      if (!data) return;
-      var app = data.app || 'jav-pilot-pt';
-      var ver = data.version || '{version}';
-      el.textContent = app + ' ' + ver;
-      document.title = 'JAV Pilot PT ' + ver;
-    }})
-    .catch(function () {{}});
-}})();
-</script>
-"""
-if "jav-pilot-pt-version" not in text:
-    if "</body>" in text:
-        text = text.replace("</body>", snippet + "</body>", 1)
-    else:
-        text += snippet
 text = text.replace("<title>JAV Pilot</title>", f"<title>JAV Pilot PT {version}</title>")
 path.write_text(text, encoding="utf-8")
-print(f"injected version badge: {version}")
+print(f"updated document title version: {version}")
 PY
 
 LABEL org.opencontainers.image.title="JAV Pilot (private PT)" \

@@ -475,6 +475,12 @@ export function AppShell() {
     queryFn: api.downloaderStatus,
     refetchInterval: 30_000,
   })
+  const runtime = useQuery({
+    queryKey: ['runtime'],
+    queryFn: api.runtime,
+    staleTime: 60_000,
+  })
+  const appVersion = String(runtime.data?.version || '').trim()
   const online = Boolean(status.data?.ok)
   const configured = Boolean(status.data?.configured)
   const serviceLabel = status.isPending
@@ -497,7 +503,10 @@ export function AppShell() {
             <Clapperboard />
           </div>
           <div>
-            <strong>JAV Pilot</strong>
+            <strong>
+              JAV Pilot
+              {appVersion ? <span className="brand-version" title={t('当前版本')}>{appVersion}</span> : null}
+            </strong>
             <span>{t('媒体管理工作台')}</span>
           </div>
         </div>
@@ -520,7 +529,10 @@ export function AppShell() {
           <div className="brand-mark" aria-hidden="true">
             <Clapperboard />
           </div>
-          <strong>JAV Pilot</strong>
+          <strong>
+            JAV Pilot
+            {appVersion ? <span className="brand-version" title={t('当前版本')}>{appVersion}</span> : null}
+          </strong>
         </div>
         <div className="mobile-header-actions">
           <LanguageSelect />

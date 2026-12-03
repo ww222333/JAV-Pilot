@@ -189,6 +189,34 @@
   color: var(--primary);
 }
 
+.settings-index-logout {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 9px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-index-logout:hover {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+.settings-index-logout:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 .settings-index svg {
   width: 17px;
   height: 17px;

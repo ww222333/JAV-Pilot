@@ -6,13 +6,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { ParserRulesEditor, siteParserErrorCount } from '../components/ParserRulesEditor'
+import { SettingsHubLayout } from '../components/SettingsHubLayout'
 import { SettingsSaveError } from '../components/SettingsSaveError'
 import { useSettingsDraft } from '../lib/settingsDraft'
 import { useToast } from '../components/ToastProvider'
-import { Button, EmptyState, Field, IconButton, InlineNotice, PageHeader, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
+import { Button, EmptyState, Field, IconButton, InlineNotice, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { errorCodeLabel } from '../lib/presentation'
 import { METADATA_PROFILES, PROFILE_LABELS, SEARCH_CAPABILITIES, isTorznabProfile, profileCapabilities } from '../lib/sources'
+import '../styles/settings.css'
 import '../styles/sites.css'
 import type {
   AppSettings,
@@ -391,7 +393,7 @@ export function SitesPage() {
 
   if (settings.isError && !draft)
     return (
-      <div className="page">
+      <SettingsHubLayout active="sites" title={t('站点与解析')} description={t('站点域名、解析规则与筛选字段')}>
         <EmptyState
           role="alert"
           title={t('无法加载站点设置')}
@@ -403,13 +405,13 @@ export function SitesPage() {
             </Button>
           }
         />
-      </div>
+      </SettingsHubLayout>
     )
   if (settings.isLoading || !draft)
     return (
-      <div className="page">
+      <SettingsHubLayout active="sites" title={t('站点与解析')} description={t('站点域名、解析规则与筛选字段')}>
         <SkeletonRows count={5} />
-      </div>
+      </SettingsHubLayout>
     )
 
   function nextSiteEditorKey() {
@@ -512,23 +514,23 @@ export function SitesPage() {
   }
 
   return (
-    <div className="page sites-page">
-      <PageHeader
-        title={t('站点与解析')}
-        description={t('站点域名、解析规则与筛选字段')}
-        actions={
-          <>
-            <StatusBadge tone="info">
-              {t('{enabledCount} / {count} 已启用', { enabledCount, count: draft.sites.length })}
-            </StatusBadge>
-            <Button variant="primary" onClick={submitDraft} disabled={save.isPending}>
-              <Save aria-hidden="true" />
-              {save.isPending ? t('保存中') : t('保存站点')}
-            </Button>
-          </>
-        }
-      />
-
+    <SettingsHubLayout
+      active="sites"
+      title={t('站点与解析')}
+      description={t('站点域名、解析规则与筛选字段')}
+      actions={
+        <>
+          <StatusBadge tone="info">
+            {t('{enabledCount} / {count} 已启用', { enabledCount, count: draft.sites.length })}
+          </StatusBadge>
+          <Button variant="primary" onClick={submitDraft} disabled={save.isPending}>
+            <Save aria-hidden="true" />
+            {save.isPending ? t('保存中') : t('保存站点')}
+          </Button>
+        </>
+      }
+    >
+      <div className="sites-page">
       <AdaptiveDisclosure title={t('首选站点与优先级')}><section className="site-priority-panel" aria-labelledby="site-priority-title">
         <header>
           <h2 id="site-priority-title">{t('首选站点与优先级')}</h2>
@@ -678,7 +680,8 @@ export function SitesPage() {
           {advancedApplying ? t('校验中') : t('应用到草稿')}
         </Button>
       </details>
-    </div>
+      </div>
+    </SettingsHubLayout>
   )
 }
 

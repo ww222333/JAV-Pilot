@@ -1,16 +1,14 @@
 import '../styles/settings.css'
 import { useIsFetching, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BellRing, Database, KeyRound, LogOut, RefreshCw, Save, ScrollText, ServerCog, Wrench } from 'lucide-react'
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { BellRing, Database, KeyRound, RefreshCw, Save, ScrollText, ServerCog, Wrench } from 'lucide-react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 
 import { LibraryPathPickerButton } from '../components/LibraryPathPicker'
+import { SettingsHubLayout } from '../components/SettingsHubLayout'
 import { useToast } from '../components/ToastProvider'
-import { Button, Field, IconButton, InlineNotice, PageHeader, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
+import { Button, Field, IconButton, InlineNotice, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
 import { api } from '../lib/api'
-import { clearAuthenticatedDetailPrefetchBatch } from '../lib/detailPrefetchSession'
-import { serviceErrorMessage } from '../lib/presentation'
-import { useSearchSessions } from '../lib/searchSessions'
 import { SourceSettings } from './SourceSettings'
 import { DiagnosticLogPanel } from './DiagnosticLogPanel'
 import { HistoryMaintenancePanel } from './HistoryMaintenancePanel'
@@ -99,10 +97,8 @@ function sectionFromHash(hash: string): SettingsSectionId {
 
 export function SettingsPage() {
   const toast = useToast()
-  const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
-  const searchSessions = useSearchSessions()
   const runtime = useQuery({ queryKey: ['runtime'], queryFn: api.runtime })
   const auth = useQuery({ queryKey: ['auth'], queryFn: api.authStatus })
   const downloader = useQuery({
@@ -124,7 +120,6 @@ export function SettingsPage() {
     confirm: '',
     username: 'admin',
   })
-  const [loggingOut, setLoggingOut] = useState(false)
 
   useEffect(() => {
     const qb = runtime.data?.config.qbittorrent
@@ -233,53 +228,7 @@ export function SettingsPage() {
     changePassword.mutate()
   }
 
-  async function logout() {
-    if (loggingOut) return
-    setLoggingOut(true)
-    try {
-      const cleanupResults = await Promise.allSettled([
-        searchSessions.clearSessions(),
-        clearAuthenticatedDetailPrefetchBatch(),
-      ])
-      const cleanupFailure = cleanupResults.find((result) => result.status === 'rejected')
-      if (cleanupFailure?.status === 'rejected') throw cleanupFailure.reason
-      await api.logout()
-      queryClient.clear()
-      navigate('/login', { replace: true })
-    } catch (error) {
-      toast.push(t('退出登录失败：{value}', { value: serviceErrorMessage(error, t('无法结束当前登录会话，请稍后重试')) }), 'error')
-    } finally {
-      setLoggingOut(false)
-    }
-  }
-
   const activeSection = sectionFromHash(location.hash)
-
-  function activateSection(sectionId: SettingsSectionId) {
-    navigate(
-      {
-        pathname: location.pathname,
-        search: location.search,
-        hash: `#${sectionId}`,
-      },
-      { replace: true },
-    )
-  }
-
-  function handleTabKeyDown(event: KeyboardEvent<HTMLAnchorElement>, sectionId: SettingsSectionId) {
-    const currentIndex = settingsSections.findIndex((section) => section.id === sectionId)
-    let nextIndex: number | null = null
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % settingsSections.length
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (currentIndex - 1 + settingsSections.length) % settingsSections.length
-    if (event.key === 'Home') nextIndex = 0
-    if (event.key === 'End') nextIndex = settingsSections.length - 1
-    if (nextIndex === null) return
-
-    event.preventDefault()
-    const nextSection = settingsSections[nextIndex].id
-    document.getElementById(`settings-tab-${nextSection}`)?.focus()
-    activateSection(nextSection)
-  }
 
   if (runtime.isLoading)
     return (
@@ -292,51 +241,17 @@ export function SettingsPage() {
   const securityFindings = auth.data?.security?.findings ?? []
   const criticalSecurityFindings = securityFindings.filter((finding) => finding.severity === 'critical').length
   return (
-    <div className="page settings-page">
-      <PageHeader
-        title={t('系统设置')}
-        description={t('下载器、访问控制、通知与系统维护')}
-        actions={
-            <><Link className="button button-secondary" to="/workflow-defaults">{t('工作流默认参数')}</Link>{auth.data?.enabled ? (
-            <Button variant="ghost" onClick={() => void logout()} disabled={loggingOut} aria-busy={loggingOut}>
-              <LogOut aria-hidden="true" />
-              {loggingOut ? t('正在退出') : t('退出登录')}
-            </Button>
-            ) : null}</>
-        }
-      />
-
+    <SettingsHubLayout
+      active={activeSection}
+      title={t('系统设置')}
+      description={t('下载器、访问控制、通知与系统维护')}
+    >
       {runtime.isError ? <InlineNotice tone="danger">{(runtime.error as Error).message}</InlineNotice> : null}
-
-      <div className="settings-layout">
-        <nav className="settings-index" aria-label={t('设置分类')} role="tablist">
-          {settingsSections.map(({ id, label, icon: Icon }) => {
-            const selected = activeSection === id
-            return (
-              <Link
-                replace
-                to={{ pathname: location.pathname, search: location.search, hash: `#${id}` }}
-                role="tab"
-                id={`settings-tab-${id}`}
-                aria-selected={selected}
-                aria-controls={id}
-                tabIndex={selected ? 0 : -1}
-                onKeyDown={(event) => handleTabKeyDown(event, id)}
-                key={id}
-              >
-                <Icon aria-hidden="true" />
-                <span>{label}</span>
-              </Link>
-            )
-          })}
-        </nav>
-
-        <div className="settings-content">
           <section
             className="settings-section"
             id="qbittorrent-settings"
             role="tabpanel"
-            aria-labelledby="settings-tab-qbittorrent-settings"
+            aria-labelledby="settings-hub-tab-qbittorrent-settings"
             hidden={activeSection !== 'qbittorrent-settings'}
           >
             <div className="settings-section-header">
@@ -742,7 +657,7 @@ export function SettingsPage() {
             className="settings-section diagnostic-logs-section"
             id="diagnostic-logs"
             role="tabpanel"
-            aria-labelledby="settings-tab-diagnostic-logs"
+            aria-labelledby="settings-hub-tab-diagnostic-logs"
             hidden={activeSection !== 'diagnostic-logs'}
           >
             <div className="settings-section-header">
@@ -756,8 +671,6 @@ export function SettingsPage() {
             </div>
             <DiagnosticLogPanel active={activeSection === 'diagnostic-logs'} />
           </section>
-        </div>
-      </div>
-    </div>
+    </SettingsHubLayout>
   )
 }

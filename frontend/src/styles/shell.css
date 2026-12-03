@@ -50,6 +50,10 @@
 }
 
 .brand strong {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
   color: var(--ink);
   font-size: 15px;
   font-weight: 750;
@@ -59,6 +63,20 @@
 .brand span {
   color: var(--sidebar-muted);
   font-size: 12px;
+}
+
+.brand-version {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
 }
 
 .primary-nav {

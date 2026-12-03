@@ -3,11 +3,11 @@ import { useMutation } from '@tanstack/react-query'
 import { Captions, Clapperboard, FileImage, History, Languages, RefreshCw, RotateCcw, Save, Search, Sparkles } from 'lucide-react'
 import { useEffect } from 'react'
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 
+import { SettingsHubLayout } from '../components/SettingsHubLayout'
 import { SettingsSaveError } from '../components/SettingsSaveError'
 import { useToast } from '../components/ToastProvider'
-import { Button, EmptyState, Field, InlineNotice, PageHeader, SkeletonRows, Toggle } from '../components/ui'
+import { Button, EmptyState, Field, InlineNotice, SkeletonRows, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { SEARCH_KIND_OPTIONS } from '../lib/searchPreferences'
 import { useSettingsDraft } from '../lib/settingsDraft'
@@ -17,7 +17,6 @@ import type { AppSettings, SearchKind, SubtitleScript, WebDownloadExistingPolicy
 import { AiTranslationSettings } from './AiTranslationSettings'
 import { t } from '../lib/i18n'
 
-import '../styles/settings.css'
 import '../styles/workflowDefaults.css'
 
 const EXISTING_POLICIES: Array<{ value: WebDownloadExistingPolicy; label: string }> = [
@@ -81,8 +80,7 @@ export function WorkflowDefaultsPage() {
 
   if (settings.isError && !draft) {
     return (
-      <div className="page">
-        <PageHeader title={t('工作流默认参数')} description={t('搜索、下载、元数据与翻译的默认行为')} />
+      <SettingsHubLayout active="workflow-defaults" title={t('工作流默认参数')} description={t('搜索、下载、元数据与翻译的默认行为')}>
         <EmptyState
           role="alert"
           title={t('无法加载默认参数')}
@@ -94,11 +92,15 @@ export function WorkflowDefaultsPage() {
             </Button>
           )}
         />
-      </div>
+      </SettingsHubLayout>
     )
   }
   if (settings.isLoading || !draft) {
-    return <div className="page"><PageHeader title={t('工作流默认参数')} description={t('搜索、下载、元数据与翻译的默认行为')} /><SkeletonRows count={6} /></div>
+    return (
+      <SettingsHubLayout active="workflow-defaults" title={t('工作流默认参数')} description={t('搜索、下载、元数据与翻译的默认行为')}>
+        <SkeletonRows count={6} />
+      </SettingsHubLayout>
+    )
   }
   const defaults = draft.workflow_defaults as WorkflowDefaults
   const searchSites = draft.sites.filter((site) => (
@@ -130,28 +132,28 @@ export function WorkflowDefaultsPage() {
   const selectedSearchSources = defaults.search.site_mode === 'all' ? searchSites.map((site) => site.id) : defaults.search.sources
 
   return (
-    <div className="page settings-page workflow-defaults-page">
-      <PageHeader
-        title={t('工作流默认参数')}
-        description={t('搜索、下载、元数据与翻译的默认行为集中在这里设置')}
-        actions={(
-          <>
-              <Link className="button button-ghost" to="/settings">{t('系统设置')}</Link>
-            <Button variant="ghost" onClick={() => void discardChanges()} disabled={!dirty || save.isPending}>
-              <RotateCcw aria-hidden="true" />
-              {t('放弃修改')}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => save.mutate({ value: draft, revision: editRevision.current, expectedRevision: loadedRevision })}
-              disabled={!dirty || save.isPending}
-            >
-              <Save aria-hidden="true" />
-              {save.isPending ? t('正在保存') : t('保存')}
-            </Button>
-          </>
-        )}
-      />
+    <SettingsHubLayout
+      active="workflow-defaults"
+      title={t('工作流默认参数')}
+      description={t('搜索、下载、元数据与翻译的默认行为集中在这里设置')}
+      actions={(
+        <>
+          <Button variant="ghost" onClick={() => void discardChanges()} disabled={!dirty || save.isPending}>
+            <RotateCcw aria-hidden="true" />
+            {t('放弃修改')}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => save.mutate({ value: draft, revision: editRevision.current, expectedRevision: loadedRevision })}
+            disabled={!dirty || save.isPending}
+          >
+            <Save aria-hidden="true" />
+            {save.isPending ? t('正在保存') : t('保存')}
+          </Button>
+        </>
+      )}
+    >
+      <div className="workflow-defaults-page">
       <InlineNotice tone="info">
         {t('各页面会记住你在当前浏览器上次使用的条件；这里的值用于第一次使用，以及在搜索页点击“恢复默认条件”时。')}
       </InlineNotice>
@@ -304,6 +306,7 @@ export function WorkflowDefaultsPage() {
           </div>
         </Section>
       </div>
-    </div>
+      </div>
+    </SettingsHubLayout>
   )
 }
