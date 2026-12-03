@@ -27,6 +27,7 @@ APP_ROUTES = {
     "/workflow-defaults",
 }
 WORK_ROUTE_RE = re.compile(r"^/works/[^/]+$")
+META_ROUTE_RE = re.compile(r"^/meta/(?:jav|domestic|tv)/[^/]+$")
 MAX_STATIC_BYTES = 16 * 1024 * 1024
 
 
@@ -35,7 +36,11 @@ class StaticFileError(RuntimeError):
 
 
 def is_app_route(path: str) -> bool:
-    return path in APP_ROUTES or bool(WORK_ROUTE_RE.fullmatch(path))
+    return (
+        path in APP_ROUTES
+        or bool(WORK_ROUTE_RE.fullmatch(path))
+        or bool(META_ROUTE_RE.fullmatch(path))
+    )
 
 
 @lru_cache(maxsize=1)

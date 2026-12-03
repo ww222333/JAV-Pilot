@@ -18,6 +18,7 @@ import {
   siteMatchesContentTypes,
   type ContentType,
 } from '../lib/contentTypes'
+import { buildMetaDetailHref } from '../lib/metaCatalog'
 import { prioritizeMetadataWorks, SEARCH_CAPABILITIES, SEARCH_PARSER_PROFILES } from '../lib/sources'
 import {
   clearSearchPreferences,
@@ -96,10 +97,11 @@ interface DetailTargetContext {
   sort: SearchSort
   match: SearchMatch
   filters: Array<[string, string]>
+  contentTypes: ContentType[]
+  sites: Array<{ id: string; content_types?: Array<'jav' | 'domestic' | 'tv'> }>
 }
 
 export function buildDetailTarget(result: WorkResult, context: DetailTargetContext) {
-  const lookupCode = result.code || result.canonical_code || ''
   const detailParams = new URLSearchParams(context.locationSearch)
   detailParams.set('result_limit', String(context.activeResultLimit))
   if (!detailParams.get('q')) {
@@ -113,22 +115,16 @@ export function buildDetailTarget(result: WorkResult, context: DetailTargetConte
     detailParams.set('match', context.match)
     context.filters.forEach(([id, value]) => detailParams.set(`filter.${id}`, value))
   }
-  if (lookupCode) detailParams.set('code', lookupCode)
-  // Record-style works (CJK drama titles) need a concrete detail URL + owner
-  // source so /api/works can rebuild without catalog-code recovery.
-  const primarySource = result.sources.find((source) => source.detail_url?.trim())
-  if (primarySource?.detail_url) {
-    detailParams.set('detail_url', primarySource.detail_url)
-    detailParams.set('source', primarySource.source_id)
-    if (result.title.trim()) detailParams.set('title', result.title.trim())
-  }
   detailParams.delete('replacement_id')
-  const detailQuery = detailParams.size ? `?${detailParams.toString()}` : ''
   const returnParams = new URLSearchParams(context.locationSearch)
   returnParams.delete('replacement_id')
   returnParams.set('result_limit', String(context.activeResultLimit))
   return {
-    href: `/works/${encodeURIComponent(result.work_id)}${detailQuery}`,
+    href: buildMetaDetailHref(result, {
+      sites: context.sites,
+      contentTypes: context.contentTypes,
+      extraParams: detailParams,
+    }),
     returnTo: `${context.locationPathname}?${returnParams.toString()}`,
   }
 }
@@ -993,6 +989,8 @@ export function SearchPage() {
       filter.id,
       filterValues[filter.id] ?? filter.default ?? '',
     ]),
+    contentTypes,
+    sites: settings.data?.settings.sites ?? [],
   }
   const detailPrefetchBatch = detailPrefetch.data
     ?? (detailPrefetchSeed?.batch_id === detailPrefetchBatchId ? detailPrefetchSeed : undefined)

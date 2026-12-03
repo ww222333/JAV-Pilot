@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.78
+ARG PT_VERSION=0.3.16-pt.79
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -21,6 +21,8 @@ COPY jav_pilot/net/http_client.py /app/jav_pilot/net/http_client.py
 COPY jav_pilot/net/network_guard.py /app/jav_pilot/net/network_guard.py
 COPY jav_pilot/core/diagnostic_log.py /app/jav_pilot/core/diagnostic_log.py
 COPY jav_pilot/api/handler.py /app/jav_pilot/api/handler.py
+COPY jav_pilot/api/static_files.py /app/jav_pilot/api/static_files.py
+COPY jav_pilot/api/routes/meta_catalog.py /app/jav_pilot/api/routes/meta_catalog.py
 COPY jav_pilot/api/routes/diagnostics.py /app/jav_pilot/api/routes/diagnostics.py
 COPY jav_pilot/api/routes/settings.py /app/jav_pilot/api/routes/settings.py
 COPY jav_pilot/api/routes/sites.py /app/jav_pilot/api/routes/sites.py
@@ -33,6 +35,7 @@ COPY jav_pilot/api/routing.py /app/jav_pilot/api/routing.py
 COPY jav_pilot/api/state.py /app/jav_pilot/api/state.py
 COPY jav_pilot/api/services/enrichment.py /app/jav_pilot/api/services/enrichment.py
 COPY jav_pilot/api/services/detail_prefetch.py /app/jav_pilot/api/services/detail_prefetch.py
+COPY jav_pilot/api/services/meta_catalog.py /app/jav_pilot/api/services/meta_catalog.py
 COPY jav_pilot/api/services/media.py /app/jav_pilot/api/services/media.py
 COPY jav_pilot/api/services/metadata_search.py /app/jav_pilot/api/services/metadata_search.py
 COPY jav_pilot/api/services/torrents.py /app/jav_pilot/api/services/torrents.py
@@ -67,6 +70,8 @@ COPY jav_pilot/indexers/aihuangdou.py /app/jav_pilot/indexers/aihuangdou.py
 COPY jav_pilot/indexers/javday_manju.py /app/jav_pilot/indexers/javday_manju.py
 COPY jav_pilot/search/engine.py /app/jav_pilot/search/engine.py
 COPY jav_pilot/search/cover_proxy.py /app/jav_pilot/search/cover_proxy.py
+COPY jav_pilot/search/meta_catalog.py /app/jav_pilot/search/meta_catalog.py
+COPY jav_pilot/maintenance/schema_contract.py /app/jav_pilot/maintenance/schema_contract.py
 COPY jav_pilot/search/rankings/__init__.py /app/jav_pilot/search/rankings/__init__.py
 COPY jav_pilot/search/rankings/common.py /app/jav_pilot/search/rankings/common.py
 COPY jav_pilot/search/rankings/javday.py /app/jav_pilot/search/rankings/javday.py

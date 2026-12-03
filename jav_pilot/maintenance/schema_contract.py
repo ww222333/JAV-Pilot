@@ -8,6 +8,10 @@ from ..search.detail_prefetch import (
     DETAIL_PREFETCH_SCHEMA_COMPONENT,
     DETAIL_PREFETCH_SCHEMA_VERSION,
 )
+from ..search.meta_catalog import (
+    META_CATALOG_SCHEMA_COMPONENT,
+    META_CATALOG_SCHEMA_VERSION,
+)
 from ..downloads.replacements import (
     SCHEMA_COMPONENT as DOWNLOAD_REPLACEMENT_SCHEMA_COMPONENT,
 )
@@ -117,6 +121,13 @@ SCHEMA_COMPONENTS = (
         "sqlite",
         DETAIL_PREFETCH_SCHEMA_VERSION,
         DETAIL_PREFETCH_SCHEMA_VERSION,
+        True,
+    ),
+    SchemaComponent(
+        META_CATALOG_SCHEMA_COMPONENT,
+        "sqlite",
+        META_CATALOG_SCHEMA_VERSION,
+        META_CATALOG_SCHEMA_VERSION,
         True,
     ),
     SchemaComponent(

@@ -1031,6 +1031,41 @@ export const api = {
     })
     return streamWork(`/api/works?${params.toString()}`, signal, onUpdate)
   },
+  metaCatalogGet: async (kind: string, key: string) => {
+    const params = new URLSearchParams({ kind, key })
+    return requestJson<{
+      ok: boolean
+      found: boolean
+      kind: string
+      key: string
+      work: WorkResult | null
+      seed: Record<string, unknown> | null
+      gaps: string[]
+      complete: boolean
+      updated_at?: number
+    }>(`/api/meta?${params.toString()}`)
+  },
+  metaCatalogSave: async (payload: {
+    kind: string
+    key: string
+    work: WorkResult
+    seed?: Record<string, unknown>
+  }) => {
+    return requestJson<{
+      ok: boolean
+      found: boolean
+      kind: string
+      key: string
+      work: WorkResult
+      seed: Record<string, unknown>
+      gaps: string[]
+      complete: boolean
+      updated_at: number
+    }>('/api/meta', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
   createDetailPrefetchBatch: async (requestId: string, workIds: string[], source = 'all') => {
     const payload = await requestJson<{ ok: boolean; batch: DetailPrefetchBatch }>(
       '/api/detail-prefetch/batches',

@@ -12,6 +12,8 @@ import { WorkProgress, InventoryStatus } from '../components/WorkStatus'
 import { WorkEditions } from '../components/WorkEditions'
 import { Button, EmptyState, InlineNotice, PageHeader, ProgressBar, SkeletonRows, StatusBadge } from '../components/ui'
 import { api, workRecoveryScope } from '../lib/api'
+import { CONTENT_TYPES, type ContentType } from '../lib/contentTypes'
+import { metaFallbackWorkId } from '../lib/metaCatalog'
 import { externalHttpUrl, formatBytes, formatEta } from '../lib/format'
 import { downloadHistorySummary } from '../lib/downloadHistory'
 import { useTranslationPreferences, useTranslations } from '../lib/translation'
@@ -397,8 +399,21 @@ function webDownloadSubmissionMessage(code: string): string {
   return t('{code} Web 下载已加入后台', { code })
 }
 
+function isMetaKind(value: string | undefined): value is ContentType {
+  return Boolean(value && (CONTENT_TYPES as readonly string[]).includes(value))
+}
+
+function seedString(seed: Record<string, unknown> | null | undefined, key: string): string {
+  const value = seed?.[key]
+  return typeof value === 'string' ? value.trim() : ''
+}
+
 export function DetailPage() {
-  const { workId = '' } = useParams()
+  const params = useParams()
+  const routeWorkId = params.workId || ''
+  const metaKind = isMetaKind(params.kind) ? params.kind : null
+  const metaKey = metaKind && params.key ? decodeURIComponent(params.key) : ''
+  const isMeta = Boolean(metaKind && metaKey)
   const location = useLocation()
   const navigationState = location.state as {
     work?: WorkResult
@@ -421,25 +436,86 @@ export function DetailPage() {
     || navigationState?.returnTo?.startsWith('/results?')
     || navigationState?.returnTo === '/downloads?view=archive'
     || navigationState?.returnTo === '/rankings'
+    || navigationState?.returnTo === '/watch'
+    || navigationState?.returnTo?.startsWith('/watch?')
     ? navigationState.returnTo
     : fallbackReturnTo
   const sourceScope = canonicalSourceScope(detailSearchParams.get('source') || 'all')
+  const [refreshNonce, setRefreshNonce] = useState(0)
+  const workId = routeWorkId || detailSearchParams.get('work_id')?.trim() || (
+    isMeta ? metaFallbackWorkId(metaKind!, metaKey) : ''
+  )
   const recoveryScope = workRecoveryScope(workId, detailSearchParams)
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
-  const detailKey = ['work', workId, lookupCode, sourceScope, recoveryScope, detailSearchParams.get('detail_url')]
+  const detailKey = isMeta
+    ? ['meta', metaKind, metaKey, refreshNonce]
+    : ['work', workId, lookupCode, sourceScope, recoveryScope, detailSearchParams.get('detail_url')]
   const detailScope = JSON.stringify(detailKey)
   const [partialWork, setPartialWork] = useState<{ scope: string; work: WorkResult } | null>(null)
   const workQuery = useQuery({
     queryKey: detailKey,
-    queryFn: ({ signal }) => api.work(workId, detailSearchParams, signal, work => {
-      if (!signal.aborted) setPartialWork({ scope: detailScope, work })
-    }),
-    enabled: Boolean(workId),
+    queryFn: async ({ signal }) => {
+      const publish = (work: WorkResult) => {
+        if (!signal.aborted) setPartialWork({ scope: detailScope, work })
+      }
+      if (!isMeta || !metaKind || !metaKey) {
+        return api.work(workId, detailSearchParams, signal, publish)
+      }
+
+      let seed: Record<string, unknown> = {}
+      const forceRefresh = refreshNonce > 0
+      if (!forceRefresh) {
+        const catalog = await api.metaCatalogGet(metaKind, metaKey)
+        if (catalog.found && catalog.complete && catalog.work) {
+          return catalog.work
+        }
+        if (catalog.seed) seed = { ...catalog.seed }
+        if (catalog.found && catalog.work) publish(catalog.work)
+      } else {
+        const catalog = await api.metaCatalogGet(metaKind, metaKey)
+        if (catalog.seed) seed = { ...catalog.seed }
+      }
+
+      const resolvedWorkId = (
+        detailSearchParams.get('work_id')?.trim()
+        || seedString(seed, 'work_id')
+        || metaFallbackWorkId(metaKind, metaKey)
+      )
+      const fetchParams = new URLSearchParams(detailSearchParams)
+      for (const key of ['code', 'title', 'source', 'detail_url', 'q', 'kind', 'match', 'sort', 'result_limit', 'page', 'page_size', 'magnets'] as const) {
+        const fromSeed = seedString(seed, key)
+        if (fromSeed && !fetchParams.get(key)) fetchParams.set(key, fromSeed)
+      }
+      if (!fetchParams.get('q')) fetchParams.set('q', metaKey)
+      if (!fetchParams.get('title')) fetchParams.set('title', metaKey)
+      if (!fetchParams.get('code') && metaKind === 'jav') fetchParams.set('code', metaKey)
+
+      const work = await api.work(resolvedWorkId, fetchParams, signal, publish)
+      const saveSeed: Record<string, unknown> = {
+        ...seed,
+        work_id: resolvedWorkId,
+        code: fetchParams.get('code') || work.code || '',
+        title: fetchParams.get('title') || work.title || metaKey,
+        source: fetchParams.get('source') || '',
+        detail_url: fetchParams.get('detail_url') || '',
+        q: fetchParams.get('q') || metaKey,
+      }
+      try {
+        await api.metaCatalogSave({ kind: metaKind, key: metaKey, work, seed: saveSeed })
+      } catch {
+        // Catalog persistence is best-effort; the page still shows the live result.
+      }
+      return work
+    },
+    enabled: isMeta ? Boolean(metaKind && metaKey) : Boolean(workId),
     placeholderData: routeWork,
-    staleTime: (query) => hasSourceError(query.state.data) ? 0 : 15 * 60_000,
-    refetchOnMount: (query) => hasSourceError(query.state.data) ? 'always' : true,
+    staleTime: (query) => {
+      if (isMeta && refreshNonce === 0 && !hasSourceError(query.state.data)) return Infinity
+      return hasSourceError(query.state.data) ? 0 : 15 * 60_000
+    },
+    refetchOnMount: (query) => hasSourceError(query.state.data) ? 'always' : (isMeta ? false : true),
     gcTime: 60 * 60_000,
     retry: false,
   })
@@ -448,11 +524,11 @@ export function DetailPage() {
     void api.recordDetailHistory({
       work_id: workId,
       code: lookupCode,
-      title: detailSearchParams.get('title')?.trim() || '',
+      title: detailSearchParams.get('title')?.trim() || metaKey || '',
       source: detailSearchParams.get('source')?.trim() || 'all',
       detail_url: detailSearchParams.get('detail_url')?.trim() || '',
     }).catch(() => undefined)
-  }, [workId, lookupCode, detailSearchParams.toString()])
+  }, [workId, lookupCode, metaKey, detailSearchParams.toString()])
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
   const [activeSourceSelection, setActiveSourceSelection] = useState({ workId: '', sourceId: '' })
   const [imageRetry, setImageRetry] = useState(0)
@@ -936,6 +1012,10 @@ export function DetailPage() {
 
   function refreshDetail() {
     setImageRetry(current => current + 1)
+    if (isMeta) {
+      setRefreshNonce((current) => current + 1)
+      return
+    }
     void workQuery.refetch()
   }
 

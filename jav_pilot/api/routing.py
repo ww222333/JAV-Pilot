@@ -56,6 +56,7 @@ GET_ROUTES: dict[str, Route] = {
         "_handle_metadata_search_session_stream", with_query=True
     ),
     "/api/works": Route("_handle_work", with_query=True),
+    "/api/meta": Route("_handle_meta_catalog_get", with_query=True),
     "/api/detail-prefetch/batches": Route(
         "_handle_detail_prefetch_batches", with_query=True
     ),
@@ -200,6 +201,7 @@ POST_ROUTES: dict[str, Route] = {
     "/api/library/action": Route("_handle_media_library_action"),
     "/api/search/cancel": Route("_handle_search_cancel"),
     "/api/search/sessions": Route("_handle_metadata_search_session_create"),
+    "/api/meta": Route("_handle_meta_catalog_save"),
     "/api/detail-prefetch/batches": Route("_handle_detail_prefetch_batch_create"),
     "/api/detail-prefetch/batches/action": Route(
         "_handle_detail_prefetch_batch_action"

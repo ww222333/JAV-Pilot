@@ -22,6 +22,8 @@ import { t } from '../lib/i18n'
 import { serverText } from '../lib/serverTexts'
 import { useRankingCategories } from '../lib/rankingCategories'
 import { watchHref } from '../lib/watching'
+import { metaCatalogPath } from '../lib/metaCatalog'
+import type { ContentType } from '../lib/contentTypes'
 
 import '../styles/rankings.css'
 
@@ -50,20 +52,47 @@ function directSource(item: RankingItem, enabled: string[]): string | null {
     && ['javbus', 'javdb', 'fc2', 'fanza', 'mgs', 'avbase', 'fc2db'].includes(source) ? source : null
 }
 
-function detailHref(item: RankingItem, enabled: string[]): string | null {
-  if (!item.work_id) return null
-  const source = directSource(item, enabled)
-  if (!item.code && !source) return null
+function rankingMetaKind(item: RankingItem, boardId: string | undefined): ContentType {
+  if (boardId?.startsWith('manju') || item.source_id === 'ranking-manju') return 'tv'
+  return 'jav'
+}
+
+function rankingOwnerSource(item: RankingItem, boardId: string | undefined, enabled: string[]): string | null {
+  const direct = directSource(item, enabled)
+  if (direct) return direct
+  if (item.detail_source && item.detail_url && enabled.includes(item.detail_source)) {
+    return item.detail_source
+  }
+  if (item.source_id === 'ranking-javday' && item.detail_url) return 'javday'
+  const boardOwners: Record<string, string> = {
+    manju_javday: 'javday',
+    manju_huangdou: 'aihuangdou',
+    manju_huangguo: 'huangguoai',
+    manju_crdj91: 'crdj91',
+  }
+  // Manju boards already know their site; do not require it in the search-source filter.
+  if (boardId && boardOwners[boardId] && item.detail_url) return boardOwners[boardId]
+  return null
+}
+
+function detailHref(item: RankingItem, enabled: string[], boardId: string | undefined): string | null {
+  if (!item.work_id && !item.code && !item.title) return null
+  const owner = rankingOwnerSource(item, boardId, enabled)
+  const manjuOrWatch = item.source_id === 'ranking-manju' || item.source_id === 'ranking-javday'
+  if (!item.code && !owner && !manjuOrWatch) return null
+  const kind = rankingMetaKind(item, boardId)
+  const key = (kind === 'jav' ? (item.code || item.title) : (item.title || item.code || '')).trim()
+  if (!key) return null
   const params = new URLSearchParams()
+  if (item.work_id) params.set('work_id', item.work_id)
   if (item.code) params.set('code', item.code)
   if (item.title) params.set('title', item.title)
-  if (source && item.detail_url) {
-    // Paired with detail_url, source identifies the seed link's owner.
-    // The detail endpoint discovers the work across all enabled search sites.
-    params.set('source', source)
+  params.set('q', item.title || item.code || key)
+  if (owner && item.detail_url) {
+    params.set('source', owner)
     params.set('detail_url', item.detail_url)
   }
-  return `/works/${encodeURIComponent(item.work_id)}?${params.toString()}`
+  return `${metaCatalogPath(kind, key)}?${params.toString()}`
 }
 
 /** Online-watch boards (e.g. JAVDAY) often list title-only cards without a catalog code. */
@@ -494,7 +523,7 @@ export function RankingsPage() {
               )
             }
             const translated = translation.preferences.enabled ? titles.translate(item.title) : null
-            const detailLink = detailHref(item, searchSources)
+            const detailLink = detailHref(item, searchSources, board?.id)
             const watchLink = onlineWatchHref(item)
             const primaryLink = detailLink || watchLink
             // Title-only JAVDAY cards have no catalog code; use the name in the code slot.

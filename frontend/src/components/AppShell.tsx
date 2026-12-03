@@ -427,8 +427,8 @@ export function AppShell() {
     try { localStorage.setItem('jav-pilot-navigation-collapsed', String(next)) } catch { /* Storage is optional. */ }
     setNavigationCollapsed(next)
   }
-  const activeGroup = navigationGroups.find(group => group.items.some(item => isItemActive(item.to, location.pathname, location.pathname === '/search' || location.pathname === '/results' || location.pathname.startsWith('/works/'))))
-  const activeItem = activeGroup?.items.find(item => isItemActive(item.to, location.pathname, location.pathname === '/search' || location.pathname === '/results' || location.pathname.startsWith('/works/')))
+  const activeGroup = navigationGroups.find(group => group.items.some(item => isItemActive(item.to, location.pathname, location.pathname === '/search' || location.pathname === '/results' || location.pathname.startsWith('/works/') || location.pathname.startsWith('/meta/'))))
+  const activeItem = activeGroup?.items.find(item => isItemActive(item.to, location.pathname, location.pathname === '/search' || location.pathname === '/results' || location.pathname.startsWith('/works/') || location.pathname.startsWith('/meta/')))
   const mainContentRef = useRef<HTMLElement | null>(null)
   const latestResultsUrlRef = useRef('/search')
   const currentUrl = `${location.pathname}${location.search}${location.hash}`
@@ -469,6 +469,7 @@ export function AppShell() {
   const searchActive = location.pathname === '/search'
     || location.pathname === '/results'
     || location.pathname.startsWith('/works/')
+    || location.pathname.startsWith('/meta/')
   const routeAnnouncement = useRouteLifecycle(mainContentRef)
   const status = useQuery({
     queryKey: ['downloader-status'],

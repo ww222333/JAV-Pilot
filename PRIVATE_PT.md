@@ -43,3 +43,7 @@ volumes:
 `ghcr.io/ww222333/jav-pilot-pt:0.3.16-pt.22`
 
 页面右下角显示 `jav-pilot-pt 0.3.16-pt.22` 即为本分支。
+
+## 商品详情库
+
+搜索 / 排行榜 / 历史的「查看详情」进入 /meta/{jav|domestic|tv}/{key}。同一番号共用一条持久化详情（SQLite meta_catalog.sqlite3）；已完整的记录直接读库，缺字段才补全，点「刷新详情」才强制重拉。旧 /works/... 路由仍可用。

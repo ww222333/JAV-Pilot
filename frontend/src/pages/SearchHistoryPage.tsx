@@ -111,11 +111,18 @@ export function SearchHistoryPage() {
           return
         }
         const routeParams = new URLSearchParams()
+        routeParams.set('work_id', workId)
         for (const key of ['code', 'title', 'source', 'detail_url']) {
           const value = text(item.params[key])
           if (value) routeParams.set(key, value)
         }
-        navigate(`/works/${encodeURIComponent(workId)}${routeParams.size ? `?${routeParams.toString()}` : ''}`)
+        const code = text(item.params.code)
+        const title = text(item.params.title) || item.query
+        const source = text(item.params.source)
+        const manju = ['huangguoai', 'huangguodrama', 'crdj91', 'aihuangdou', 'javday-manju'].includes(source)
+        const kind = manju ? 'tv' : 'jav'
+        const key = (kind === 'jav' ? (code || title) : (title || code)).trim() || workId
+        navigate(`/meta/${kind}/${encodeURIComponent(key)}${routeParams.size ? `?${routeParams.toString()}` : ''}`)
         return
       }
       const params = item.params

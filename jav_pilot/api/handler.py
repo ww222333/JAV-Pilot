@@ -17,6 +17,7 @@ from .routes.library import MediaLibraryRoutes
 from .routes.local_playback import LocalPlaybackRoutes
 from .routes.playback_history import PlaybackHistoryRoutes
 from .routes.media_metadata import MediaMetadataRoutes
+from .routes.meta_catalog import MetaCatalogRoutes
 from .routes.metadata_search import MetadataSearchRoutes
 from .routes.notifications import NotificationRoutes
 from .routes.replacements import DownloadReplacementRoutes
@@ -50,6 +51,7 @@ class JavPilotHandler(
     HistoryRoutes,
     MediaLibraryRoutes,
     MediaMetadataRoutes,
+    MetaCatalogRoutes,
     MetadataSearchRoutes,
     NotificationRoutes,
     ResourceSearchRoutes,

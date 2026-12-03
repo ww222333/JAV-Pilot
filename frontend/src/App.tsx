@@ -123,6 +123,7 @@ export default function App() {
             <Route path="/search" element={lazyRoute(<SearchPage />)} />
             <Route path="/results" element={lazyRoute(<SearchPage />)} />
             <Route path="/works/:workId" element={lazyRoute(<DetailPage />)} />
+            <Route path="/meta/:kind/:key" element={lazyRoute(<DetailPage />)} />
             <Route path="/search-history" element={lazyRoute(<SearchHistoryPage />)} />
             <Route path="/rankings" element={lazyRoute(<RankingsPage />)} />
             <Route path="/watch" element={lazyRoute(<WatchPage />)} />
