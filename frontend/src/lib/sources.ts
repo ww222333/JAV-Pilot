@@ -1,12 +1,30 @@
 import type { SiteCapability, WorkResult } from '../types'
 import { t } from './i18n'
 
-export const METADATA_PROFILES = ['javbus', 'javdb', 'fc2', 'fanza', 'mgs', 'avbase', 'fc2db'] as const
+export const METADATA_PROFILES = [
+  'javbus',
+  'javdb',
+  'fc2',
+  'fanza',
+  'mgs',
+  'avbase',
+  'fc2db',
+  'huangguoai',
+  'huangguodrama',
+  'crdj91',
+  'aihuangdou',
+  'javday-manju',
+] as const
 export const SEARCH_PARSER_PROFILES = new Set<string>([...METADATA_PROFILES, 'torznab', 'torznab-private'])
 export const SEARCH_CAPABILITIES: SiteCapability[] = ['metadata_search', 'metadata_detail', 'torrent_search']
 export const PROFILE_LABELS: Record<string, string> = {
   javbus: 'JavBus', javdb: 'JavDB', fc2: t('FC2（AVSOX + 官方 + PPV DataBank）'),
   fanza: 'FANZA', mgs: 'MGS', avbase: 'AVBase', fc2db: 'FC2DB',
+  huangguoai: '黄果短剧',
+  huangguodrama: '黄果短剧库',
+  crdj91: '91成人短剧',
+  aihuangdou: '黄豆短剧',
+  'javday-manju': 'JAVDAY漫剧',
   torznab: t('Torznab 种子索引'),
   'torznab-private': t('私有 PT 索引'),
 }
