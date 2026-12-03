@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.72
+ARG PT_VERSION=0.3.16-pt.73
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -68,6 +68,7 @@ COPY jav_pilot/search/engine.py /app/jav_pilot/search/engine.py
 COPY jav_pilot/search/cover_proxy.py /app/jav_pilot/search/cover_proxy.py
 COPY jav_pilot/search/rankings/__init__.py /app/jav_pilot/search/rankings/__init__.py
 COPY jav_pilot/search/rankings/javday.py /app/jav_pilot/search/rankings/javday.py
+COPY jav_pilot/search/rankings/manju.py /app/jav_pilot/search/rankings/manju.py
 COPY jav_pilot/sites/probe_adapters.py /app/jav_pilot/sites/probe_adapters.py
 COPY jav_pilot/sites/smoke_adapters.py /app/jav_pilot/sites/smoke_adapters.py
 COPY jav_pilot/torrent/qbittorrent.py /app/jav_pilot/torrent/qbittorrent.py

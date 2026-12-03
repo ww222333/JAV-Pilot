@@ -14,11 +14,11 @@ from .common import MAX_ITEMS, Item, RankingError, RankingRequest, work_item
 SOURCE_ID = "ranking-javday"
 _MAX_PAGES = 5
 
-# Skip the mixed homepage; keep the explicit nav categories.
+# Skip the mixed homepage and manju-only AI face-swap (that feed lives on 漫剧榜).
 CATEGORIES: tuple[tuple[str, str], ...] = tuple(
     (section_id, label)
     for section_id, label, _path in SECTIONS
-    if section_id != "home"
+    if section_id not in {"home", "aiav"}
 )
 
 

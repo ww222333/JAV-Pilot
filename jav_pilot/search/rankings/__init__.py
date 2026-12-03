@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Any
 
-from . import fanza, fc2, javday, javdb, javmenu, mgs, netflav, studios
+from . import fanza, fc2, javday, javdb, javmenu, manju, mgs, netflav, studios
 from .common import Board, Option, RankingError, RankingRequest
 
 __all__ = ["RankingError", "RankingRequest", "fetch_ranking", "ranking_boards"]
@@ -89,6 +89,21 @@ BOARDS: tuple[Board, ...] = (
         fetch=javday.works,
         scope=javday.javday_scope,
         note="按 JAVDAY 分类页的站点顺序展示，相当于各分类最新榜。",
+    ),
+    Board(
+        id="manju",
+        label="漫剧",
+        group="works",
+        item_kind="work",
+        source="漫剧",
+        periods=(Option("latest", "最新"),),
+        categories=tuple(
+            Option(category_id, label)
+            for category_id, label, _provider, _section in manju.CATEGORIES
+        ),
+        fetch=manju.works,
+        scope=manju.manju_scope,
+        note="短剧 / 漫剧相关榜单；AI 换脸来自 JAVDAY 分类页。",
     ),
     Board(
         id="netflav", label="Netflav", group="works", item_kind="work", source="Netflav",
