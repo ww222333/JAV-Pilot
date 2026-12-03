@@ -9,7 +9,7 @@ from urllib.parse import quote, urlsplit
 from jav_pilot.core.models import SearchBounds, SearchResult, SourceDetails
 from jav_pilot.net.http_client import FetchError
 
-from .manju_common import pick_exact_title, query_titles, titles_match
+from .manju_common import pick_exact_title, pick_manju_cover, query_titles, titles_match
 from .metadata_catalog import (
     MetadataCatalogIndexer,
     metadata_result,
@@ -56,6 +56,7 @@ class HuangguoaiIndexer(MetadataCatalogIndexer):
             if not title:
                 continue
             target = f"{self.base_url}/video/{site_id}/"
+            cover = pick_manju_cover(hit.get("cover"))
             result = metadata_result(
                 source_id=self.source_id,
                 provider=self.name,
@@ -63,6 +64,7 @@ class HuangguoaiIndexer(MetadataCatalogIndexer):
                 code=title,
                 title=title,
                 resolved=False,
+                images=[("cover", cover)] if cover else (),
                 extra={"external_id": str(site_id)},
             )
             results = (result,)
@@ -104,7 +106,7 @@ class HuangguoaiIndexer(MetadataCatalogIndexer):
         if episode_count > 0:
             note = f"全{episode_count}集" if detail.get("is_finished") else f"更新至{episode_count}集"
             plot = f"{note}。{plot}" if plot else note
-        # Encrypted CDN covers are skipped; metadata still usable without images.
+        cover = pick_manju_cover(detail.get("cover"), result.metadata.get("cover"))
         details = SourceDetails(
             title=title,
             release_date=release_date(detail.get("created_at")),
@@ -121,7 +123,7 @@ class HuangguoaiIndexer(MetadataCatalogIndexer):
             title=title,
             details=details,
             description=plot,
-            images=(),
+            images=[("cover", cover)] if cover else (),
             extra={"external_id": match.group(1)},
         )
 

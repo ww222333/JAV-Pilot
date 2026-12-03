@@ -28,12 +28,16 @@ def test_manju_sites_are_domestic_only() -> None:
 
 def test_huangguoai_search_requires_exact_title(monkeypatch: pytest.MonkeyPatch) -> None:
     indexer = HuangguoaiIndexer()
+    cover = (
+        "https://pic.qnlycc.cn/upload_01/upload/20260924/"
+        "2026092411173970764.jpg?auth_key=abc"
+    )
     payload = {
         "status": 1,
         "data": {
             "items": [
                 {"id": 1, "title": "高三爱情故事续"},
-                {"id": 2, "title": "高三爱情故事"},
+                {"id": 2, "title": "高三爱情故事", "cover": cover},
             ]
         },
     }
@@ -47,6 +51,7 @@ def test_huangguoai_search_requires_exact_title(monkeypatch: pytest.MonkeyPatch)
     assert len(results) == 1
     assert results[0].code == "高三爱情故事"
     assert results[0].url.endswith("/video/2/")
+    assert results[0].metadata.get("cover") == cover
 
     payload["data"]["items"] = [{"id": 1, "title": "高三爱情故事续"}]
     assert indexer.search("高三爱情故事", _bounds()) == ()
@@ -67,7 +72,7 @@ def test_huangguodrama_parses_rsc_and_exact_match(monkeypatch: pytest.MonkeyPatc
 
 def test_crdj91_prefers_duanju_path(monkeypatch: pytest.MonkeyPatch) -> None:
     indexer = Crdj91Indexer()
-    html = (
+    search_html = (
         '<a class="card" href="https://91crdjai.com/manju/slug-a/" '
         'data-track-item-name="少妇白洁"></a>'
         '<a class="card" href="https://91crdjai.com/duanju/slug-b/" '
@@ -75,24 +80,54 @@ def test_crdj91_prefers_duanju_path(monkeypatch: pytest.MonkeyPatch) -> None:
         '<a class="card" href="https://91crdjai.com/xiaoshuo/slug-c/" '
         'data-track-item-name="少妇白洁"></a>'
     )
-    monkeypatch.setattr(indexer, "_fetch", lambda url, bounds, **kwargs: html)
+    cover = (
+        "https://pic.qnlycc.cn/upload_01/upload/20260828/"
+        "2026082822310854728.jpg?auth_key=abc"
+    )
+    detail_html = (
+        '<html><head><meta property="og:title" content="少妇白洁">'
+        f'<meta property="og:image" content="https://expose.eisees.com/x.jpg?auth=1">'
+        f'<script>var x="{cover}"</script></head>'
+        "<body><h1>少妇白洁</h1></body></html>"
+    )
+
+    def fake_fetch(url: str, bounds, **kwargs):
+        return detail_html if "/duanju/" in url else search_html
+
+    monkeypatch.setattr(indexer, "_fetch", fake_fetch)
     results = indexer.search("少妇白洁", _bounds())
     assert len(results) == 1
     assert "/duanju/slug-b/" in results[0].url
+    assert results[0].metadata.get("cover") == cover
 
 
 def test_aihuangdou_search_hits(monkeypatch: pytest.MonkeyPatch) -> None:
     indexer = AihuangdouIndexer()
-    html = (
+    search_html = (
         '<a class="poster-link" href="/drama/99/" '
         'data-track-item-name="高三爱情故事"></a>'
         '<a class="poster-link" href="/drama/100/" '
         'data-track-item-name="高三恋爱故事"></a>'
     )
-    monkeypatch.setattr(indexer, "_fetch", lambda url, bounds, **kwargs: html)
+    cover = (
+        "https://pic.qnlycc.cn/upload_01/upload/20260828/"
+        "2026082822310854728.jpg?auth_key=abc"
+    )
+    detail_html = (
+        '<html><head><meta property="og:title" content="高三爱情故事">'
+        f'<meta property="og:image" content="https://expose.eisees.com/x.jpg?auth=1">'
+        f"<script>{cover}</script></head>"
+        "<body><h1>高三爱情故事</h1></body></html>"
+    )
+
+    def fake_fetch(url: str, bounds, **kwargs):
+        return detail_html if "/drama/99/" in url else search_html
+
+    monkeypatch.setattr(indexer, "_fetch", fake_fetch)
     results = indexer.search("高三爱情故事", _bounds())
     assert len(results) == 1
     assert results[0].url.endswith("/drama/99/")
+    assert results[0].metadata.get("cover") == cover
     assert indexer.search("不存在的剧", _bounds()) == ()
 
 

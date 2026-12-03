@@ -109,12 +109,37 @@ def absolute_url(base: str, url: object) -> str:
     return urljoin(base.rstrip("/") + "/", value.lstrip("/"))
 
 
+_MANJU_CDN_COVER_RE = re.compile(
+    r"https://pic\.qnlycc\.cn/upload_01/upload/\d{8}/[^\"'\\\s<>]+\.(?:jpe?g|png|webp)(?:\?[^\"'\\\s<>]*)?",
+    re.I,
+)
+
+
+def pick_manju_cover(*candidates: object, html: str = "") -> str:
+    """Prefer the signed pic.qnlycc.cn cover; og:image on expose.* is often empty."""
+    ordered: list[str] = []
+    for candidate in candidates:
+        value = str(candidate or "").strip().replace("&#34;", "").replace("&quot;", "")
+        if value:
+            ordered.append(value)
+    ordered.extend(_MANJU_CDN_COVER_RE.findall(html or ""))
+    preferred = ""
+    fallback = ""
+    for value in ordered:
+        if "pic.qnlycc.cn" in value and not preferred:
+            preferred = value
+        elif value.startswith("http") and not fallback:
+            fallback = value
+    return preferred or fallback
+
+
 __all__ = [
     "absolute_url",
     "clean_drama_title",
     "cjk_title_key",
     "has_cjk",
     "pick_exact_title",
+    "pick_manju_cover",
     "query_titles",
     "title_key",
     "titles_match",

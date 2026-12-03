@@ -5,10 +5,12 @@ import pytest
 from jav_pilot.indexers.manju_common import (
     clean_drama_title,
     pick_exact_title,
+    pick_manju_cover,
     query_titles,
     title_key,
     titles_match,
 )
+from jav_pilot.indexers.metadata_catalog import image_url_allowed
 
 
 @pytest.mark.parametrize(
@@ -65,3 +67,58 @@ def test_pick_exact_title_rejects_near_miss_and_prefers_duanju() -> None:
     )
     assert picked == ("duanju", "b", "高三爱情故事")
     assert title_key("高三·爱情故事") == title_key("高三爱情故事")
+
+
+@pytest.mark.parametrize(
+    ("candidates", "html", "expected_host"),
+    [
+        (
+            ("https://expose.eisees.com/upload_01/upload/20260828/a.jpg?auth=1",),
+            'https://pic.qnlycc.cn/upload_01/upload/20260828/2026082822310854728.jpg?auth_key=abc',
+            "pic.qnlycc.cn",
+        ),
+        (
+            ("https://pic.qnlycc.cn/upload_01/upload/20260924/x.jpg?auth_key=1",),
+            "",
+            "pic.qnlycc.cn",
+        ),
+        (("",), "", ""),
+    ],
+)
+def test_pick_manju_cover_prefers_qnlycc(
+    candidates: tuple[str, ...], html: str, expected_host: str
+) -> None:
+    cover = pick_manju_cover(*candidates, html=html)
+    if not expected_host:
+        assert cover == ""
+    else:
+        assert expected_host in cover
+
+
+@pytest.mark.parametrize(
+    ("profile", "url", "ok"),
+    [
+        (
+            "huangguoai",
+            "https://pic.qnlycc.cn/upload_01/upload/20260924/2026092411173970764.jpg?auth_key=1",
+            True,
+        ),
+        (
+            "crdj91",
+            "https://pic.qnlycc.cn/upload_01/upload/20260828/2026082822310854728.jpg?auth_key=1",
+            True,
+        ),
+        (
+            "aihuangdou",
+            "https://expose.eisees.com/upload_01/upload/20260828/a.jpg?auth=1",
+            False,
+        ),
+        (
+            "huangguoai",
+            "https://evil.example/upload_01/upload/20260924/x.jpg",
+            False,
+        ),
+    ],
+)
+def test_manju_cdn_image_allowlist(profile: str, url: str, ok: bool) -> None:
+    assert image_url_allowed(profile, url, "https://huangguoai.com") is ok

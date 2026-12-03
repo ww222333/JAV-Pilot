@@ -9,7 +9,7 @@ from urllib.parse import quote, urlsplit
 from jav_pilot.core.models import SearchBounds, SearchResult, SourceDetails
 from jav_pilot.net.http_client import FetchError
 
-from .manju_common import absolute_url, pick_exact_title, query_titles, titles_match
+from .manju_common import absolute_url, pick_exact_title, pick_manju_cover, query_titles, titles_match
 from .metadata_catalog import (
     MetadataCatalogIndexer,
     document,
@@ -59,8 +59,8 @@ class AihuangdouIndexer(MetadataCatalogIndexer):
                 resolved=False,
                 extra={"external_id": drama_id},
             )
-            results = (result,)
-            return self.enrich_results(results, bounds) if bounds.fetch_magnets else results
+            # Detail page carries the signed CDN cover; always resolve one hit.
+            return self.enrich_results((result,), bounds)
         return ()
 
     def resolve(self, result: SearchResult, bounds: SearchBounds) -> SearchResult:
@@ -79,7 +79,10 @@ class AihuangdouIndexer(MetadataCatalogIndexer):
         )
         if not title or not titles_match(title, preferred or title):
             raise FetchError("aihuangdou detail identity does not match")
-        cover = absolute_url(self.base_url, meta(soup, "og:image"))
+        cover = pick_manju_cover(
+            absolute_url(self.base_url, meta(soup, "og:image")),
+            html=html,
+        )
         plot = text(meta(soup, "og:description"), 12000) or text(ld.get("description"), 12000)
         tags = self._tags(html)
         if not tags and isinstance(ld.get("genre"), list):

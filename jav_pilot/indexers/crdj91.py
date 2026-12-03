@@ -9,7 +9,7 @@ from urllib.parse import quote, urlsplit
 from jav_pilot.core.models import SearchBounds, SearchResult, SourceDetails
 from jav_pilot.net.http_client import FetchError
 
-from .manju_common import absolute_url, pick_exact_title, query_titles, titles_match
+from .manju_common import absolute_url, pick_exact_title, pick_manju_cover, query_titles, titles_match
 from .metadata_catalog import (
     MetadataCatalogIndexer,
     document,
@@ -64,8 +64,8 @@ class Crdj91Indexer(MetadataCatalogIndexer):
                 resolved=False,
                 extra={"external_id": slug, "kind": kind},
             )
-            results = (result,)
-            return self.enrich_results(results, bounds) if bounds.fetch_magnets else results
+            # Detail page carries the signed CDN cover; always resolve one hit.
+            return self.enrich_results((result,), bounds)
         return ()
 
     def resolve(self, result: SearchResult, bounds: SearchBounds) -> SearchResult:
@@ -94,11 +94,12 @@ class Crdj91Indexer(MetadataCatalogIndexer):
         plot = text(ld.get("description"), 12000) or self._plot(html) or text(
             meta(soup, "og:description"), 12000
         )
-        cover = text(ld.get("image")) or absolute_url(
-            self.base_url, meta(soup, "og:image")
+        cover = pick_manju_cover(
+            text(ld.get("image")),
+            absolute_url(self.base_url, meta(soup, "og:image")),
+            self._cover_from_image_object(html),
+            html=html,
         )
-        if not cover:
-            cover = self._cover_from_image_object(html)
         release = text(ld.get("release")) or self._release(html)
         episode_count = ld.get("episode_count")
         if not isinstance(episode_count, int):
