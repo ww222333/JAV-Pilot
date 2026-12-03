@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type LucideIcon, type ReactNode } from 'react'
+import { type LucideIcon } from 'lucide-react'
+import { type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import { t } from '../lib/i18n'
