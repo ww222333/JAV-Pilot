@@ -1692,7 +1692,19 @@ export type MediaMetadataReviewFieldName =
   | 'tags'
   | 'description'
 
-export type MetadataSourceId = 'javbus' | 'javdb' | 'fc2' | 'fanza' | 'mgs' | 'avbase' | 'fc2db'
+export type MetadataSourceId =
+  | 'javbus'
+  | 'javdb'
+  | 'fc2'
+  | 'fanza'
+  | 'mgs'
+  | 'avbase'
+  | 'fc2db'
+  | 'huangguoai'
+  | 'huangguodrama'
+  | 'crdj91'
+  | 'aihuangdou'
+  | 'javday-manju'
 export type MediaMetadataReviewSource = 'nfo' | MetadataSourceId | 'missav' | 'custom'
 export type MediaMetadataReviewImageKind = 'portrait' | 'landscape'
 export type MediaMetadataReviewValue = string | number | string[] | null
