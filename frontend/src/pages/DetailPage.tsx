@@ -12,7 +12,7 @@ import { WorkProgress, InventoryStatus } from '../components/WorkStatus'
 import { WorkEditions } from '../components/WorkEditions'
 import { Button, EmptyState, InlineNotice, PageHeader, ProgressBar, SkeletonRows, StatusBadge } from '../components/ui'
 import { api, workRecoveryScope } from '../lib/api'
-import { CONTENT_TYPES, type ContentType } from '../lib/contentTypes'
+import { CONTENT_TYPE_OPTIONS, CONTENT_TYPES, type ContentType } from '../lib/contentTypes'
 import { metaFallbackWorkId } from '../lib/metaCatalog'
 import { externalHttpUrl, formatBytes, formatEta } from '../lib/format'
 import { downloadHistorySummary } from '../lib/downloadHistory'
@@ -1047,6 +1047,9 @@ export function DetailPage() {
     || work.sources.map((source) => source.description?.trim()).find(Boolean)
     || ''
   )
+  const metaTypeLabel = metaKind
+    ? t(CONTENT_TYPE_OPTIONS.find((option) => option.value === metaKind)?.label || metaKind)
+    : null
   // Only allocate a second slot when the metadata describes a separate backdrop.
   const hasBackdrop = artworkReady.some(source => source.images.some(image => image.kind === 'backdrop'))
     && (Boolean(work.cover) || artworkReady.some(source => source.images.some(image => image.kind === 'cover')))
@@ -1055,9 +1058,10 @@ export function DetailPage() {
       <BackLink fallback={returnTo} />
       <PageHeader
         title={displayCode}
-        description={t('聚合作品详情')}
+        description={metaTypeLabel ? t('{type} · 商品详情库', { type: metaTypeLabel }) : t('聚合作品详情')}
         actions={
           <>
+            {metaTypeLabel ? <StatusBadge tone="neutral">{metaTypeLabel}</StatusBadge> : null}
             <WatchLink
               code={displayCode}
               resources="#work-magnets-title"
