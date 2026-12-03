@@ -87,9 +87,9 @@ SEARCH_TOTAL_SLOTS = threading.BoundedSemaphore(value=4)
 # several details in quick succession. Keep the request queue large enough to
 # absorb that burst while the cover proxy's per-origin limiter bounds upstream
 # concurrency.
-# Global in-flight cover fetches. Watch/rankings grids open many thumbs; 8
-# made manju boards feel stuck behind the per-origin queue and 10s timeouts.
-COVER_SLOTS = threading.BoundedSemaphore(value=24)
+# Global in-flight cover fetches. Keep below the point where parallel manju
+# AES decrypts saturate a CPU core on listing pages.
+COVER_SLOTS = threading.BoundedSemaphore(value=12)
 COVER_REQUEST_SLOTS = threading.BoundedSemaphore(value=96)
 
 

@@ -51,10 +51,9 @@ MAX_COVER_BYTES = 5 * 1024 * 1024
 DEFAULT_COVER_TIMEOUT_SECONDS = 10.0
 MAX_COVER_ATTEMPTS = 2
 COVER_RETRY_DELAY_SECONDS = 0.1
-# Listing pages (watch / rankings) open dozens of thumbs at once; keep this
-# modest so one CDN cannot starve the process, but high enough that a board
-# of 40 cards is not stuck behind a 2-wide queue for minutes.
-COVER_ORIGIN_CONCURRENCY = 6
+# Listing pages open many thumbs; keep concurrency modest. Manju covers also
+# run pure-Python AES decrypt — too many parallel decrypts pin a CPU core.
+COVER_ORIGIN_CONCURRENCY = 3
 COVER_ORIGIN_QUEUE_TIMEOUT_SECONDS = 10.0
 _sleep = time.sleep
 
@@ -63,6 +62,14 @@ _ORIGIN_LIMITERS: OrderedDict[tuple[str, str, int], threading.BoundedSemaphore] 
     OrderedDict()
 )
 _ORIGIN_LIMITERS_LOCK = threading.Lock()
+
+# Decrypted manju covers by URL. Avoids re-running AES when the same thumb is
+# requested again within the process (browser cache helps only after first ok).
+_MAX_DECRYPT_CACHE_ENTRIES = 256
+_MAX_DECRYPT_CACHE_BYTES = 48 * 1024 * 1024
+_DECRYPT_CACHE: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+_DECRYPT_CACHE_BYTES = 0
+_DECRYPT_CACHE_LOCK = threading.Lock()
 
 _RASTER_IMAGE_TYPES = frozenset(
     {
@@ -280,6 +287,19 @@ def open_cover(
 
 def _decrypt_manju_cover_stream(stream: CoverStream) -> CoverStream:
     """Read CDN ciphertext (or plain image) and return a BytesIO image stream."""
+    cache_key = stream.source_url
+    with _DECRYPT_CACHE_LOCK:
+        cached = _DECRYPT_CACHE.get(cache_key)
+        if cached is not None:
+            _DECRYPT_CACHE.move_to_end(cache_key)
+            plain, content_type = cached
+            return CoverStream(
+                response=io.BytesIO(plain),
+                content_type=content_type,
+                source_url=stream.source_url,
+                content_length=len(plain),
+                max_bytes=stream.max_bytes,
+            )
     try:
         body = b"".join(stream.iter_chunks())
     finally:
@@ -288,6 +308,7 @@ def _decrypt_manju_cover_stream(stream: CoverStream) -> CoverStream:
     decrypted = maybe_decrypt_manju_cover(body, host=host)
     if decrypted is not None:
         plain, content_type = decrypted
+        _remember_decrypted_cover(cache_key, plain, content_type)
         return CoverStream(
             response=io.BytesIO(plain),
             content_type=content_type,
@@ -304,6 +325,28 @@ def _decrypt_manju_cover_stream(stream: CoverStream) -> CoverStream:
             max_bytes=stream.max_bytes,
         )
     raise CoverUpstreamError("cover upstream did not return a supported raster image")
+
+
+def _remember_decrypted_cover(url: str, body: bytes, content_type: str) -> None:
+    global _DECRYPT_CACHE_BYTES
+    size = len(body)
+    if size <= 0 or size > _MAX_DECRYPT_CACHE_BYTES:
+        return
+    with _DECRYPT_CACHE_LOCK:
+        existing = _DECRYPT_CACHE.pop(url, None)
+        if existing is not None:
+            _DECRYPT_CACHE_BYTES -= len(existing[0])
+        while (
+            _DECRYPT_CACHE
+            and (
+                len(_DECRYPT_CACHE) >= _MAX_DECRYPT_CACHE_ENTRIES
+                or _DECRYPT_CACHE_BYTES + size > _MAX_DECRYPT_CACHE_BYTES
+            )
+        ):
+            _old_url, old = _DECRYPT_CACHE.popitem(last=False)
+            _DECRYPT_CACHE_BYTES -= len(old[0])
+        _DECRYPT_CACHE[url] = (body, content_type)
+        _DECRYPT_CACHE_BYTES += size
 
 
 def _torznab_private_site(source: str, settings: dict[str, Any]) -> dict[str, Any] | None:
