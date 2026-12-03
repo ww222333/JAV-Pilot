@@ -14,7 +14,7 @@ METADATA_CATALOG = {
     "aihuangdou": ("黄豆短剧", "https://aihuangdou.com", True),
     "javday-manju": ("JAVDAY漫剧", "https://javday.app", True),
 }
-# Manju / short-drama scrapers route under the domestic content type.
+# Manju / short-drama scrapers route under the TV content type (电视剧).
 MANJU_METADATA_IDS = frozenset(
     {"huangguoai", "huangguodrama", "crdj91", "aihuangdou", "javday-manju"}
 )
@@ -56,7 +56,7 @@ def additional_sites() -> list[dict]:
             "capabilities": (["metadata_search", "metadata_detail"] if keywords
                              else ["metadata_detail"]),
             "content_types": (
-                ["domestic"] if source_id in MANJU_METADATA_IDS
+                ["tv"] if source_id in MANJU_METADATA_IDS
                 else list(DEFAULT_CONTENT_TYPES)
             ),
             "search": {"url_template": "{base_url}/"}, "filters": [],

@@ -21,7 +21,7 @@ def test_manju_sites_are_domestic_only() -> None:
     sites = {site["id"]: site for site in additional_sites()}
     for site_id in MANJU_METADATA_IDS:
         assert site_id in sites
-        assert sites[site_id]["content_types"] == ["domestic"]
+        assert sites[site_id]["content_types"] == ["tv"]
         assert sites[site_id]["enabled"] is False
         assert "metadata_search" in sites[site_id]["capabilities"]
 

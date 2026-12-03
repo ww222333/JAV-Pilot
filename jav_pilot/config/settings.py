@@ -573,7 +573,8 @@ def _settings_migrations() -> tuple[JSONMigration, ...]:
         JSONMigration(12, _add_workflow_defaults),
         JSONMigration(13, _add_catalog_sources),
         JSONMigration(14, _add_catalog_sources),  # private-pt / torznab-private
-        JSONMigration(15, _add_catalog_sources),  # manju / domestic metadata sites
+        JSONMigration(15, _add_catalog_sources),  # manju metadata sites
+        JSONMigration(16, _retarget_manju_sites_to_tv),  # manju → 电视剧
     )
 
 
@@ -592,6 +593,21 @@ def _add_catalog_sources(payload: dict[str, Any]) -> dict[str, Any]:
             raise SettingsError("新增内置来源 ID 与已有自定义站点冲突；原配置已保留，请先调整自定义站点 ID")
     existing = {site.get("id") for site in sites if isinstance(site, dict)}
     sites.extend(site for site in additional_sites() if site["id"] not in existing)
+    return payload
+
+
+def _retarget_manju_sites_to_tv(payload: dict[str, Any]) -> dict[str, Any]:
+    from .source_catalog import MANJU_METADATA_IDS
+
+    sites = payload.get("sites")
+    if not isinstance(sites, list):
+        return payload
+    for site in sites:
+        if not isinstance(site, dict):
+            continue
+        if site.get("id") not in MANJU_METADATA_IDS:
+            continue
+        site["content_types"] = ["tv"]
     return payload
 
 
