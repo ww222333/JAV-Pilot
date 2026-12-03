@@ -103,7 +103,7 @@ BOARDS: tuple[Board, ...] = (
         ),
         fetch=manju.works,
         scope=manju.manju_scope,
-        note="短剧 / 漫剧相关榜单；含 JAVDAY AI 换脸、黄豆热播/精选/潜力，以及 91 热播榜。",
+        note="短剧 / 漫剧相关榜单；含 JAVDAY AI 换脸、黄豆、黄果与 91 站内榜。",
     ),
     Board(
         id="netflav", label="Netflav", group="works", item_kind="work", source="Netflav",

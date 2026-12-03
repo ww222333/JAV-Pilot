@@ -1,11 +1,12 @@
 """Manju / short-drama ranking boards.
 
-JAVDAY AI face-swap, Huangdou (aihuangdou) charts, and 91 (crdj91) hot lists
-sit here so /rankings keeps adult JAVDAY boards separate from manju browsing.
+JAVDAY AI face-swap, Huangdou, Huangguo, and 91 charts sit here so /rankings
+keeps adult JAVDAY boards separate from manju browsing.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from urllib.parse import urljoin, urlsplit
 
@@ -31,18 +32,22 @@ _CRDJ91_DETAIL = (
 )
 
 # (category_id, label, provider, path_or_section)
+# huangguoai path is the API suffix after /api/ranks/
 CATEGORIES: tuple[tuple[str, str, str, str], ...] = (
     ("aiav", "AI 换脸", "javday", "aiav"),
     ("huangdou-hot", "黄豆热播", "aihuangdou", "/rankings/"),
     ("huangdou-week", "黄豆精选", "aihuangdou", "/rankings/week/"),
     ("huangdou-rising", "黄豆潜力", "aihuangdou", "/rankings/rising/"),
+    ("huangguo-hot", "黄果热播", "huangguoai", "hot"),
+    ("huangguo-recommend", "黄果推荐", "huangguoai", "recommend"),
+    ("huangguo-potential", "黄果飙升", "huangguoai", "potential"),
     ("crdj91-hot", "91热播", "crdj91", "/paihang/"),
 )
 
 
 def manju_scope() -> str:
     parts: list[str] = []
-    for site_id in ("javday", "aihuangdou", "crdj91"):
+    for site_id in ("javday", "aihuangdou", "huangguoai", "crdj91"):
         try:
             from ...watching.catalog import enabled_site
 
@@ -62,6 +67,8 @@ def works(request: RankingRequest) -> list[Item]:
         return _javday_section(path, label)
     if provider == "aihuangdou":
         return _aihuangdou_rankings(path, label)
+    if provider == "huangguoai":
+        return _huangguoai_rankings(path, label)
     if provider == "crdj91":
         return _crdj91_rankings(path, label)
     raise RankingError("ranking request is invalid", code="invalid")
@@ -175,6 +182,70 @@ def _aihuangdou_rankings(path: str, label: str) -> list[Item]:
 
     if not items:
         raise RankingError("黄豆榜没有作品", code="unavailable")
+    return items
+
+
+def _huangguoai_rankings(kind: str, label: str) -> list[Item]:
+    origin = _site_origin("huangguoai", disabled_message="黄果短剧站点未启用")
+    board = str(kind or "").strip().casefold()
+    if board not in {"hot", "recommend", "potential"}:
+        raise RankingError("ranking request is invalid", code="invalid")
+    url = f"{origin}/api/ranks/{board}"
+    try:
+        raw = fetch_page(url)
+    except FetchError as exc:
+        raise RankingError("黄果榜暂时不可用", code="unavailable") from exc
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise RankingError("黄果榜暂时不可用", code="unavailable") from exc
+    if not isinstance(payload, dict) or payload.get("status") != 1:
+        raise RankingError("黄果榜暂时不可用", code="unavailable")
+    data = payload.get("data")
+    rows = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(rows, list) or not rows:
+        raise RankingError("黄果榜没有作品", code="unavailable")
+
+    items: list[Item] = []
+    seen: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            video_id = int(row.get("video_id"))
+        except (TypeError, ValueError):
+            continue
+        title = str(row.get("title") or "").strip()
+        if not title:
+            continue
+        detail_url = f"{origin}/video/{video_id}/"
+        if detail_url in seen:
+            continue
+        seen.add(detail_url)
+        cover = https_url(row.get("cover"), origin)
+        score = row.get("score")
+        rating: float | None
+        try:
+            rating = float(score) if score is not None else None
+        except (TypeError, ValueError):
+            rating = None
+        items.append(
+            work_item(
+                len(items) + 1,
+                source_id=SOURCE_ID,
+                code=title,
+                title=title[:300],
+                detail_url=detail_url,
+                cover=cover,
+                subtitle=label,
+                rating=rating,
+            )
+        )
+        if len(items) >= MAX_ITEMS:
+            break
+
+    if not items:
+        raise RankingError("黄果榜没有作品", code="unavailable")
     return items
 
 
