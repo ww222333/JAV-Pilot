@@ -100,6 +100,8 @@ export interface SiteSettings {
   enabled: boolean
   base_url: string
   parser_profile: 'javbus' | 'javdb' | string
+  /** Content types this site serves: jav / domestic / tv. */
+  content_types?: Array<'jav' | 'domestic' | 'tv'>
   search?: {
     url_template: string
   }
@@ -286,6 +288,11 @@ export interface AppSettings {
   web_resource_search_provider_priority?: Array<'jable' | 'missav' | 'av123' | 'javday'>
   web_download_provider_priority?: Array<'jable' | 'missav' | 'av123' | 'javday'>
   metadata_scraper_site_priority?: string[]
+  metadata_scraper_site_priority_by_type?: {
+    jav?: string[]
+    domestic?: string[]
+    tv?: string[]
+  }
   sites: SiteSettings[]
   organizer: {
     enabled: boolean
@@ -325,6 +332,8 @@ export interface QbLibraryProfile {
   save_path: string
   library_path: string
   app_library_path: string
+  /** Content type routed for scrape/search defaults: jav / domestic / tv. */
+  kind?: 'jav' | 'domestic' | 'tv'
 }
 
 export interface QbittorrentPublicConfig {
@@ -1581,6 +1590,7 @@ export interface MediaMetadataJob {
     detail?: 'search_card'
   }>
   process?: MediaMetadataProcessStep[]
+  content_type?: 'jav' | 'domestic' | 'tv'
   created_at: number
   updated_at: number
   can_retry: boolean

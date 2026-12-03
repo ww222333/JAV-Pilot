@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
+from .content_types import DEFAULT_CONTENT_TYPE, normalize_content_type
 from .qb_paths import (
     DEFAULT_QB_APP_LIBRARY_PATH,
     DEFAULT_QB_LIBRARY_PATH,
@@ -32,6 +33,7 @@ class QbLibraryProfile:
     save_path: str
     library_path: str
     app_library_path: str
+    kind: str = DEFAULT_CONTENT_TYPE
 
     def public_dict(self) -> dict[str, str]:
         return {
@@ -42,6 +44,7 @@ class QbLibraryProfile:
             "save_path": self.save_path,
             "library_path": self.library_path,
             "app_library_path": self.app_library_path,
+            "kind": self.kind,
         }
 
 
@@ -77,6 +80,7 @@ def default_library_profile() -> QbLibraryProfile:
         save_path=DEFAULT_QB_STAGING_PATH,
         library_path=DEFAULT_QB_LIBRARY_PATH,
         app_library_path=DEFAULT_QB_APP_LIBRARY_PATH,
+        kind=DEFAULT_CONTENT_TYPE,
     )
 
 
@@ -95,6 +99,7 @@ def profiles_from_flat_qb(qb: dict[str, object]) -> list[QbLibraryProfile]:
                 str(qb.get("app_library_path") or base.app_library_path).strip()
                 or base.app_library_path
             ),
+            kind=normalize_content_type(qb.get("kind") or base.kind),
         )
     ]
 
@@ -175,6 +180,7 @@ def _normalize_one_profile(raw: object, index: int) -> QbLibraryProfile:
     app_library_path = normalize_qb_path(
         str(raw.get("app_library_path") or "").strip() or DEFAULT_QB_APP_LIBRARY_PATH
     )
+    kind = normalize_content_type(raw.get("kind"))
     return QbLibraryProfile(
         id=library_id,
         name=name,
@@ -183,6 +189,7 @@ def _normalize_one_profile(raw: object, index: int) -> QbLibraryProfile:
         save_path=save_path,
         library_path=library_path,
         app_library_path=app_library_path,
+        kind=kind,
     )
 
 

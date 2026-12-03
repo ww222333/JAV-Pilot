@@ -39,6 +39,12 @@ from ..core.models import (
     SourceImage,
     normalize_source_images,
 )
+from ..config.content_types import (
+    CONTENT_TYPE_LABELS,
+    DEFAULT_CONTENT_TYPE,
+    normalize_content_type,
+    site_matches_content_types,
+)
 from ..config.settings import load_settings
 from ..search.engine import default_indexers
 from ..config.source_catalog import METADATA_CATALOG, METADATA_PROFILES
@@ -355,22 +361,26 @@ def resolve_media_metadata(
     indexers: Mapping[str, object] | None = None,
     bounds: SearchBounds | None = None,
     on_progress: Callable[[dict[str, object]], None] | None = None,
+    content_type: object = DEFAULT_CONTENT_TYPE,
 ) -> MediaMetadata:
     """Resolve exact-code metadata without requesting magnets or magnet AJAX."""
 
     active_settings = settings if settings is not None else load_settings()
+    clean_type = normalize_content_type(content_type)
     display_code, snapshots = _resolve_source_snapshots(
         code,
         settings=active_settings,
         indexers=indexers,
         bounds=bounds,
         on_progress=on_progress,
+        content_type=clean_type,
     )
+    priority = _scraper_priority_for_type(active_settings, clean_type)
     metadata = merge_media_metadata(
         display_code,
         snapshots,
         description=description,
-        source_priority=active_settings.get("metadata_scraper_site_priority"),
+        source_priority=priority,
     )
     if not any(snapshot.detail_verified for snapshot in snapshots):
         metadata = replace(metadata, search_card_only=True)
@@ -384,6 +394,7 @@ def resolve_media_metadata_snapshots(
     indexers: Mapping[str, object] | None = None,
     bounds: SearchBounds | None = None,
     on_progress: Callable[[dict[str, object]], None] | None = None,
+    content_type: object = DEFAULT_CONTENT_TYPE,
 ) -> tuple[MediaMetadataSourceSnapshot, ...]:
     _display_code, snapshots = _resolve_source_snapshots(
         code,
@@ -391,6 +402,7 @@ def resolve_media_metadata_snapshots(
         indexers=indexers,
         bounds=bounds,
         on_progress=on_progress,
+        content_type=normalize_content_type(content_type),
     )
     return tuple(
         MediaMetadataSourceSnapshot(
@@ -422,9 +434,11 @@ def _resolve_source_snapshots(
     indexers: Mapping[str, object] | None,
     bounds: SearchBounds | None,
     on_progress: Callable[[dict[str, object]], None] | None = None,
+    content_type: str = DEFAULT_CONTENT_TYPE,
 ) -> tuple[str, tuple[_SourceMetadata, ...]]:
     display_code, canonical_code = _validated_code(code)
     active_settings = settings if settings is not None else load_settings()
+    clean_type = normalize_content_type(content_type)
     registry = (
         dict(indexers) if indexers is not None else default_indexers(active_settings)
     )
@@ -458,21 +472,33 @@ def _resolve_source_snapshots(
     snapshots: list[_SourceMetadata] = []
     source_failed = False
     login_gated: set[str] = set()
-    ordered = _ordered_metadata_indexers(active_settings, registry)
+    ordered = _ordered_metadata_indexers(
+        active_settings, registry, content_type=clean_type
+    )
     fallback = _fallback_metadata_indexers(
-        active_settings, {source_id for source_id, _, _ in ordered}, canonical_code
+        active_settings,
+        {source_id for source_id, _, _ in ordered},
+        canonical_code,
+        content_type=clean_type,
     ) if indexers is None else ()
     planned = (*ordered, *fallback)
     if on_progress is not None:
+        type_label = CONTENT_TYPE_LABELS.get(clean_type, clean_type)
         on_progress(
             {
                 "kind": "stage",
                 "stage": "scrape_plan",
                 "status": "ok",
-                "detail": "、".join(
-                    _site_display_name(active_settings, source_id)
-                    for source_id, _, _ in planned[:12]
-                ) or "无可用站点",
+                "detail": (
+                    f"类型={type_label}；"
+                    + (
+                        "、".join(
+                            _site_display_name(active_settings, source_id)
+                            for source_id, _, _ in planned[:12]
+                        )
+                        or "该类型无可用刮削站点"
+                    )
+                ),
             }
         )
     for position, (source_id, profile, indexer) in enumerate(planned):
@@ -791,16 +817,21 @@ def _fallback_metadata_indexers(
     settings: dict[str, Any],
     already_used: set[str],
     canonical_code: str,
+    *,
+    content_type: str = DEFAULT_CONTENT_TYPE,
 ) -> tuple[tuple[str, MetadataProfile, object], ...]:
     """Built-in catalog adapters to try when the configured sources fall short."""
 
     if not _metadata_fallback_enabled(settings):
         return ()
+    clean_type = normalize_content_type(content_type)
     fc2 = canonical_code.startswith("FC2PPV")
     raw_sites = settings.get("sites", []) if isinstance(settings, dict) else []
     output: list[tuple[str, MetadataProfile, object]] = []
     for site in raw_sites if isinstance(raw_sites, list) else ():
         if not isinstance(site, dict):
+            continue
+        if not site_matches_content_types(site, [clean_type]):
             continue
         source_id = str(site.get("id") or "").strip()
         profile = str(site.get("parser_profile") or "")
@@ -905,19 +936,38 @@ def merge_media_metadata(
     )
 
 
+def _scraper_priority_for_type(settings: dict[str, Any], content_type: str) -> list[str]:
+    by_type = settings.get("metadata_scraper_site_priority_by_type")
+    if isinstance(by_type, dict):
+        raw = by_type.get(content_type)
+        if isinstance(raw, list) and raw:
+            return [str(item) for item in raw if isinstance(item, str) and item.strip()]
+    legacy = settings.get("metadata_scraper_site_priority", [])
+    if content_type == DEFAULT_CONTENT_TYPE and isinstance(legacy, list):
+        return [str(item) for item in legacy if isinstance(item, str) and item.strip()]
+    return []
+
+
 def _ordered_metadata_indexers(
-    settings: dict[str, Any], registry: Mapping[str, object]
+    settings: dict[str, Any],
+    registry: Mapping[str, object],
+    *,
+    content_type: str = DEFAULT_CONTENT_TYPE,
 ) -> tuple[tuple[str, MetadataProfile, object], ...]:
     raw_sites = settings.get("sites", []) if isinstance(settings, dict) else []
     sites = raw_sites if isinstance(raw_sites, list) else []
-    raw_priority = settings.get("metadata_scraper_site_priority", [])
+    clean_type = normalize_content_type(content_type)
+    raw_priority = _scraper_priority_for_type(settings, clean_type)
     priority = {
         str(source_id): index
         for index, source_id in enumerate(raw_priority)
-        if isinstance(raw_priority, list) and isinstance(source_id, str)
+        if isinstance(source_id, str)
     }
     indexed_candidates = [
-        (index, site) for index, site in enumerate(sites) if isinstance(site, dict)
+        (index, site)
+        for index, site in enumerate(sites)
+        if isinstance(site, dict)
+        and site_matches_content_types(site, [clean_type])
     ]
     indexed_candidates.sort(
         key=lambda item: (

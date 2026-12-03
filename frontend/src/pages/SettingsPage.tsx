@@ -24,6 +24,7 @@ interface QbLibraryForm {
   save_path: string
   library_path: string
   app_library_path: string
+  kind: 'jav' | 'domestic' | 'tv'
 }
 
 interface QbForm {
@@ -52,6 +53,7 @@ function emptyLibrary(index = 0, mountRoot = ''): QbLibraryForm {
       save_path: '/downloads/jav/日本',
       library_path: '',
       app_library_path: defaultAppLibraryPath(0, mountRoot),
+      kind: 'jav',
     }
   }
   return {
@@ -62,6 +64,7 @@ function emptyLibrary(index = 0, mountRoot = ''): QbLibraryForm {
     save_path: `/downloads/jav/库${index + 1}`,
     library_path: '',
     app_library_path: defaultAppLibraryPath(index, mountRoot),
+    kind: 'jav',
   }
 }
 
@@ -118,6 +121,7 @@ export function SettingsPage() {
           save_path: item.save_path || `/downloads/jav/${item.name || '日本'}`,
           library_path: item.library_path || '',
           app_library_path: item.app_library_path || defaultAppLibraryPath(index, mountRoot),
+          kind: (item.kind === 'domestic' || item.kind === 'tv' ? item.kind : 'jav') as 'jav' | 'domestic' | 'tv',
         }))
       : [{
           id: 'jav',
@@ -127,6 +131,7 @@ export function SettingsPage() {
           save_path: qb.save_path || '/downloads/jav/日本',
           library_path: qb.library_path || '',
           app_library_path: qb.app_library_path || fallbackApp,
+          kind: 'jav' as const,
         }]
     setQbForm((current) => ({
       ...current,
@@ -161,6 +166,7 @@ export function SettingsPage() {
           save_path: item.save_path.trim(),
           library_path: item.library_path.trim(),
           app_library_path: item.app_library_path.trim(),
+          kind: item.kind || 'jav',
         })),
       }),
     onSuccess: (_value, submission) => {
@@ -335,7 +341,7 @@ export function SettingsPage() {
                           required
                         />
                       </Field>
-                      <Field label={t('下载分类')} hint={t('必填；该库新任务固定使用此分类')}>
+                      <Field label={t('qB 分类名称')} hint={t('必填；与 qBittorrent 里显示的分类名一致，该库新任务固定使用此分类')}>
                         <input
                           value={library.category}
                           onChange={(event) => {
@@ -346,6 +352,23 @@ export function SettingsPage() {
                           }}
                           required
                         />
+                      </Field>
+                      <Field label={t('内容类型')} hint={t('该库补全元数据时只使用对应类型的刮削站点')}>
+                        <select
+                          value={library.kind || 'jav'}
+                          onChange={(event) => {
+                            const libraries = qbForm.libraries.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? { ...item, kind: event.target.value as 'jav' | 'domestic' | 'tv' }
+                                : item,
+                            )
+                            updateQbForm({ ...qbForm, libraries })
+                          }}
+                        >
+                          <option value="jav">JAV</option>
+                          <option value="domestic">{t('国产')}</option>
+                          <option value="tv">{t('电视剧')}</option>
+                        </select>
                       </Field>
                       <Field label={t('默认标签')}>
                         <input

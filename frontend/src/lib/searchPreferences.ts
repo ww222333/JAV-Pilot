@@ -1,3 +1,4 @@
+import { CONTENT_TYPES, normalizeContentTypes, type ContentType } from './contentTypes'
 import type { SearchKind, WorkflowSearchDefaults } from '../types'
 import { t } from './i18n'
 
@@ -11,6 +12,7 @@ export interface SearchFormPreferences {
   fetchMagnets: boolean
   exactMatch: boolean
   searchKind: SearchKind
+  contentTypes: ContentType[]
 }
 
 const STORAGE_KEY = 'jav-pilot:search-form'
@@ -35,6 +37,7 @@ export const BUILTIN_SEARCH_PREFERENCES: SearchFormPreferences = {
   fetchMagnets: true,
   exactMatch: false,
   searchKind: 'keyword',
+  contentTypes: [...CONTENT_TYPES],
 }
 
 function cleanPreferences(value: unknown, fallback: SearchFormPreferences): SearchFormPreferences {
@@ -44,6 +47,10 @@ function cleanPreferences(value: unknown, fallback: SearchFormPreferences): Sear
   const sources = Array.isArray(input.sources)
     ? Array.from(new Set(input.sources.filter((item): item is string => typeof item === 'string' && /^[a-z0-9_-]{1,64}$/i.test(item))))
     : fallback.sources
+  const contentTypes = normalizeContentTypes(
+    input.contentTypes,
+    fallback.contentTypes.length ? fallback.contentTypes : [...CONTENT_TYPES],
+  )
   return {
     siteMode: input.siteMode === 'custom' || input.siteMode === 'all' ? input.siteMode : fallback.siteMode,
     sources,
@@ -52,6 +59,7 @@ function cleanPreferences(value: unknown, fallback: SearchFormPreferences): Sear
     fetchMagnets: typeof input.fetchMagnets === 'boolean' ? input.fetchMagnets : fallback.fetchMagnets,
     exactMatch: typeof input.exactMatch === 'boolean' ? input.exactMatch : fallback.exactMatch,
     searchKind: SEARCH_KINDS.has(input.searchKind as SearchKind) ? input.searchKind as SearchKind : fallback.searchKind,
+    contentTypes: contentTypes.length ? contentTypes : [...CONTENT_TYPES],
   }
 }
 

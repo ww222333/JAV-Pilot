@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
+from ..config.content_types import DEFAULT_CONTENT_TYPE, normalize_content_type
 from ..core.catalog_code import normalize_catalog_code
 from ..core.migrations import (
     MigrationError,
@@ -47,7 +48,7 @@ PAUSED_ERROR = "paused by user"
 CANCELLED_ERROR = "cancelled by user"
 PAUSE_UNTIL = 4102444800.0  # 2100-01-01 UTC
 SCHEMA_COMPONENT = "media_metadata"
-CURRENT_SCHEMA_VERSION = 4
+CURRENT_SCHEMA_VERSION = 5
 _ASSET_SUFFIXES = frozenset({".jpg", ".nfo"})
 _PROCESS_MAX_STEPS = 80
 _PROCESS_DETAIL_MAX = 240
@@ -105,12 +106,16 @@ class MediaMetadataStore:
         relative_media_path: object | None = None,
         *,
         variant: object | None = None,
+        content_type: object | None = None,
     ) -> dict[str, object]:
         clean_kind = _validate_kind(kind)
         clean_key = _validate_download_key(download_key, kind=clean_kind)
         display_code, code_key = _normalize_code(code)
         clean_path = _optional_relative_path(relative_media_path)
         clean_variant = _enqueue_variant(clean_kind, variant)
+        clean_content_type = normalize_content_type(
+            content_type if content_type is not None else DEFAULT_CONTENT_TYPE
+        )
         now = self._now()
         status = "queued" if clean_path is not None else "waiting_media"
 
@@ -184,8 +189,8 @@ class MediaMetadataStore:
                     INSERT INTO jobs (
                         job_id, kind, download_key, code, code_key, variant, status,
                         relative_media_path, attempts, next_attempt_at, error,
-                        assets_json, process_json, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, '{}', '[]', ?, ?)
+                        assets_json, process_json, content_type, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, '{}', '[]', ?, ?, ?)
                     """,
                     (
                         job_id,
@@ -197,6 +202,7 @@ class MediaMetadataStore:
                         status,
                         clean_path,
                         now,
+                        clean_content_type,
                         now,
                         now,
                     ),
@@ -1023,6 +1029,7 @@ class MediaMetadataStore:
                         SQLiteMigration(2, _migrate_metadata_v2),
                         SQLiteMigration(3, _migrate_metadata_v3),
                         SQLiteMigration(4, _migrate_metadata_v4),
+                        SQLiteMigration(5, _migrate_metadata_v5),
                     ),
                     clock=self._clock,
                     verify_current=_verify_metadata_schema,
@@ -1124,6 +1131,15 @@ def _migrate_metadata_v4(connection: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_metadata_v5(connection: sqlite3.Connection) -> None:
+    add_column_if_missing(
+        connection,
+        "jobs",
+        "content_type",
+        f"TEXT NOT NULL DEFAULT '{DEFAULT_CONTENT_TYPE}'",
+    )
+
+
 def _verify_metadata_schema(connection: sqlite3.Connection) -> None:
     require_columns(
         connection,
@@ -1142,6 +1158,7 @@ def _verify_metadata_schema(connection: sqlite3.Connection) -> None:
             "error",
             "assets_json",
             "process_json",
+            "content_type",
             "created_at",
             "updated_at",
         ),
@@ -1470,6 +1487,10 @@ def _row_to_job(row: sqlite3.Row) -> dict[str, object]:
         process = json.loads(str(process_raw or "[]"))
     except (TypeError, json.JSONDecodeError) as exc:
         raise MediaMetadataStoreError("metadata process could not be read") from exc
+    try:
+        content_type_raw = row["content_type"]
+    except (KeyError, IndexError):
+        content_type_raw = DEFAULT_CONTENT_TYPE
     return {
         "job_id": str(row["job_id"]),
         "kind": str(row["kind"]),
@@ -1488,6 +1509,7 @@ def _row_to_job(row: sqlite3.Row) -> dict[str, object]:
         "error": str(row["error"]) if row["error"] is not None else None,
         "assets": clean_assets,
         "process": _validate_process(process),
+        "content_type": normalize_content_type(content_type_raw),
         "created_at": float(row["created_at"]),
         "updated_at": float(row["updated_at"]),
     }

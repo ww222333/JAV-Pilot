@@ -1,6 +1,7 @@
 """The concrete source adapters shipped by this application."""
 
 from .bundled_jackett import bundled_jackett_site
+from .content_types import DEFAULT_CONTENT_TYPES
 
 METADATA_CATALOG = {
     "fanza": ("FANZA", "https://video.dmm.co.jp", True),
@@ -45,6 +46,7 @@ def additional_sites() -> list[dict]:
             "parser_profile": source_id, "enabled": False,
             "capabilities": (["metadata_search", "metadata_detail"] if keywords
                              else ["metadata_detail"]),
+            "content_types": list(DEFAULT_CONTENT_TYPES),
             "search": {"url_template": "{base_url}/"}, "filters": [],
         })
     for source_id, (name, origin) in TORRENT_CATALOG.items():
@@ -53,6 +55,7 @@ def additional_sites() -> list[dict]:
             # On by default only where the bundled Jackett serves them.
             "parser_profile": "torznab", "enabled": bundled_jackett_site(source_id),
             "capabilities": ["torrent_search"],
+            "content_types": list(DEFAULT_CONTENT_TYPES),
             "search": {"url_template": "{base_url}/"}, "filters": [],
             "torznab": {
                 "endpoint": "",
@@ -67,6 +70,7 @@ def additional_sites() -> list[dict]:
             "id": source_id, "name": name, "base_url": origin,
             "parser_profile": "torznab-private", "enabled": False,
             "capabilities": ["torrent_search"],
+            "content_types": list(DEFAULT_CONTENT_TYPES),
             "search": {"url_template": "{base_url}/"}, "filters": [],
             "torznab": {
                 "endpoint": "",
@@ -81,6 +85,7 @@ def additional_sites() -> list[dict]:
             "id": source_id, "name": name, "base_url": origin,
             "parser_profile": source_id, "enabled": True,
             "capabilities": ["subtitle"],
+            "content_types": list(DEFAULT_CONTENT_TYPES),
             "search": {"url_template": "{base_url}/"}, "filters": [],
         })
     return sites

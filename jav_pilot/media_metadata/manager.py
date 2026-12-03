@@ -20,6 +20,11 @@ from pathlib import Path, PurePosixPath
 from typing import Callable, Iterator, Mapping, Sequence
 
 from ..config.app_config import AppConfig
+from ..config.content_types import (
+    CONTENT_TYPE_LABELS,
+    DEFAULT_CONTENT_TYPE,
+    normalize_content_type,
+)
 from ..library.archive import plan_archive_layout
 from ..library.filesystem import indexable_name
 from ..core.catalog_code import canonical_catalog_code, normalize_catalog_code
@@ -496,10 +501,48 @@ class MediaMetadataManager:
         return status
 
 
-    def enqueue_qb(self, info_hash: str, code: object) -> dict[str, object]:
+    def _primary_content_type(self) -> str:
+        try:
+            return normalize_content_type(
+                AppConfig.from_env().qbittorrent.primary().kind
+            )
+        except Exception:
+            return DEFAULT_CONTENT_TYPE
+
+    def _content_type_for_library(
+        self,
+        *,
+        library_id: object | None = None,
+        category: object | None = None,
+    ) -> str:
+        try:
+            config = AppConfig.from_env().qbittorrent
+            if library_id or category:
+                profile = config.library(
+                    library_id=str(library_id) if library_id else None,
+                    category=str(category) if category else None,
+                )
+                return normalize_content_type(profile.kind)
+            return normalize_content_type(config.primary().kind)
+        except Exception:
+            return DEFAULT_CONTENT_TYPE
+
+    def enqueue_qb(
+        self,
+        info_hash: str,
+        code: object,
+        *,
+        library_id: object | None = None,
+        category: object | None = None,
+    ) -> dict[str, object]:
         self._require_enabled()
+        content_type = self._content_type_for_library(
+            library_id=library_id, category=category
+        )
         with self._lifecycle_lock:
-            job = self.store.enqueue("qb", info_hash, code)
+            job = self.store.enqueue(
+                "qb", info_hash, code, content_type=content_type
+            )
             if not job.get("relative_media_path") and str(job["status"]) != "completed":
                 job = self.store.refresh_qb_registration(job["job_id"])
         self.notify()
@@ -552,14 +595,22 @@ class MediaMetadataManager:
         relative_media_path: object | None = None,
         *,
         variant: object = DEFAULT_WEB_DOWNLOAD_VARIANT,
+        library_id: object | None = None,
+        content_type: object | None = None,
     ) -> dict[str, object]:
         self._require_enabled()
+        resolved_type = (
+            normalize_content_type(content_type)
+            if content_type is not None
+            else self._content_type_for_library(library_id=library_id)
+        )
         job = self.store.enqueue(
             "web",
             job_id,
             code,
             relative_media_path,
             variant=variant,
+            content_type=resolved_type,
         )
         self.notify()
         return self._public_job(job)
@@ -696,6 +747,7 @@ class MediaMetadataManager:
                     display_code,
                     relative,
                     variant=variant,
+                    content_type=self._primary_content_type(),
                 )
             if str(job["status"]) in {"completed", "failed", "retry"}:
                 if not retry_existing:
@@ -1157,11 +1209,20 @@ class MediaMetadataManager:
         trail.stage("inspect_assets", status="ok", detail="需要补全缺失资料")
 
         try:
-            trail.stage("scrape", status="running", detail="开始按站点优先级刮削")
+            job_content_type = normalize_content_type(
+                job.get("content_type") or self._primary_content_type()
+            )
+            type_label = CONTENT_TYPE_LABELS.get(job_content_type, job_content_type)
+            trail.stage(
+                "scrape",
+                status="running",
+                detail=f"开始按站点优先级刮削（类型={type_label}）",
+            )
             if self._metadata_resolver is None:
                 metadata = resolve_media_metadata(
                     str(job["code"]),
                     on_progress=trail.progress_event,
+                    content_type=job_content_type,
                 )
             else:
                 metadata = self._metadata_resolver(str(job["code"]))
@@ -1790,6 +1851,9 @@ class MediaMetadataManager:
             "error": error,
             "assets": job["assets"],
             "process": process,
+            "content_type": normalize_content_type(
+                job.get("content_type") or DEFAULT_CONTENT_TYPE
+            ),
             "created_at": job["created_at"],
             "updated_at": job["updated_at"],
             "can_retry": status in {"completed", "failed", "retry", "cancelled"} and not orphaned_qb,

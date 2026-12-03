@@ -25,6 +25,13 @@ from ..sites.parser_rules import (
 from ..core.storage import atomic_write_text, backup_file
 from .paths import runtime_data_dir
 from .bundled_jackett import JACKETT_INDEXERS, bundled_jackett_site
+from .content_types import (
+    CONTENT_TYPES,
+    DEFAULT_CONTENT_TYPE,
+    DEFAULT_CONTENT_TYPES,
+    normalize_content_types,
+    normalize_priority_by_type,
+)
 from .source_catalog import (
     METADATA_CATALOG,
     SEARCH_PROFILES,
@@ -108,6 +115,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "web_resource_search_provider_priority": list(BUILTIN_WEB_RESOURCE_SITE_IDS),
     "web_download_provider_priority": list(BUILTIN_WEB_DOWNLOAD_SITE_IDS),
     "metadata_scraper_site_priority": list(DEFAULT_METADATA_SCRAPER_SITE_IDS),
+    "metadata_scraper_site_priority_by_type": {
+        "jav": list(DEFAULT_METADATA_SCRAPER_SITE_IDS),
+        "domestic": [],
+        "tv": [],
+    },
     "sites": [
         {
             "id": "javbus",
@@ -247,6 +259,9 @@ DEFAULT_SETTINGS["sites"].append({
     "capabilities": list(WEB_RESOURCE_CAPABILITIES),
     "search": {"url_template": "{base_url}/search/?wd={query}"}, "filters": [],
 })
+for _site in DEFAULT_SETTINGS["sites"]:
+    if isinstance(_site, dict):
+        _site.setdefault("content_types", list(DEFAULT_CONTENT_TYPES))
 DEFAULT_SETTINGS["workflow_defaults"] = copy.deepcopy(DEFAULT_WORKFLOW_DEFAULTS)
 
 _LEGACY_BUILTIN_SEARCH_TEMPLATES: dict[str, set[str]] = {
@@ -468,7 +483,8 @@ def _check_settings_fields(payload: dict[str, Any]) -> None:
     if set(payload) - set(DEFAULT_SETTINGS) - {"_config_error"}:
         raise SettingsError("设置包含未识别字段；原文件已保留，请先检查配置")
     allowed = {"id", "name", "capabilities", "enabled", "base_url", "parser_profile",
-               "search", "filters", "parser_rules_mode", "parser_rules", "torznab", "kind"}
+               "search", "filters", "parser_rules_mode", "parser_rules", "torznab", "kind",
+               "content_types"}
     sites = payload.get("sites", [])
     if isinstance(sites, list):
         for site in sites:
@@ -515,11 +531,17 @@ def _normalize_current_settings(payload: dict[str, Any]) -> dict[str, Any]:
         default_ids=DEFAULT_METADATA_SEARCH_SITE_IDS,
         field_name="metadata search site priority",
     )
-    normalized["metadata_scraper_site_priority"] = _normalize_metadata_site_priority(
-        payload.get("metadata_scraper_site_priority"),
-        normalized["sites"],
-        default_ids=DEFAULT_METADATA_SCRAPER_SITE_IDS,
-        field_name="metadata scraper site priority",
+    normalized["metadata_scraper_site_priority_by_type"] = (
+        _normalize_metadata_scraper_priority_by_type(
+            payload.get("metadata_scraper_site_priority_by_type"),
+            payload.get("metadata_scraper_site_priority"),
+            normalized["sites"],
+        )
+    )
+    normalized["metadata_scraper_site_priority"] = list(
+        normalized["metadata_scraper_site_priority_by_type"].get(
+            DEFAULT_CONTENT_TYPE, list(DEFAULT_METADATA_SCRAPER_SITE_IDS)
+        )
     )
     normalized["detail_default_site_id"] = _normalize_detail_default_site_id(
         payload.get("detail_default_site_id"),
@@ -1144,6 +1166,7 @@ def _normalize_sites(
             "enabled": bool(site.get("enabled", True)) and safe_to_enable,
             "base_url": base_url,
             "parser_profile": parser_profile,
+            "content_types": normalize_content_types(site.get("content_types")),
             "search": search,
             "filters": filters,
         }
@@ -1303,6 +1326,9 @@ def _normalize_builtin_web_download_site(
         "enabled": bool(site.get("enabled", True)) and safe_to_enable,
         "base_url": base_url,
         "parser_profile": str(default["parser_profile"]),
+        "content_types": normalize_content_types(
+            site.get("content_types", default.get("content_types"))
+        ),
     }
 
 
@@ -1340,16 +1366,48 @@ def _normalize_metadata_site_priority(
     *,
     default_ids: tuple[str, ...],
     field_name: str,
+    content_type: str | None = None,
 ) -> list[str]:
+    scoped_sites = sites
+    if content_type is not None:
+        wanted = normalize_content_types([content_type])
+        scoped_sites = [
+            site
+            for site in sites
+            if set(normalize_content_types(site.get("content_types"))).intersection(wanted)
+        ]
     return _normalize_site_priority(
         value,
-        sites,
+        scoped_sites,
         capability=METADATA_SEARCH_CAPABILITY,
         default_ids=default_ids,
         allowed_profiles=SUPPORTED_SEARCH_PROFILES,
         field_name=field_name,
         required=False,
     )
+
+
+def _normalize_metadata_scraper_priority_by_type(
+    by_type: object,
+    legacy: object,
+    sites: list[dict[str, Any]],
+) -> dict[str, list[str]]:
+    seed = normalize_priority_by_type(by_type, legacy=legacy)
+    result: dict[str, list[str]] = {}
+    for content_type in CONTENT_TYPES:
+        defaults = (
+            DEFAULT_METADATA_SCRAPER_SITE_IDS
+            if content_type == DEFAULT_CONTENT_TYPE
+            else ()
+        )
+        result[content_type] = _normalize_metadata_site_priority(
+            seed.get(content_type),
+            sites,
+            default_ids=defaults,
+            field_name=f"metadata scraper site priority ({content_type})",
+            content_type=content_type,
+        )
+    return result
 
 
 def _normalize_site_priority(

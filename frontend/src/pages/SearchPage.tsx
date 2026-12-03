@@ -12,6 +12,12 @@ import { api, ApiError, type PersistedMetadataSearchSession } from '../lib/api'
 import { recoverableImport } from '../lib/recoverableImport'
 import { clearPersistedDetailPrefetchBatchId, detailPrefetchIsActive, detailPrefetchStatusLabel, persistDetailPrefetchBatchId, storedDetailPrefetchBatchId } from '../lib/detailPrefetchSession'
 import { serviceErrorMessage } from '../lib/presentation'
+import {
+  CONTENT_TYPE_OPTIONS,
+  CONTENT_TYPES,
+  siteMatchesContentTypes,
+  type ContentType,
+} from '../lib/contentTypes'
 import { prioritizeMetadataWorks, SEARCH_CAPABILITIES, SEARCH_PARSER_PROFILES } from '../lib/sources'
 import {
   clearSearchPreferences,
@@ -425,6 +431,9 @@ export function SearchPage() {
   const [searchKind, setSearchKind] = useState<SearchKind>(() => (
     isResultsRoute ? routeSearchKind(initialParams) : storedPreferences.searchKind
   ))
+  const [contentTypes, setContentTypes] = useState<ContentType[]>(() => (
+    storedPreferences.contentTypes?.length ? storedPreferences.contentTypes : [...CONTENT_TYPES]
+  ))
   const [semanticRefs, setSemanticRefs] = useState<Record<string, string>>(() => routeSemanticRefs(initialParams))
   const [fetchMagnets, setFetchMagnets] = useState(() => (
     isResultsRoute ? initialParams.get('magnets') !== '0' : storedPreferences.fetchMagnets
@@ -454,9 +463,10 @@ export function SearchPage() {
     () => settings.data?.settings.sites.filter(
       (site) => site.enabled
         && SEARCH_CAPABILITIES.some((capability) => site.capabilities.includes(capability))
-        && SEARCH_PARSER_PROFILES.has(site.parser_profile),
+        && SEARCH_PARSER_PROFILES.has(site.parser_profile)
+        && siteMatchesContentTypes(site.content_types, contentTypes),
     ) ?? [],
-    [settings.data],
+    [contentTypes, settings.data],
   )
 
   const routeRequest = useMemo<SearchSessionRequest | null>(() => {
@@ -630,6 +640,8 @@ export function SearchPage() {
   }
 
   function applyPreferences(preferences: SearchFormPreferences) {
+    const nextTypes = preferences.contentTypes?.length ? preferences.contentTypes : [...CONTENT_TYPES]
+    setContentTypes(nextTypes)
     setSelectionMode(preferences.siteMode)
     setSelectedSources(preferences.siteMode === 'all' ? sites.map((site) => site.id) : preferences.sources)
     setResultLimit(String(preferences.resultLimit))
@@ -639,6 +651,15 @@ export function SearchPage() {
     setMatch(preferences.exactMatch ? 'exact' : 'auto')
     setSearchKind(preferences.searchKind)
     setSourceSelectionError('')
+  }
+
+  function toggleContentType(type: ContentType) {
+    const next = contentTypes.includes(type)
+      ? contentTypes.filter((item) => item !== type)
+      : [...contentTypes, type]
+    const resolved = next.length ? next : [...CONTENT_TYPES]
+    setContentTypes(resolved)
+    remember({ contentTypes: resolved })
   }
 
   function restoreDefaultPreferences() {
@@ -808,6 +829,7 @@ export function SearchPage() {
       fetchMagnets,
       exactMatch: match === 'exact',
       searchKind,
+      contentTypes: [...contentTypes],
     })
     sessions.refreshSession(request)
     navigateToResults(request, selectionMode)
@@ -1186,6 +1208,37 @@ export function SearchPage() {
                   </select>
                 </Field>
               </div>
+
+              <fieldset className="source-selector content-type-selector" aria-label={t('内容类型')}>
+                <legend>{t('内容类型')}</legend>
+                <label className={`source-option source-option-all ${contentTypes.length === CONTENT_TYPES.length ? 'selected' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={contentTypes.length === CONTENT_TYPES.length}
+                    onChange={() => {
+                      const next = contentTypes.length === CONTENT_TYPES.length
+                        ? [CONTENT_TYPES[0]]
+                        : [...CONTENT_TYPES]
+                      setContentTypes(next)
+                      remember({ contentTypes: next })
+                    }}
+                  />
+                  <span>{t('全选')}</span>
+                </label>
+                {CONTENT_TYPE_OPTIONS.map((option) => (
+                  <label
+                    className={`source-option ${contentTypes.includes(option.value) ? 'selected' : ''}`}
+                    key={option.value}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={contentTypes.includes(option.value)}
+                      onChange={() => toggleContentType(option.value)}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+              </fieldset>
 
               <fieldset
                 className="source-selector"

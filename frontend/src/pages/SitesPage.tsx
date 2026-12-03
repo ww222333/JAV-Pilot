@@ -12,6 +12,14 @@ import { useToast } from '../components/ToastProvider'
 import { Button, EmptyState, Field, IconButton, InlineNotice, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { errorCodeLabel } from '../lib/presentation'
+import {
+  CONTENT_TYPE_OPTIONS,
+  CONTENT_TYPES,
+  DEFAULT_CONTENT_TYPE,
+  normalizeContentTypes,
+  siteMatchesContentTypes,
+  type ContentType,
+} from '../lib/contentTypes'
 import { METADATA_PROFILES, PROFILE_LABELS, SEARCH_CAPABILITIES, isTorznabProfile, profileCapabilities } from '../lib/sources'
 import '../styles/sites.css'
 import type {
@@ -140,6 +148,7 @@ function createSite(index: number): SiteSettings {
     enabled: false,
     base_url: 'https://example.com',
     parser_profile: 'javbus',
+    content_types: [DEFAULT_CONTENT_TYPE],
     search: { url_template: '{base_url}/search/{query}{page_path}' },
     filters: [],
     parser_rules_mode: 'inherit',
@@ -391,11 +400,24 @@ export function SitesPage() {
     webDownloadSites,
     BUILTIN_WEB_SITE_IDS,
   )
-  const metadataScraperPriority = orderedSitePriority(
-    draft?.metadata_scraper_site_priority,
-    detailDefaultSites,
-    DEFAULT_METADATA_SCRAPER_PRIORITY,
-  )
+  const metadataScraperPriorityByType = useMemo(() => {
+    const byType = draft?.metadata_scraper_site_priority_by_type ?? {}
+    const result = {} as Record<ContentType, string[]>
+    for (const contentType of CONTENT_TYPES) {
+      const sitesForType = detailDefaultSites.filter((site) =>
+        siteMatchesContentTypes(site.content_types, [contentType]),
+      )
+      const defaults = contentType === DEFAULT_CONTENT_TYPE
+        ? DEFAULT_METADATA_SCRAPER_PRIORITY
+        : []
+      const seed = byType[contentType]
+        ?? (contentType === DEFAULT_CONTENT_TYPE ? draft?.metadata_scraper_site_priority : undefined)
+      result[contentType] = orderedSitePriority(seed, sitesForType, defaults)
+    }
+    return result
+  }, [detailDefaultSites, draft?.metadata_scraper_site_priority, draft?.metadata_scraper_site_priority_by_type])
+  const [siteListTypeFilter, setSiteListTypeFilter] = useState<ContentType | 'all'>('all')
+  const [scraperPriorityType, setScraperPriorityType] = useState<ContentType>(DEFAULT_CONTENT_TYPE)
 
   if (settings.isError && !draft)
     return (
@@ -474,6 +496,41 @@ export function SitesPage() {
       if (previousIndex >= 0) [priority[index], priority[previousIndex]] = [priority[previousIndex], priority[index]]
       else priority[index] = siteId
       return { ...current, [field]: priority }
+    })
+  }
+
+  function updateScraperPriorityByType(
+    contentType: ContentType,
+    index: number,
+    siteId: string,
+  ) {
+    setSaveError('')
+    setDraft((current) => {
+      if (!current) return current
+      const sitesForType = (current.sites ?? []).filter(
+        (site) =>
+          (site.capabilities.includes(METADATA_SEARCH_CAPABILITY) || site.capabilities.includes('metadata_detail'))
+          && METADATA_PROFILES.includes(site.parser_profile as typeof METADATA_PROFILES[number])
+          && siteMatchesContentTypes(site.content_types, [contentType]),
+      )
+      const defaults = contentType === DEFAULT_CONTENT_TYPE
+        ? DEFAULT_METADATA_SCRAPER_PRIORITY
+        : []
+      const byType = {
+        jav: [...(current.metadata_scraper_site_priority_by_type?.jav ?? current.metadata_scraper_site_priority ?? [])],
+        domestic: [...(current.metadata_scraper_site_priority_by_type?.domestic ?? [])],
+        tv: [...(current.metadata_scraper_site_priority_by_type?.tv ?? [])],
+      }
+      const priority = orderedSitePriority(byType[contentType], sitesForType, defaults)
+      const previousIndex = priority.indexOf(siteId)
+      if (previousIndex >= 0) [priority[index], priority[previousIndex]] = [priority[previousIndex], priority[index]]
+      else priority[index] = siteId
+      byType[contentType] = priority
+      return {
+        ...current,
+        metadata_scraper_site_priority_by_type: byType,
+        metadata_scraper_site_priority: byType.jav,
+      }
     })
   }
 
@@ -597,18 +654,32 @@ export function SitesPage() {
                 BUILTIN_WEB_SITE_IDS,
               )}
             />
-            <PriorityOrderField
-              label={t('元数据与海报')}
-              sites={detailDefaultSites}
-              value={metadataScraperPriority}
-              onChange={(index, siteId) => updateSitePriority(
-                'metadata_scraper_site_priority',
-                index,
-                siteId,
-                detailDefaultSites,
-                DEFAULT_METADATA_SCRAPER_PRIORITY,
-              )}
-            />
+            <div className="site-priority-type-panel">
+              <div className="site-priority-type-tabs" role="tablist" aria-label={t('刮削内容类型')}>
+                {CONTENT_TYPE_OPTIONS.map((option) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={scraperPriorityType === option.value}
+                    className={scraperPriorityType === option.value ? 'is-active' : undefined}
+                    key={option.value}
+                    onClick={() => setScraperPriorityType(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <PriorityOrderField
+                label={t('元数据与海报（{type}）', {
+                  type: CONTENT_TYPE_OPTIONS.find((item) => item.value === scraperPriorityType)?.label ?? scraperPriorityType,
+                })}
+                sites={detailDefaultSites.filter((site) =>
+                  siteMatchesContentTypes(site.content_types, [scraperPriorityType]),
+                )}
+                value={metadataScraperPriorityByType[scraperPriorityType]}
+                onChange={(index, siteId) => updateScraperPriorityByType(scraperPriorityType, index, siteId)}
+              />
+            </div>
           </div>
         </section>
 
@@ -661,6 +732,18 @@ export function SitesPage() {
           <div className="sites-toolbar">
             <div className="sites-toolbar-context">
               <span>{t('按来源能力配置；新增来源默认关闭，启用前请核验可用性。')}</span>
+              <label className="sites-type-filter">
+                <span>{t('内容类型')}</span>
+                <select
+                  value={siteListTypeFilter}
+                  onChange={(event) => setSiteListTypeFilter(event.target.value as ContentType | 'all')}
+                >
+                  <option value="all">{t('全部')}</option>
+                  {CONTENT_TYPE_OPTIONS.map((option) => (
+                    <option value={option.value} key={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
             </div>
             <Button onClick={addSite}>
               <Plus aria-hidden="true" />
@@ -679,9 +762,22 @@ export function SitesPage() {
 
           <section className="site-list" aria-label={t('站点配置')}>
             {!draft.sites.length ? <EmptyState title={t('暂无站点')} /> : null}
-            {draft.sites.map((site, index) => (
-              <SiteEditor site={site} onChange={(next) => updateSite(index, next)} onRemove={() => removeSite(index)} key={siteEditorKeys[index] ?? `site-editor-fallback-${index}`} />
-            ))}
+            {draft.sites.map((site, index) => {
+              if (
+                siteListTypeFilter !== 'all'
+                && !siteMatchesContentTypes(site.content_types, [siteListTypeFilter])
+              ) {
+                return null
+              }
+              return (
+                <SiteEditor
+                  site={site}
+                  onChange={(next) => updateSite(index, next)}
+                  onRemove={() => removeSite(index)}
+                  key={siteEditorKeys[index] ?? `site-editor-fallback-${index}`}
+                />
+              )
+            })}
           </section>
 
           <details className="advanced-editor">
@@ -935,6 +1031,29 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
         </Field>
         <Field label={t('显示名称')}>
           <input value={site.name} onChange={(event) => set('name', event.target.value)} maxLength={80} />
+        </Field>
+        <Field label={t('内容类型')} hint={t('决定搜索与刮削会把该站点归入哪些类型')}>
+          <div className="site-content-type-options" role="group" aria-label={t('内容类型')}>
+            {CONTENT_TYPE_OPTIONS.map((option) => {
+              const selected = normalizeContentTypes(site.content_types)
+              const checked = selected.includes(option.value)
+              return (
+                <label key={option.value}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => {
+                      const next = checked
+                        ? selected.filter((item) => item !== option.value)
+                        : [...selected, option.value]
+                      set('content_types', normalizeContentTypes(next))
+                    }}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              )
+            })}
+          </div>
         </Field>
         <Field label={t('站点能力')}>
           <input
