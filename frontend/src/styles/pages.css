@@ -26,6 +26,19 @@
   min-width: 112px;
 }
 
+.search-type-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.search-type-actions > .button {
+  min-width: 0;
+  padding-inline: 12px;
+}
+
 .search-query-field {
   min-width: 0;
 }

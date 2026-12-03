@@ -439,7 +439,7 @@ export function SearchPage() {
     isResultsRoute ? initialParams.get('magnets') !== '0' : storedPreferences.fetchMagnets
   ))
   const formTouchedRef = useRef(hasStoredSearchPreferences())
-  const pendingSubmitRef = useRef(false)
+  const pendingSubmitRef = useRef<ContentType[] | null>(null)
   const [awaitingSites, setAwaitingSites] = useState(false)
   const queryInputRef = useRef<HTMLInputElement | null>(null)
   const selectAllRef = useRef<HTMLInputElement | null>(null)
@@ -700,13 +700,23 @@ export function SearchPage() {
     remember({ exactMatch: value })
   }
 
-  function draftRequest(validatedResultLimit: number): SearchSessionRequest {
-    const filters = Object.fromEntries(
-      activeFilters.map((filter) => [filter.id, filterValues[filter.id] ?? filter.default ?? '']),
-    )
+  function sitesForContentTypes(types: readonly ContentType[]) {
+    return settings.data?.settings.sites.filter(
+      (site) => site.enabled
+        && SEARCH_CAPABILITIES.some((capability) => site.capabilities.includes(capability))
+        && SEARCH_PARSER_PROFILES.has(site.parser_profile)
+        && siteMatchesContentTypes(site.content_types, types),
+    ) ?? []
+  }
+
+  function draftRequest(
+    validatedResultLimit: number,
+    sources: readonly string[],
+    filters: Record<string, string>,
+  ): SearchSessionRequest {
     return {
       query: normalizeSearchQuery(query),
-      sources: [...selectedSources],
+      sources: [...sources],
       filters,
       resultLimit: validatedResultLimit,
       sort: SEARCH_REQUEST_SORT,
@@ -790,59 +800,75 @@ export function SearchPage() {
     }
   }
 
-  function submit(event?: FormEvent) {
+  function submit(event?: FormEvent, nextContentTypes?: readonly ContentType[]) {
     event?.preventDefault()
     if (!query.trim()) {
       queryInputRef.current?.focus()
       return
     }
     if (queryError) return
-    if (!sites.length) {
+    const types = nextContentTypes?.length ? [...nextContentTypes] : [...contentTypes]
+    const scopedSites = sitesForContentTypes(types)
+    if (!settings.data && !settings.isError) {
       // Site settings are still loading (common on a phone's first visit).
       // Remember the request instead of silently ignoring Enter.
-      if (settings.isError) return
-      pendingSubmitRef.current = true
+      pendingSubmitRef.current = types
+      setContentTypes(types)
       setAwaitingSites(true)
       return
     }
+    if (settings.isError) return
     const validatedResultLimit = parseResultLimit(resultLimit)
     if (validatedResultLimit === null) {
       setResultLimitError(RESULT_LIMIT_ERROR)
       setFiltersOpen(true)
       return
     }
-    if (!selectedSources.length) {
+    const sources = selectionMode === 'all'
+      ? scopedSites.map((site) => site.id)
+      : selectedSources.filter((id) => scopedSites.some((site) => site.id === id))
+    if (!sources.length) {
+      setContentTypes(types)
+      remember({ contentTypes: types })
       setSourceSelectionError(t('请至少选择一个搜索站点'))
       setFiltersOpen(true)
       sourceSelectorRef.current?.focus()
       return
     }
+    const filters = Object.fromEntries(
+      intersectFilters(
+        scopedSites
+          .filter((site) => sources.includes(site.id))
+          .map((site) => site.filters ?? []),
+      ).map((filter) => [filter.id, filterValues[filter.id] ?? filter.default ?? '']),
+    )
+    setContentTypes(types)
+    setSelectedSources(sources)
     setResultLimitError('')
     setSourceSelectionError('')
     if (mobileFilters) setFiltersOpen(false)
-    const request = draftRequest(validatedResultLimit)
+    const request = draftRequest(validatedResultLimit, sources, filters)
     remember({
       siteMode: selectionMode,
-      sources: selectionMode === 'all' ? [] : [...selectedSources],
+      sources: selectionMode === 'all' ? [] : [...sources],
       resultLimit: validatedResultLimit,
       pageSize,
       fetchMagnets,
       exactMatch: match === 'exact',
       searchKind,
-      contentTypes: [...contentTypes],
+      contentTypes: types,
     })
     sessions.refreshSession(request)
     navigateToResults(request, selectionMode)
   }
 
   useEffect(() => {
-    if (!pendingSubmitRef.current || !sites.length) return
-    // The 全选 selection is filled in by an earlier effect; wait for it.
-    if (selectionMode === 'all' && !selectedSources.length) return
-    pendingSubmitRef.current = false
+    const pendingTypes = pendingSubmitRef.current
+    if (!pendingTypes || !settings.data) return
+    pendingSubmitRef.current = null
     setAwaitingSites(false)
-    submit()
-  }, [sites.length, selectedSources, selectionMode])
+    submit(undefined, pendingTypes)
+  }, [settings.data])
 
   useEffect(() => {
     if (selectAllRef.current) selectAllRef.current.indeterminate = !allSelected && selectedSources.length > 0
@@ -1098,7 +1124,7 @@ export function SearchPage() {
       {resourceWorkspace ? (
         <Suspense fallback={<SkeletonRows count={4} />}><WebCatalogWorkspace /></Suspense>
       ) : <div className="search-workspace">
-        <form className="search-controls" onSubmit={submit}>
+        <form className="search-controls" onSubmit={(event) => submit(event, CONTENT_TYPES)}>
 
           {settings.isError ? (
             <InlineNotice tone="danger" role="alert">
@@ -1143,10 +1169,28 @@ export function SearchPage() {
                 {t('取消')}
               </Button>
             ) : (
-              <Button type="submit" variant="primary" disabled={Boolean(queryError)} aria-busy={awaitingSites}>
-                <Search aria-hidden="true" />
-                {awaitingSites ? t('准备中') : t('搜索')}
-              </Button>
+              <div className="search-type-actions" role="group" aria-label={t('按内容类型搜索')}>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={Boolean(queryError)}
+                  aria-busy={awaitingSites}
+                  onClick={(event) => submit(event, CONTENT_TYPES)}
+                >
+                  {awaitingSites ? t('准备中') : t('搜全部')}
+                </Button>
+                {CONTENT_TYPE_OPTIONS.map((option) => (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={Boolean(queryError) || awaitingSites}
+                    key={option.value}
+                    onClick={(event) => submit(event, [option.value])}
+                  >
+                    {t('搜{type}', { type: option.label })}
+                  </Button>
+                ))}
+              </div>
             )}
           </div>
           {awaitingSites ? (
