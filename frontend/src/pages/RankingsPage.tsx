@@ -29,7 +29,11 @@ const GROUPS: Array<{ value: RankingGroup; label: string }> = [
   { value: 'works', label: t('作品榜') },
   { value: 'actors', label: t('女优榜') },
   { value: 'genres', label: t('分类榜') },
+  { value: 'manju', label: t('漫剧榜') },
 ]
+
+const LEGACY_MANJU_BOARD = 'manju'
+const MANJU_SITE_BOARD_IDS = new Set(['manju_javday', 'manju_huangdou', 'manju_huangguo', 'manju_crdj91'])
 const STORAGE_KEY = 'jav-pilot:rankings-view'
 
 const PREFETCH_STATUS: Record<DetailPrefetchItemStatus, { label: string; tone: 'neutral' | 'success' | 'warning' | 'info' }> = {
@@ -99,7 +103,7 @@ function loadStoredView(): StoredView {
   if (!isRecord(parsed)) return {}
   const groupBoards: StoredView['groupBoards'] = {}
   if (isRecord(parsed.groupBoards)) {
-    for (const group of ['works', 'actors', 'genres'] as const) {
+    for (const group of ['works', 'actors', 'genres', 'manju'] as const) {
       const id = optionalString(parsed.groupBoards[group])
       if (id) groupBoards[group] = id
     }
@@ -198,7 +202,12 @@ export function RankingsPage() {
   const translation = useTranslationPreferences(settings.data?.settings.workflow_defaults?.translation)
   const boardsQuery = useQuery({ queryKey: ['ranking-boards'], queryFn: async () => localizeBoards(await api.rankingBoards()), staleTime: Infinity, retry: 1 })
   const boards = boardsQuery.data?.boards ?? []
-  const board: RankingBoard | undefined = boards.find((item) => item.id === stored.board) ?? boards[0]
+  const rememberedBoardId = stored.board === LEGACY_MANJU_BOARD
+    ? (stored.groupBoards?.manju && MANJU_SITE_BOARD_IDS.has(stored.groupBoards.manju)
+      ? stored.groupBoards.manju
+      : 'manju_javday')
+    : stored.board
+  const board: RankingBoard | undefined = boards.find((item) => item.id === rememberedBoardId) ?? boards[0]
   const view = board ? stored.views?.[board.id] : undefined
   const period = board?.periods.find((option) => option.value === view?.period)?.value ?? board?.periods[0]?.value ?? ''
   const category = !board
@@ -348,7 +357,7 @@ export function RankingsPage() {
           <div className="rankings-selectors">
             <OptionGroup label={t('榜单类型')} options={GROUPS} value={board.group} onChange={(value) => selectGroup(value as RankingGroup)} />
             <OptionGroup
-              label={t('榜单来源')}
+              label={board.group === 'manju' ? t('站点') : t('榜单来源')}
               options={groupBoards.map((item) => ({ value: item.id, label: item.label }))}
               value={board.id}
               onChange={(value) => {
@@ -371,8 +380,13 @@ export function RankingsPage() {
                   {categories.map((option) => <option value={option.value} key={option.value} title={option.originalLabel}>{option.label}</option>)}
                 </select>
               </label>
-            ) : categories.length > 1 ? (
-              <OptionGroup label={t('榜单类别')} options={categories} value={category} onChange={(value) => updateView({ category: value })} />
+            ) : categories.length > 1 || (board.group === 'manju' && categories.length > 0) ? (
+              <OptionGroup
+                label={board.group === 'manju' ? t('榜') : t('榜单类别')}
+                options={categories}
+                value={category}
+                onChange={(value) => updateView({ category: value })}
+              />
             ) : null}
           </div>
           {worksBoard ? (

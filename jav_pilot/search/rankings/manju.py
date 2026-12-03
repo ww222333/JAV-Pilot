@@ -1,7 +1,8 @@
 """Manju / short-drama ranking boards.
 
-JAVDAY AI face-swap, Huangdou, Huangguo, and 91 charts sit here so /rankings
-keeps adult JAVDAY boards separate from manju browsing.
+Each provider is its own /rankings site under group ``manju`` so the toolbar
+can show: 漫剧榜 → 站点 → 榜. JAVDAY AI face-swap lives here, not on the
+adult JAVDAY board.
 """
 
 from __future__ import annotations
@@ -31,23 +32,59 @@ _CRDJ91_DETAIL = (
     r"^/(?P<kind>duanju|manju)/(?P<slug>(?P<id>\d+)(?:-[^/]+)?)/?$"
 )
 
-# (category_id, label, provider, path_or_section)
-# huangguoai path is the API suffix after /api/ranks/
-CATEGORIES: tuple[tuple[str, str, str, str], ...] = (
-    ("aiav", "AI 换脸", "javday", "aiav"),
-    ("huangdou-hot", "黄豆热播", "aihuangdou", "/rankings/"),
-    ("huangdou-week", "黄豆精选", "aihuangdou", "/rankings/week/"),
-    ("huangdou-rising", "黄豆潜力", "aihuangdou", "/rankings/rising/"),
-    ("huangguo-hot", "黄果热播", "huangguoai", "hot"),
-    ("huangguo-recommend", "黄果推荐", "huangguoai", "recommend"),
-    ("huangguo-potential", "黄果飙升", "huangguoai", "potential"),
-    ("crdj91-hot", "91热播", "crdj91", "/paihang/"),
+# board_id, site label, provider id, ((category_id, label, path_or_section), ...)
+MANJU_SITES: tuple[tuple[str, str, str, tuple[tuple[str, str, str], ...]], ...] = (
+    (
+        "manju_javday",
+        "JAVDAY",
+        "javday",
+        (("aiav", "AI 换脸", "aiav"),),
+    ),
+    (
+        "manju_huangdou",
+        "黄豆",
+        "aihuangdou",
+        (
+            ("hot", "热播", "/rankings/"),
+            ("week", "精选", "/rankings/week/"),
+            ("rising", "潜力", "/rankings/rising/"),
+        ),
+    ),
+    (
+        "manju_huangguo",
+        "黄果",
+        "huangguoai",
+        (
+            ("hot", "热播", "hot"),
+            ("recommend", "推荐", "recommend"),
+            ("potential", "飙升", "potential"),
+        ),
+    ),
+    (
+        "manju_crdj91",
+        "91",
+        "crdj91",
+        (("hot", "热播", "/paihang/"),),
+    ),
 )
 
+# Old single-board category ids → (board_id, category_id) for remembered views.
+LEGACY_CATEGORIES: dict[str, tuple[str, str]] = {
+    "aiav": ("manju_javday", "aiav"),
+    "huangdou-hot": ("manju_huangdou", "hot"),
+    "huangdou-week": ("manju_huangdou", "week"),
+    "huangdou-rising": ("manju_huangdou", "rising"),
+    "huangguo-hot": ("manju_huangguo", "hot"),
+    "huangguo-recommend": ("manju_huangguo", "recommend"),
+    "huangguo-potential": ("manju_huangguo", "potential"),
+    "crdj91-hot": ("manju_crdj91", "hot"),
+}
 
-def manju_scope() -> str:
+
+def manju_scope(provider: str | None = None) -> str:
     parts: list[str] = []
-    for site_id in ("javday", "aihuangdou", "huangguoai", "crdj91"):
+    wanted = {provider} if provider else {row[2] for row in MANJU_SITES}
+    for site_id in wanted:
         try:
             from ...watching.catalog import enabled_site
 
@@ -58,19 +95,29 @@ def manju_scope() -> str:
 
 
 def works(request: RankingRequest) -> list[Item]:
+    board_id = str(request.board or "").strip()
     category = str(request.category or "").strip()
-    meta = next((row for row in CATEGORIES if row[0] == category), None)
+    if board_id == "manju" and category in LEGACY_CATEGORIES:
+        board_id, category = LEGACY_CATEGORIES[category]
+    meta = next((row for row in MANJU_SITES if row[0] == board_id), None)
     if meta is None:
         raise RankingError("ranking request is invalid", code="invalid")
-    _category_id, label, provider, path = meta
+    _board_id, label_prefix, provider, categories = meta
+    chart = next((row for row in categories if row[0] == category), None)
+    if chart is None and len(categories) == 1 and not category:
+        chart = categories[0]
+    if chart is None:
+        raise RankingError("ranking request is invalid", code="invalid")
+    category_id, label, path = chart
+    subtitle = f"{label_prefix} · {label}"
     if provider == "javday":
-        return _javday_section(path, label)
+        return _javday_section(path, subtitle)
     if provider == "aihuangdou":
-        return _aihuangdou_rankings(path, label)
+        return _aihuangdou_rankings(path, subtitle)
     if provider == "huangguoai":
-        return _huangguoai_rankings(path, label)
+        return _huangguoai_rankings(path, subtitle)
     if provider == "crdj91":
-        return _crdj91_rankings(path, label)
+        return _crdj91_rankings(path, subtitle)
     raise RankingError("ranking request is invalid", code="invalid")
 
 

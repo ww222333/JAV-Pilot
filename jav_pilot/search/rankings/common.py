@@ -44,8 +44,8 @@ class RankingRequest:
 class Board:
     """One ranking list: where it comes from and which views it offers.
 
-    ``group`` is ``works``, ``actors`` or ``genres``; ``item_kind`` tells the
-    page whether rows are works (with codes) or people. Boards whose
+    ``group`` is ``works``, ``actors``, ``genres`` or ``manju``; ``item_kind``
+    tells the page whether rows are works (with codes) or people. Boards whose
     categories come from the source (FANZA genres) set ``load_categories``.
     """
 

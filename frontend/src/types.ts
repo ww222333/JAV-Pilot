@@ -2119,7 +2119,7 @@ export interface SearchHistoryPayload {
   limit: number
 }
 
-export type RankingGroup = 'works' | 'actors' | 'genres'
+export type RankingGroup = 'works' | 'actors' | 'genres' | 'manju'
 export type RankingItemKind = 'work' | 'actor' | 'seller'
 
 export interface RankingOption {

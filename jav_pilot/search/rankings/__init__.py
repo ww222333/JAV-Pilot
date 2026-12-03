@@ -102,20 +102,23 @@ BOARDS: tuple[Board, ...] = (
         scope=javday.javday_scope,
         note="按 JAVDAY 分类页的站点顺序展示，相当于各分类最新榜。",
     ),
-    Board(
-        id="manju",
-        label="漫剧",
-        group="works",
-        item_kind="work",
-        source="漫剧",
-        periods=(Option("latest", "最新"),),
-        categories=tuple(
-            Option(category_id, label)
-            for category_id, label, _provider, _section in manju.CATEGORIES
-        ),
-        fetch=manju.works,
-        scope=manju.manju_scope,
-        note="短剧 / 漫剧相关榜单；含 JAVDAY AI 换脸、黄豆、黄果与 91 站内榜。",
+    *(
+        Board(
+            id=site_id,
+            label=site_label,
+            group="manju",
+            item_kind="work",
+            source=site_label,
+            periods=(Option("latest", "最新"),),
+            categories=tuple(
+                Option(category_id, chart_label)
+                for category_id, chart_label, _path in charts
+            ),
+            fetch=manju.works,
+            scope=(lambda provider=provider: manju.manju_scope(provider)),
+            note="短剧 / 漫剧站内榜；顶栏选漫剧榜后，中间选站点，右侧选具体榜单。",
+        )
+        for site_id, site_label, provider, charts in manju.MANJU_SITES
     ),
     Board(
         id="netflav", label="Netflav", group="works", item_kind="work", source="Netflav",
@@ -177,6 +180,7 @@ def ranking_cover_referer(board: str, url: str) -> str | None:
 
 
 def fetch_ranking(request: RankingRequest, *, refresh: bool = False) -> dict[str, Any]:
+    request = _normalize_manju_request(request)
     board = _BOARDS_BY_ID.get(request.board)
     if board is None or request.period not in {option.value for option in board.periods}:
         raise RankingError("ranking request is invalid", code="invalid")
@@ -223,6 +227,19 @@ def fetch_ranking(request: RankingRequest, *, refresh: bool = False) -> dict[str
             for stale in [item for item, (at, _) in _CACHE.items() if now - at > retention]:
                 _CACHE.pop(stale, None)
     return payload
+
+
+def _normalize_manju_request(request: RankingRequest) -> RankingRequest:
+    """Map the retired single ``manju`` board id onto site boards."""
+
+    if request.board != "manju":
+        return request
+    mapped = manju.LEGACY_CATEGORIES.get(str(request.category or "").strip())
+    if mapped is None:
+        first = manju.MANJU_SITES[0]
+        return RankingRequest(first[0], request.period, first[3][0][0])
+    board_id, category = mapped
+    return RankingRequest(board_id, request.period, category)
 
 
 def _categories(board: Board) -> tuple[Option, ...]:
