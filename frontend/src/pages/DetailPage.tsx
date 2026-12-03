@@ -31,7 +31,7 @@ import {
   magnetDownloadRequest,
   sourceName,
   type DownloadState,
-  uniqueSampleImages,
+  sourceGalleryImages,
   WorkMagnetList,
   workCover,
 } from './WorkUi'
@@ -106,19 +106,23 @@ function SourceDetailsView({
   details,
   hrefFor,
   fieldSources,
+  description,
 }: {
   details: WorkSourceDetails
   hrefFor: (item: RelatedRef) => string
   fieldSources?: WorkSource['field_sources']
+  description?: string | null
 }) {
   const relationGroups = RELATED_GROUPS.flatMap(({ key, label }) => {
     const values = details[key]
     return Array.isArray(values) && values.length ? [{ key, label, values: values as RelatedRef[] }] : []
   })
   const duration = details.duration_text || (details.duration_minutes ? t('{duration_minutes} 分钟', { duration_minutes: details.duration_minutes }) : '')
+  const synopsis = description?.trim() || ''
 
   return (
     <div className="source-details">
+      {synopsis ? <p className="source-synopsis">{synopsis}</p> : null}
       {duration || details.rating ? (
         <dl className="source-detail-facts">
           {duration ? <div><dt>{t('时长')}</dt><dd>{duration}</dd></div> : null}
@@ -597,7 +601,7 @@ export function DetailPage() {
     [settings.data?.settings.sites],
   )
   const sourceScreenshots = useMemo(
-    () => new Map((work?.sources ?? []).map((source) => [source.source_id, uniqueSampleImages(source.images)])),
+    () => new Map((work?.sources ?? []).map((source) => [source.source_id, sourceGalleryImages(source.images)])),
     [work?.sources],
   )
   const manuallySelectedSourceId = activeSourceSelection.workId === workId
@@ -958,6 +962,11 @@ export function DetailPage() {
   const cover = workCover(work, true)
   const covers = artworkUrls(artworkReady, work.cover, 'cover')
   const backdrops = artworkUrls(artworkReady, work.cover, 'backdrop')
+  const synopsis = (
+    activeSource?.description?.trim()
+    || work.sources.map((source) => source.description?.trim()).find(Boolean)
+    || ''
+  )
   // Only allocate a second slot when the metadata describes a separate backdrop.
   const hasBackdrop = artworkReady.some(source => source.images.some(image => image.kind === 'backdrop'))
     && (Boolean(work.cover) || artworkReady.some(source => source.images.some(image => image.kind === 'cover')))
@@ -1083,6 +1092,7 @@ export function DetailPage() {
               })}
             </div>
           ) : null}
+          {synopsis ? <p className="work-synopsis">{synopsis}</p> : null}
           {hasWebDownloadCode ? (
             <div id="work-web-download" className="work-web-download" role="group" aria-label={t('Web 视频下载')}>
               <div className="work-web-download-head">
@@ -1249,10 +1259,21 @@ export function DetailPage() {
                   ) : null}
                 </div>
                 {activeSourceError ? <InlineNotice tone="warning">{serviceErrorMessage(activeSourceError, t('该来源的部分详情暂时无法加载'))} <Button disabled={retrySource.isPending || workQuery.isFetching} onClick={()=>activeSource && retrySource.mutate(activeSource)}>{t('仅重试此来源')}</Button></InlineNotice> : null}
-                {hasSourceDetails(activeSource.details) ? (
+                {hasSourceDetails(activeSource.details) || Boolean(activeSource.description?.trim()) ? (
                   <SourceDetailsView
-                    details={activeSource.details}
+                    details={activeSource.details || {
+                      duration_minutes: null,
+                      duration_text: null,
+                      rating: null,
+                      makers: [],
+                      publishers: [],
+                      series: [],
+                      directors: [],
+                      actors: [],
+                      tags: [],
+                    }}
                     fieldSources={activeSource.field_sources}
+                    description={activeSource.description}
                     hrefFor={(item) => relatedSearchHref(item, activeSource.source_id)}
                   />
                 ) : null}

@@ -439,6 +439,7 @@ class WorkSource:
     field_sources: dict[str, FieldSource] = field(default_factory=dict)
     detail_provider: str | None = None
     detail_identity_verified: bool = False
+    description: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -458,6 +459,7 @@ class WorkSource:
             "field_sources": self.field_sources,
             "detail_provider": self.detail_provider,
             "detail_identity_verified": self.detail_identity_verified,
+            "description": self.description,
         }
 
 

@@ -597,6 +597,7 @@ export interface WorkSource {
   field_sources?: Record<string, FieldSource>
   detail_provider?: string | null
   detail_identity_verified?: boolean
+  description?: string | null
 }
 
 export interface MagnetSourceRef {

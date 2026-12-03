@@ -303,6 +303,22 @@ export function uniqueSampleImages(images: readonly WorkImage[]): WorkImage[] {
   })
 }
 
+/** Site galleries prefer samples; covers fill in when a source has no sample album. */
+export function sourceGalleryImages(images: readonly WorkImage[]): WorkImage[] {
+  const samples = uniqueSampleImages(images)
+  if (samples.length) return samples
+  const seen = new Set<string>()
+  return images.filter((image) => {
+    if (image.kind !== 'cover' || !image.url.trim() || isVideoAssetUrl(image.url) || isVideoAssetUrl(image.thumbnail_url)) {
+      return false
+    }
+    const identity = imageIdentity(image.url)
+    if (seen.has(identity)) return false
+    seen.add(identity)
+    return true
+  })
+}
+
 export function StableImage({
   src,
   alt,

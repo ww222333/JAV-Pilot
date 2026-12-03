@@ -1511,6 +1511,7 @@ def _work_source(source_id: str, result: SearchResult) -> WorkSource:
         field_sources=metadata.get("field_sources", {}),
         detail_provider=_optional_text(metadata.get("detail_provider")),
         detail_identity_verified=metadata.get("detail_identity_verified") is True,
+        description=_optional_text(metadata.get("description")),
     )
 
 

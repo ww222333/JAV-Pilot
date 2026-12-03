@@ -936,6 +936,10 @@ def merge_media_metadata(
     image_candidates = _dedupe_images(
         image for source in ordered for image in source.images
     )
+    # Explicit caller description wins; otherwise first non-empty source plot.
+    merged_description = _clean_description(description) or _first_text(
+        source.description for source in ordered
+    )
     return MediaMetadata(
         code=display_code,
         title=title,
@@ -949,7 +953,7 @@ def merge_media_metadata(
         directors=_first_sequence(source.directors for source in ordered),
         actors=_first_sequence(source.actors for source in ordered),
         tags=_first_sequence(source.tags for source in ordered),
-        description=_clean_description(description),
+        description=merged_description,
         image_candidates=image_candidates,
     )
 
