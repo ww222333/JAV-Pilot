@@ -37,7 +37,7 @@ interface QbForm {
 function defaultAppLibraryPath(index: number, mountRoot = ''): string {
   const root = mountRoot.replace(/\/+$/, '')
   if (root) {
-    return index === 0 ? `${root}/日本` : `${root}/�?{index + 1}`
+    return index === 0 ? `${root}/日本` : `${root}/库${index + 1}`
   }
   return '/media/JAV'
 }
@@ -59,7 +59,7 @@ function emptyLibrary(index = 0, mountRoot = ''): QbLibraryForm {
     name: t('新媒体库'),
     category: `lib${index + 1}`,
     tags: 'jav-pilot',
-    save_path: `/downloads/jav/�?{index + 1}`,
+    save_path: `/downloads/jav/库${index + 1}`,
     library_path: '',
     app_library_path: defaultAppLibraryPath(index, mountRoot),
   }
@@ -171,7 +171,7 @@ export function SettingsPage() {
         password: '',
         clearPassword: false,
       }))
-      toast.push(current ? t('qBittorrent 设置已保�?) : t('qBittorrent 设置已保存，当前仍有未保存修�?), 'success')
+      toast.push(current ? t('qBittorrent 设置已保存') : t('qBittorrent 设置已保存，当前仍有未保存修改'), 'success')
       void queryClient.invalidateQueries({ queryKey: ['runtime'] })
       void queryClient.invalidateQueries({ queryKey: ['downloader-status'] })
       void queryClient.invalidateQueries({ queryKey: ['downloads'] })
@@ -193,7 +193,7 @@ export function SettingsPage() {
         confirm: '',
       }))
       queryClient.setQueryData(['auth'], { ...value.auth, authenticated: true })
-      toast.push(t('WebUI 账号密码已更�?), 'success')
+      toast.push(t('WebUI 账号密码已更新'), 'success')
     },
     onError: (error) => toast.push((error as Error).message, 'error'),
   })
@@ -201,11 +201,11 @@ export function SettingsPage() {
   function submitPassword(event: FormEvent) {
     event.preventDefault()
     if (passwordForm.next.length < 12) {
-      toast.push(t('新密码至少需�?12 个字�?), 'error')
+      toast.push(t('新密码至少需要 12 个字符'), 'error')
       return
     }
     if (passwordForm.next !== passwordForm.confirm) {
-      toast.push(t('两次输入的新密码不一�?), 'error')
+      toast.push(t('两次输入的新密码不一致'), 'error')
       return
     }
     changePassword.mutate()
@@ -216,6 +216,7 @@ export function SettingsPage() {
       ? `#${legacySectionIds[location.hash.replace(/^#/, '')]}`
       : location.hash,
   )
+
 
   if (runtime.isLoading)
     return (
@@ -230,7 +231,7 @@ export function SettingsPage() {
   return (
     <SettingsHubLayout
       title={t('系统设置')}
-      description={t('下载器、访问控制、通知与系统维�?)}
+      description={t('下载器、访问控制、通知与系统维护')}
     >
       {runtime.isError ? <InlineNotice tone="danger">{(runtime.error as Error).message}</InlineNotice> : null}
           <section
@@ -250,11 +251,11 @@ export function SettingsPage() {
               </div>
               <div className="settings-section-actions">
                 <StatusBadge tone={downloader.data?.ok ? 'success' : downloader.data?.configured ? 'warning' : 'neutral'}>
-                  {downloader.data?.ok ? downloader.data.version || t('在线') : downloader.data?.auth_required ? t('等待密码') : downloader.data?.configured ? t('连接异常') : t('未配�?)}
+                  {downloader.data?.ok ? downloader.data.version || t('在线') : downloader.data?.auth_required ? t('等待密码') : downloader.data?.configured ? t('连接异常') : t('未配置')}
                 </StatusBadge>
                 <Button size="small" variant="ghost" onClick={() => void downloader.refetch()} disabled={downloader.isFetching}>
                   <RefreshCw className={downloader.isFetching ? 'spin' : ''} aria-hidden="true" />
-                  {t('检测连�?)}
+                  {t('检测连接')}
                 </Button>
               </div>
             </div>
@@ -287,11 +288,11 @@ export function SettingsPage() {
                   autoComplete="new-password"
                 />
               </Field>
-              <div className="field-span-full qb-library-list" aria-label={t('媒体库列�?)}>
+              <div className="field-span-full qb-library-list" aria-label={t('媒体库列表')}>
                 {qbForm.libraries.map((library, index) => (
                   <div className="qb-library-card" key={`${library.id}-${index}`}>
                     <div className="qb-library-card-header">
-                      <strong>{t('媒体�?{index}', { index: index + 1 })} · {library.name || library.id}</strong>
+                      <strong>{t('媒体库 {index}', { index: index + 1 })} · {library.name || library.id}</strong>
                       {qbForm.libraries.length > 1 ? (
                         <Button
                           type="button"
@@ -309,7 +310,7 @@ export function SettingsPage() {
                       ) : null}
                     </div>
                     <div className="settings-form-grid qb-library-card-grid">
-                      <Field label={t('媒体库名�?)}>
+                      <Field label={t('媒体库名称')}>
                         <input
                           value={library.name}
                           onChange={(event) => {
@@ -321,7 +322,7 @@ export function SettingsPage() {
                           required
                         />
                       </Field>
-                      <Field label={t('媒体�?ID')} hint={t('小写字母开头，保存后尽量不要改')}>
+                      <Field label={t('媒体库 ID')} hint={t('小写字母开头，保存后尽量不要改')}>
                         <input
                           value={library.id}
                           onChange={(event) => {
@@ -334,7 +335,7 @@ export function SettingsPage() {
                           required
                         />
                       </Field>
-                      <Field label={t('下载分类')} hint={t('必填；该库新任务固定使用此分�?)}>
+                      <Field label={t('下载分类')} hint={t('必填；该库新任务固定使用此分类')}>
                         <input
                           value={library.category}
                           onChange={(event) => {
@@ -357,7 +358,7 @@ export function SettingsPage() {
                           }}
                         />
                       </Field>
-                      <Field label={t('下载暂存目录')} hint={t('必填；填 qB 看到的路�?)} className="field-span-2">
+                      <Field label={t('下载暂存目录')} hint={t('必填；填 qB 看到的路径')} className="field-span-2">
                         <input
                           value={library.save_path}
                           onChange={(event) => {
@@ -386,8 +387,8 @@ export function SettingsPage() {
                         label={t('应用内媒体库路径')}
                         hint={
                           runtime.data?.config.qbittorrent?.library_mount_root
-                            ? t('Pilot 容器内路径；可点选挂载根下的目录，也可手�?)
-                            : t('Pilot 容器内路径；未设置挂载根时请手填（如 /media/JAV�?)
+                            ? t('Pilot 容器内路径；可点选挂载根下的目录，也可手改')
+                            : t('Pilot 容器内路径；未设置挂载根时请手填（如 /media/JAV）')
                         }
                         className="field-span-2"
                       >
@@ -402,7 +403,7 @@ export function SettingsPage() {
                             }}
                             placeholder={
                               runtime.data?.config.qbittorrent?.library_mount_root
-                                ? `${runtime.data.config.qbittorrent.library_mount_root}/小姐�?日本`
+                                ? `${runtime.data.config.qbittorrent.library_mount_root}/小姐姐/日本`
                                 : '/media/JAV'
                             }
                             required
@@ -439,7 +440,7 @@ export function SettingsPage() {
                     })
                   }
                 >
-                  {t('添加媒体�?)}
+                  {t('添加媒体库')}
                 </Button>
               </div>
               <div className="form-footer field-span-full">
@@ -456,7 +457,7 @@ export function SettingsPage() {
                 />
                 <Button type="submit" variant="primary" disabled={saveQb.isPending}>
                   <Save aria-hidden="true" />
-                  {saveQb.isPending ? t('保存�?) : t('保存下载�?)}
+                  {saveQb.isPending ? t('保存中') : t('保存下载器')}
                 </Button>
               </div>
             </form>
@@ -478,14 +479,14 @@ export function SettingsPage() {
                 <KeyRound aria-hidden="true" />
                 <div>
                   <h2>{t('WebUI 访问控制')}</h2>
-                  <span>{auth.data?.enabled ? t('已启�?) : t('当前未启�?)}</span>
+                  <span>{auth.data?.enabled ? t('已启用') : t('当前未启用')}</span>
                 </div>
               </div>
               <div className="settings-section-actions">
                 <StatusBadge tone={securityFindings.length ? (criticalSecurityFindings ? 'danger' : 'warning') : 'success'}>
-                  {securityFindings.length ? t('{count} 项安全风�?, { count: securityFindings.length }) : t('安全基线通过')}
+                  {securityFindings.length ? t('{count} 项安全风险', { count: securityFindings.length }) : t('安全基线通过')}
                 </StatusBadge>
-                <StatusBadge tone={auth.data?.configured ? 'success' : 'warning'}>{auth.data?.configured ? t('密码已配�?) : t('密码未配�?)}</StatusBadge>
+                <StatusBadge tone={auth.data?.configured ? 'success' : 'warning'}>{auth.data?.configured ? t('密码已配置') : t('密码未配置')}</StatusBadge>
               </div>
             </div>
             {securityFindings.map((finding) => (
@@ -519,7 +520,7 @@ export function SettingsPage() {
                   autoComplete="current-password"
                 />
               </Field>
-              <Field label={t('新密�?)}>
+              <Field label={t('新密码')}>
                 <input
                   type="password"
                   value={passwordForm.next}
@@ -534,7 +535,7 @@ export function SettingsPage() {
                   required
                 />
               </Field>
-              <Field label={t('确认新密�?)}>
+              <Field label={t('确认新密码')}>
                 <input
                   type="password"
                   value={passwordForm.confirm}
@@ -553,7 +554,7 @@ export function SettingsPage() {
                 <span />
                 <Button type="submit" variant="primary" disabled={changePassword.isPending}>
                   <Save aria-hidden="true" />
-                  {changePassword.isPending ? t('更新�?) : t('更新账号密码')}
+                  {changePassword.isPending ? t('更新中') : t('更新账号密码')}
                 </Button>
               </div>
             </form>
@@ -590,12 +591,12 @@ export function SettingsPage() {
                 <Wrench aria-hidden="true" />
                 <div>
                   <h2>{t('维护')}</h2>
-                  <span>{t('运行状态、任务记录清理与数据库空间回�?)}</span>
+                  <span>{t('运行状态、任务记录清理与数据库空间回收')}</span>
                 </div>
               </div>
               <div className="settings-section-actions">
                 <IconButton
-                  label={t('刷新维护状�?)}
+                  label={t('刷新维护状态')}
                   onClick={() => {
                     void runtime.refetch()
                     void queryClient.invalidateQueries({ queryKey: ['history-status'] })
@@ -614,7 +615,7 @@ export function SettingsPage() {
                 </dd>
               </div>
               <div>
-                <dt>{t('JavDB 抓取�?)}</dt>
+                <dt>{t('JavDB 抓取器')}</dt>
                 <dd>{runtime.data?.javdb_fetcher || 'auto'}</dd>
               </div>
               <div>
@@ -625,7 +626,7 @@ export function SettingsPage() {
               </div>
               <div>
                 <dt>{t('缓存 TTL')}</dt>
-                <dd>{t('{value} �?, { value: runtime.data?.cache.ttl_seconds ?? 0 })}</dd>
+                <dd>{t('{value} 秒', { value: runtime.data?.cache.ttl_seconds ?? 0 })}</dd>
               </div>
               <div>
                 <dt>{t('启用站点')}</dt>
@@ -633,7 +634,7 @@ export function SettingsPage() {
               </div>
               <div>
                 <dt>{t('qB 地址')}</dt>
-                <dd>{qb?.url || t('未配�?)}</dd>
+                <dd>{qb?.url || t('未配置')}</dd>
               </div>
             </dl>
             <HistoryMaintenancePanel active={activeSection === 'maintenance'} />
@@ -651,7 +652,7 @@ export function SettingsPage() {
                 <ScrollText aria-hidden="true" />
                 <div>
                   <h2>{t('诊断日志')}</h2>
-                  <span>{t('查看最近搜索与磁链解析问题（进程内保留，重启后清空�?)}</span>
+                  <span>{t('查看最近搜索与磁链解析问题（进程内保留，重启后清空）')}</span>
                 </div>
               </div>
             </div>
