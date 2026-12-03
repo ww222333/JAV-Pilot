@@ -573,6 +573,7 @@ def _settings_migrations() -> tuple[JSONMigration, ...]:
         JSONMigration(12, _add_workflow_defaults),
         JSONMigration(13, _add_catalog_sources),
         JSONMigration(14, _add_catalog_sources),  # private-pt / torznab-private
+        JSONMigration(15, _add_catalog_sources),  # manju / domestic metadata sites
     )
 
 
