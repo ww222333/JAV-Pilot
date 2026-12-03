@@ -1454,15 +1454,19 @@ def _normalize_site_priority(
         if matches:
             configured.append(site_id)
     configured_set = set(configured)
-    raw = value if isinstance(value, list) else list(default_ids)
+    explicit = isinstance(value, list)
+    raw = value if explicit else list(default_ids)
     result: list[str] = []
     for item in raw:
         site_id = str(item or "").strip().lower()
         if site_id in configured_set and site_id not in result:
             result.append(site_id)
-    for site_id in (*default_ids, *configured):
-        if site_id in configured_set and site_id not in result:
-            result.append(site_id)
+    # Missing / legacy payloads still get a full fallback chain. An explicit
+    # list (including []) is the user's selection and must not be refilled.
+    if not explicit:
+        for site_id in (*default_ids, *configured):
+            if site_id in configured_set and site_id not in result:
+                result.append(site_id)
     if required and not result:
         raise SettingsError(f"{field_name} is empty")
     return result

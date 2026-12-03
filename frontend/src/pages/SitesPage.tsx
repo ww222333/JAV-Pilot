@@ -1,6 +1,6 @@
 import '../styles/siteLayout.css'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Braces, ChevronDown, ListOrdered, LockKeyhole, Play, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
+import { Activity, ArrowDown, ArrowUp, Braces, Check, ChevronDown, ListOrdered, LockKeyhole, Play, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
@@ -180,7 +180,7 @@ function orderedSitePriority(
 ): string[] {
   const available = new Set(sites.map((site) => site.id))
   const ordered: string[] = []
-  for (const siteId of [...(value ?? defaults), ...defaults, ...available]) {
+  for (const siteId of [...(value ?? defaults), ...defaults]) {
     if (available.has(siteId) && !ordered.includes(siteId)) ordered.push(siteId)
   }
   return ordered
@@ -191,33 +191,106 @@ function PriorityOrderField({
   sites,
   value,
   onChange,
+  requireSelection = false,
 }: {
   label: string
   sites: SiteSettings[]
   value: string[]
-  onChange: (index: number, siteId: string) => void
+  onChange: (next: string[]) => void
+  requireSelection?: boolean
 }) {
-  const names = new Map(sites.map((site) => [site.id, site.name]))
+  const [sorting, setSorting] = useState(false)
+  const selected = new Set(value)
+  const selectedSites = value
+    .map((siteId) => sites.find((site) => site.id === siteId))
+    .filter((site): site is SiteSettings => Boolean(site))
+
+  function toggleSite(siteId: string) {
+    if (selected.has(siteId)) {
+      if (requireSelection && value.length <= 1) return
+      onChange(value.filter((id) => id !== siteId))
+      return
+    }
+    onChange([...value, siteId])
+  }
+
+  function moveSelected(index: number, delta: number) {
+    const target = index + delta
+    if (target < 0 || target >= value.length) return
+    const next = [...value]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    onChange(next)
+  }
+
   return (
     <Field label={label} className="site-priority-field">
       <div className="site-priority-control">
-        <StatusBadge tone="info">{t('首选')} {names.get(value[0]) ?? t('未配置')}</StatusBadge>
-        <div className="site-priority-selects" role="group" aria-label={t('{label}优先级', { label })}>
-          {value.map((siteId, index) => (
-            <select
-              aria-label={t('{label}第 {value} 优先站点', { label, value: index + 1 })}
-              value={siteId}
-              onChange={(event) => onChange(index, event.target.value)}
-              key={index}
+        <StatusBadge tone="info">{t('首选')} {selectedSites[0]?.name ?? t('未配置')}</StatusBadge>
+        {sites.length ? (
+          <div className="site-priority-chips" role="group" aria-label={t('{label}优先级', { label })}>
+            {sites.map((site) => {
+              const checked = selected.has(site.id)
+              const order = checked ? value.indexOf(site.id) + 1 : 0
+              return (
+                <label
+                  className={`site-priority-chip${checked ? ' is-selected' : ''}`}
+                  key={site.id}
+                  title={site.enabled ? site.name : `${site.name}${t('（已停用）')}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleSite(site.id)}
+                  />
+                  {checked ? <Check aria-hidden="true" /> : null}
+                  <span>{order > 0 ? `${order}. ` : ''}{site.name}</span>
+                </label>
+              )
+            })}
+          </div>
+        ) : (
+          <p className="site-priority-empty">{t('暂无可用站点')}</p>
+        )}
+        {selectedSites.length > 1 ? (
+          <div className="site-priority-sort">
+            <Button
+              type="button"
+              variant="ghost"
+              aria-expanded={sorting}
+              onClick={() => setSorting((current) => !current)}
             >
-              {sites.map((site) => (
-                <option value={site.id} key={site.id}>
-                  {index + 1}. {site.name}{site.enabled ? '' : t('（已停用）')}
-                </option>
-              ))}
-            </select>
-          ))}
-        </div>
+              <ListOrdered aria-hidden="true" />
+              {sorting ? t('收起排序') : t('排序')}
+            </Button>
+            {sorting ? (
+              <ol className="site-priority-sort-list" aria-label={t('{label}排序', { label })}>
+                {selectedSites.map((site, index) => (
+                  <li key={site.id}>
+                    <span>{index + 1}. {site.name}{site.enabled ? '' : t('（已停用）')}</span>
+                    <div className="site-priority-sort-actions">
+                      <IconButton
+                        label={t('上移{label}的{value}', { label, value: site.name })}
+                        size="small"
+                        disabled={index === 0}
+                        onClick={() => moveSelected(index, -1)}
+                      >
+                        <ArrowUp aria-hidden="true" />
+                      </IconButton>
+                      <IconButton
+                        label={t('下移{label}的{value}', { label, value: site.name })}
+                        size="small"
+                        disabled={index === selectedSites.length - 1}
+                        onClick={() => moveSelected(index, 1)}
+                      >
+                        <ArrowDown aria-hidden="true" />
+                      </IconButton>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </Field>
   )
@@ -483,26 +556,21 @@ export function SitesPage() {
 
   function updateSitePriority(
     field: SitePriorityField,
-    index: number,
-    siteId: string,
+    next: string[],
     sites: SiteSettings[],
-    defaults: readonly string[],
   ) {
     setSaveError('')
+    const available = new Set(sites.map((site) => site.id))
+    const priority = next.filter((siteId, index) => available.has(siteId) && next.indexOf(siteId) === index)
     setDraft((current) => {
       if (!current) return current
-      const priority = orderedSitePriority(current[field], sites, defaults)
-      const previousIndex = priority.indexOf(siteId)
-      if (previousIndex >= 0) [priority[index], priority[previousIndex]] = [priority[previousIndex], priority[index]]
-      else priority[index] = siteId
       return { ...current, [field]: priority }
     })
   }
 
   function updateScraperPriorityByType(
     contentType: ContentType,
-    index: number,
-    siteId: string,
+    next: string[],
   ) {
     setSaveError('')
     setDraft((current) => {
@@ -513,18 +581,13 @@ export function SitesPage() {
           && METADATA_PROFILES.includes(site.parser_profile as typeof METADATA_PROFILES[number])
           && siteMatchesContentTypes(site.content_types, [contentType]),
       )
-      const defaults = contentType === DEFAULT_CONTENT_TYPE
-        ? DEFAULT_METADATA_SCRAPER_PRIORITY
-        : []
+      const available = new Set(sitesForType.map((site) => site.id))
+      const priority = next.filter((siteId, index) => available.has(siteId) && next.indexOf(siteId) === index)
       const byType = {
         jav: [...(current.metadata_scraper_site_priority_by_type?.jav ?? current.metadata_scraper_site_priority ?? [])],
         domestic: [...(current.metadata_scraper_site_priority_by_type?.domestic ?? [])],
         tv: [...(current.metadata_scraper_site_priority_by_type?.tv ?? [])],
       }
-      const priority = orderedSitePriority(byType[contentType], sitesForType, defaults)
-      const previousIndex = priority.indexOf(siteId)
-      if (previousIndex >= 0) [priority[index], priority[previousIndex]] = [priority[previousIndex], priority[index]]
-      else priority[index] = siteId
       byType[contentType] = priority
       return {
         ...current,
@@ -622,36 +685,32 @@ export function SitesPage() {
               label={t('资料与种子搜索')}
               sites={draft.sites.filter((site) => SEARCH_CAPABILITIES.some((capability) => site.capabilities.includes(capability)))}
               value={metadataSearchPriority}
-              onChange={(index, siteId) => updateSitePriority(
+              onChange={(next) => updateSitePriority(
                 'metadata_search_site_priority',
-                index,
-                siteId,
+                next,
                 draft.sites.filter((site) => SEARCH_CAPABILITIES.some((capability) => site.capabilities.includes(capability))),
-                DEFAULT_METADATA_SEARCH_PRIORITY,
               )}
             />
             <PriorityOrderField
               label={t('Web 资源搜索')}
               sites={webResourceSites}
               value={webResourcePriority}
-              onChange={(index, siteId) => updateSitePriority(
+              requireSelection
+              onChange={(next) => updateSitePriority(
                 'web_resource_search_provider_priority',
-                index,
-                siteId,
+                next,
                 webResourceSites,
-                BUILTIN_WEB_SITE_IDS,
               )}
             />
             <PriorityOrderField
               label={t('Web 下载')}
               sites={webDownloadSites}
               value={webDownloadPriority}
-              onChange={(index, siteId) => updateSitePriority(
+              requireSelection
+              onChange={(next) => updateSitePriority(
                 'web_download_provider_priority',
-                index,
-                siteId,
+                next,
                 webDownloadSites,
-                BUILTIN_WEB_SITE_IDS,
               )}
             />
             <div className="site-priority-type-panel">
@@ -677,7 +736,7 @@ export function SitesPage() {
                   siteMatchesContentTypes(site.content_types, [scraperPriorityType]),
                 )}
                 value={metadataScraperPriorityByType[scraperPriorityType]}
-                onChange={(index, siteId) => updateScraperPriorityByType(scraperPriorityType, index, siteId)}
+                onChange={(next) => updateScraperPriorityByType(scraperPriorityType, next)}
               />
             </div>
           </div>
