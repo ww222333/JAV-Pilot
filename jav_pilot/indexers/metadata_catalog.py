@@ -367,8 +367,16 @@ def image_url_allowed(profile: str, url: str, base_url: str) -> bool:
     if profile == "fc2db" and host == (urlsplit(base_url).hostname or "").lower():
         if re.match(r"^/wp-content/uploads/\d{4}/\d{2}/[^/]+$", path):
             return True
+    base_host = (urlsplit(base_url).hostname or "").lower()
+    if profile == "huangguodrama" and host in {base_host, "huangguodrama.ai"}:
+        return path.startswith("/drama-library/covers/")
+    if profile in {"crdj91", "aihuangdou"} and host == base_host:
+        return True
+    if profile == "javday-manju" and host in {base_host, "img.javday.app"}:
+        return path.startswith("/upload/") or host == base_host
+    # huangguoai encrypted CDN covers are intentionally rejected.
     return bool(
         profile in {"avbase", "fc2db"}
-        and host == (urlsplit(base_url).hostname or "").lower()
+        and host == base_host
         and path.startswith(("/images/", "/uploads/", "/storage/", "/media/"))
     )

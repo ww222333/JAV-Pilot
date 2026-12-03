@@ -50,7 +50,20 @@ from ..search.engine import default_indexers
 from ..config.source_catalog import METADATA_CATALOG, METADATA_PROFILES
 
 
-MetadataProfile = Literal["javbus", "javdb", "fc2", "fanza", "mgs", "avbase", "fc2db"]
+MetadataProfile = Literal[
+    "javbus",
+    "javdb",
+    "fc2",
+    "fanza",
+    "mgs",
+    "avbase",
+    "fc2db",
+    "huangguoai",
+    "huangguodrama",
+    "crdj91",
+    "aihuangdou",
+    "javday-manju",
+]
 
 _MAX_TEXT_LENGTH = 500
 _MAX_RELATED_ITEMS = 100
@@ -794,6 +807,11 @@ def _site_display_name(settings: dict[str, Any], source_id: str) -> str:
         "mgs": "MGS",
         "avbase": "AVBase",
         "fc2db": "FC2DB",
+        "huangguoai": "黄果短剧",
+        "huangguodrama": "黄果短剧库",
+        "crdj91": "91成人短剧",
+        "aihuangdou": "黄豆短剧",
+        "javday-manju": "JAVDAY漫剧",
     }
     return labels.get(source_id, source_id)
 

@@ -28,6 +28,11 @@ from ..indexers.fanza import FanzaIndexer
 from ..indexers.mgs import MgsIndexer
 from ..indexers.avbase import AvBaseIndexer
 from ..indexers.fc2db import Fc2DbIndexer
+from ..indexers.huangguoai import HuangguoaiIndexer
+from ..indexers.huangguodrama import HuangguodramaIndexer
+from ..indexers.crdj91 import Crdj91Indexer
+from ..indexers.aihuangdou import AihuangdouIndexer
+from ..indexers.javday_manju import JavdayManjuIndexer
 from ..indexers.jackett import bundled_torznab_indexer
 from ..indexers.torznab import TorznabConfig, TorznabIndexer
 from ..indexers.torznab_private import (
@@ -70,6 +75,11 @@ SENSITIVE_SOURCE_ERROR = "upstream request failed (sensitive details redacted)"
 _METADATA_INDEXERS = {
     "fanza": FanzaIndexer, "mgs": MgsIndexer, "avbase": AvBaseIndexer,
     "fc2db": Fc2DbIndexer,
+    "huangguoai": HuangguoaiIndexer,
+    "huangguodrama": HuangguodramaIndexer,
+    "crdj91": Crdj91Indexer,
+    "aihuangdou": AihuangdouIndexer,
+    "javday-manju": JavdayManjuIndexer,
 }
 
 

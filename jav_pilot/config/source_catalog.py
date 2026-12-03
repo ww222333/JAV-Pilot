@@ -8,7 +8,16 @@ METADATA_CATALOG = {
     "mgs": ("MGS", "https://www.mgstage.com", True),
     "avbase": ("AVBase", "https://www.avbase.net", True),
     "fc2db": ("FC2DB", "https://fc2db.net", False),
+    "huangguoai": ("黄果短剧", "https://huangguoai.com", True),
+    "huangguodrama": ("黄果短剧库", "https://huangguodrama.ai", True),
+    "crdj91": ("91成人短剧", "https://91crdjai.com", True),
+    "aihuangdou": ("黄豆短剧", "https://aihuangdou.com", True),
+    "javday-manju": ("JAVDAY漫剧", "https://javday.app", True),
 }
+# Manju / short-drama scrapers route under the domestic content type.
+MANJU_METADATA_IDS = frozenset(
+    {"huangguoai", "huangguodrama", "crdj91", "aihuangdou", "javday-manju"}
+)
 TORRENT_CATALOG = {
     "sukebei": ("Sukebei", "https://sukebei.nyaa.si"),
     "tokyotoshokan": ("Tokyo Toshokan", "https://www.tokyotosho.se"),
@@ -46,7 +55,10 @@ def additional_sites() -> list[dict]:
             "parser_profile": source_id, "enabled": False,
             "capabilities": (["metadata_search", "metadata_detail"] if keywords
                              else ["metadata_detail"]),
-            "content_types": list(DEFAULT_CONTENT_TYPES),
+            "content_types": (
+                ["domestic"] if source_id in MANJU_METADATA_IDS
+                else list(DEFAULT_CONTENT_TYPES)
+            ),
             "search": {"url_template": "{base_url}/"}, "filters": [],
         })
     for source_id, (name, origin) in TORRENT_CATALOG.items():
