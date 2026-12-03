@@ -51,7 +51,10 @@ MAX_COVER_BYTES = 5 * 1024 * 1024
 DEFAULT_COVER_TIMEOUT_SECONDS = 10.0
 MAX_COVER_ATTEMPTS = 2
 COVER_RETRY_DELAY_SECONDS = 0.1
-COVER_ORIGIN_CONCURRENCY = 2
+# Listing pages (watch / rankings) open dozens of thumbs at once; keep this
+# modest so one CDN cannot starve the process, but high enough that a board
+# of 40 cards is not stuck behind a 2-wide queue for minutes.
+COVER_ORIGIN_CONCURRENCY = 6
 COVER_ORIGIN_QUEUE_TIMEOUT_SECONDS = 10.0
 _sleep = time.sleep
 
@@ -651,8 +654,13 @@ def _policy_for_source(
                 or not PublicHostResolver(max_hosts=1).is_public(str(target.hostname))):
             raise CoverRequestError("ranking cover is unavailable")
         page = _split_http_url(referer)
-        return _CoverPolicy(origin=_origin(target), referer=f"{page.scheme}://{page.netloc}/",
-                            path_pattern=re.compile(re.escape(target.path)))
+        return _CoverPolicy(
+            origin=_origin(target),
+            referer=f"{page.scheme}://{page.netloc}/",
+            path_pattern=re.compile(re.escape(target.path)),
+            # Manju boards reuse pic.qnlycc.cn ciphertext; decrypt like watch cards.
+            decrypt_cdn=is_manju_cdn_host(target.hostname),
+        )
     sites = settings.get("sites", []) if isinstance(settings, dict) else []
     if not isinstance(sites, list):
         raise CoverUpstreamError("cover source configuration is invalid")
