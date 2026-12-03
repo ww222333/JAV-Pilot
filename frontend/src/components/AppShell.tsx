@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Captions, Clapperboard, Compass, Download, FileImage, Film, FolderCog, Globe2, Library, ListChecks, ListRestart, type LucideIcon, PanelLeftClose, PanelLeftOpen, ChevronRight, Search, Settings, Trophy, Wrench } from 'lucide-react'
+import { Captions, Clapperboard, Compass, Download, FileImage, Film, FolderCog, Globe2, Library, ListChecks, ListRestart, type LucideIcon, PanelLeftClose, PanelLeftOpen, ChevronRight, Search, Settings, SlidersHorizontal, Trophy, Wrench } from 'lucide-react'
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom'
 
@@ -270,6 +270,7 @@ const navigationGroups: NavigationGroup[] = [
     icon: Wrench,
     items: [
       { to: '/sites', label: t('站点'), icon: Globe2 },
+      { to: '/workflow-defaults', label: t('工作流默认参数'), icon: SlidersHorizontal },
       { to: '/settings', label: t('设置'), icon: Settings },
     ],
   },
@@ -282,7 +283,6 @@ interface NavigationTargets {
 
 function isItemActive(to: string, pathname: string, searchActive: boolean): boolean {
   if (to === '/search') return searchActive
-  if (to === '/settings' && pathname === '/workflow-defaults') return true
   return pathname === to || pathname.startsWith(`${to}/`)
 }
 
