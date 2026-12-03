@@ -1683,6 +1683,8 @@ const messages: Record<string, string> = {
   "正在退出": "Déconnexion",
   "退出登录": "Se déconnecter",
   "设置分类": "Sections des réglages",
+  "站点分类": "Sections des sites",
+  "工作流分类": "Sections du flux de travail",
   "Web API、隔离分类与下载目录": "Web API, catégorie dédiée et dossiers de téléchargement",
   "等待密码": "En attente du mot de passe",
   "检测连接": "Tester la connexion",

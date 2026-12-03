@@ -1,12 +1,11 @@
 import '../styles/siteLayout.css'
-import { AdaptiveDisclosure } from '../components/AdaptiveDisclosure'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Braces, ChevronDown, LockKeyhole, Play, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
+import { Activity, Braces, ChevronDown, ListOrdered, LockKeyhole, Play, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 import { ParserRulesEditor, siteParserErrorCount } from '../components/ParserRulesEditor'
-import { SettingsHubLayout } from '../components/SettingsHubLayout'
+import { PageSectionLayout, sectionFromHash, type PageSectionItem } from '../components/PageSectionLayout'
 import { SettingsSaveError } from '../components/SettingsSaveError'
 import { useSettingsDraft } from '../lib/settingsDraft'
 import { useToast } from '../components/ToastProvider'
@@ -14,7 +13,6 @@ import { Button, EmptyState, Field, IconButton, InlineNotice, SkeletonRows, Stat
 import { api } from '../lib/api'
 import { errorCodeLabel } from '../lib/presentation'
 import { METADATA_PROFILES, PROFILE_LABELS, SEARCH_CAPABILITIES, isTorznabProfile, profileCapabilities } from '../lib/sources'
-import '../styles/settings.css'
 import '../styles/sites.css'
 import type {
   AppSettings,
@@ -30,6 +28,12 @@ import type {
   SiteSettings,
 } from '../types'
 import { t } from '../lib/i18n'
+
+const SITE_SECTIONS: PageSectionItem[] = [
+  { id: 'site-priority', label: t('首选站点与优先级'), icon: ListOrdered },
+  { id: 'site-diagnostics', label: t('站点诊断'), icon: Activity },
+  { id: 'site-list', label: t('添加站点'), icon: Plus },
+]
 
 const BUILTIN_WEB_SITE_IDS = ['jable', 'missav', 'av123', 'javday'] as const
 const BUILTIN_SUBTITLE_SITE_IDS = ['xunlei', 'subtitlecat'] as const
@@ -212,6 +216,8 @@ function PriorityOrderField({
 
 export function SitesPage() {
   const toast = useToast()
+  const location = useLocation()
+  const activeSection = sectionFromHash(location.hash, SITE_SECTIONS, 'site-priority')
   const queryClient = useQueryClient()
   const { settings, draft, setDraft, loadedRevision, editRevision, acceptSaved, reloadSaved } = useSettingsDraft((value) => {
     setSiteEditorKeys(value.sites.map(() => nextSiteEditorKey()))
@@ -393,7 +399,7 @@ export function SitesPage() {
 
   if (settings.isError && !draft)
     return (
-      <SettingsHubLayout active="sites" title={t('站点与解析')} description={t('站点域名、解析规则与筛选字段')}>
+      <PageSectionLayout active="site-priority" items={SITE_SECTIONS} title={t('站点与解析')} description={t('站点域名、解析规则与筛选字段')} navLabel={t('站点分类')}>
         <EmptyState
           role="alert"
           title={t('无法加载站点设置')}
@@ -405,13 +411,13 @@ export function SitesPage() {
             </Button>
           }
         />
-      </SettingsHubLayout>
+      </PageSectionLayout>
     )
   if (settings.isLoading || !draft)
     return (
-      <SettingsHubLayout active="sites" title={t('站点与解析')} description={t('站点域名、解析规则与筛选字段')}>
+      <PageSectionLayout active="site-priority" items={SITE_SECTIONS} title={t('站点与解析')} description={t('站点域名、解析规则与筛选字段')} navLabel={t('站点分类')}>
         <SkeletonRows count={5} />
-      </SettingsHubLayout>
+      </PageSectionLayout>
     )
 
   function nextSiteEditorKey() {
@@ -514,10 +520,12 @@ export function SitesPage() {
   }
 
   return (
-    <SettingsHubLayout
-      active="sites"
+    <PageSectionLayout
+      active={activeSection}
+      items={SITE_SECTIONS}
       title={t('站点与解析')}
       description={t('站点域名、解析规则与筛选字段')}
+      navLabel={t('站点分类')}
       actions={
         <>
           <StatusBadge tone="info">
@@ -531,157 +539,179 @@ export function SitesPage() {
       }
     >
       <div className="sites-page">
-      <AdaptiveDisclosure title={t('首选站点与优先级')}><section className="site-priority-panel" aria-labelledby="site-priority-title">
-        <header>
-          <h2 id="site-priority-title">{t('首选站点与优先级')}</h2>
-        </header>
-        <div className="site-priority-grid">
-          <p className="site-priority-note">
-            {t('详情页默认站点、搜索与下载的默认条件已统一到')}
-            <Link to="/workflow-defaults">{t('默认参数')}</Link>
-            {t('页面。下面的顺序决定多个站点同时可用时先使用哪一个。')}
-          </p>
-          <PriorityOrderField
-            label={t('资料与种子搜索')}
-            sites={draft.sites.filter((site) => SEARCH_CAPABILITIES.some((capability) => site.capabilities.includes(capability)))}
-            value={metadataSearchPriority}
-            onChange={(index, siteId) => updateSitePriority(
-              'metadata_search_site_priority',
-              index,
-              siteId,
-              draft.sites.filter((site) => SEARCH_CAPABILITIES.some((capability) => site.capabilities.includes(capability))),
-              DEFAULT_METADATA_SEARCH_PRIORITY,
-            )}
-          />
-          <PriorityOrderField
-            label={t('Web 资源搜索')}
-            sites={webResourceSites}
-            value={webResourcePriority}
-            onChange={(index, siteId) => updateSitePriority(
-              'web_resource_search_provider_priority',
-              index,
-              siteId,
-              webResourceSites,
-              BUILTIN_WEB_SITE_IDS,
-            )}
-          />
-          <PriorityOrderField
-            label={t('Web 下载')}
-            sites={webDownloadSites}
-            value={webDownloadPriority}
-            onChange={(index, siteId) => updateSitePriority(
-              'web_download_provider_priority',
-              index,
-              siteId,
-              webDownloadSites,
-              BUILTIN_WEB_SITE_IDS,
-            )}
-          />
-          <PriorityOrderField
-            label={t('元数据与海报')}
-            sites={detailDefaultSites}
-            value={metadataScraperPriority}
-            onChange={(index, siteId) => updateSitePriority(
-              'metadata_scraper_site_priority',
-              index,
-              siteId,
-              detailDefaultSites,
-              DEFAULT_METADATA_SCRAPER_PRIORITY,
-            )}
-          />
-        </div>
-      </section>
-
-      </AdaptiveDisclosure>
-      <AdaptiveDisclosure title={t('站点诊断')}>
-      <SiteDiagnosticsPanel
-        sites={diagnosticSitesForSettings(settings.data?.settings.sites ?? draft?.sites ?? [])}
-        codes={diagnosticCodes}
-        onCodesChange={setDiagnosticCodes}
-        statuses={diagnostics.data?.statuses ?? []}
-        loading={diagnostics.isLoading}
-        error={diagnostics.isError ? (diagnostics.error as Error).message : ''}
-        progress={diagnosticProgress}
-        busy={probe.isPending}
-        historyPending={diagnostics.isFetching}
-        requestErrors={diagnosticRequestErrors}
-        results={diagnosticResults}
-        attempted={diagnosticAttempted}
-        onProbe={(site) => probe.mutate({ mode: 'single', sites: [site] })}
-        onProbeAll={() => {
-          const catalog = diagnosticSitesForSettings(settings.data?.settings.sites ?? draft?.sites ?? [])
-          probe.mutate({
-            mode: 'all',
-            sites: catalog
-              .filter((site) =>
-                (settings.data?.settings.sites ?? draft?.sites ?? []).some(
-                  (saved) => saved.id === site.id && saved.enabled,
-                ),
-              )
-              .map((site) => site.id),
-          })
-        }}
-        onRetry={() => void diagnostics.refetch()}
-      />
-
-      </AdaptiveDisclosure>
-      <section className="editor-workspace" aria-label={t('站点配置编辑器')}>
-        <div className="sites-toolbar">
-          <div className="sites-toolbar-context">
-            <span>{t('按来源能力配置；新增来源默认关闭，启用前请核验可用性。')}</span>
+        <section
+          className="settings-section site-priority-panel"
+          id="site-priority"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-site-priority"
+          hidden={activeSection !== 'site-priority'}
+        >
+          <div className="settings-section-header">
+            <div>
+              <ListOrdered aria-hidden="true" />
+              <div>
+                <h2>{t('首选站点与优先级')}</h2>
+                <span>{t('多个站点同时可用时先使用哪一个')}</span>
+              </div>
+            </div>
           </div>
-          <Button
-            onClick={addSite}
-          >
-            <Plus aria-hidden="true" />
-            {t('添加站点')}
-          </Button>
-        </div>
-
-        <SettingsSaveError error={save.error ?? (saveError ? new Error(saveError) : null)} onReload={async () => {
-          const value = await reloadSaved()
-          setSiteEditorKeys(value.sites.map(() => nextSiteEditorKey()))
-          setAdvancedDirty(false)
-          setAdvancedError('')
-          setSaveError('')
-          save.reset()
-        }} />
-
-        <section className="site-list" aria-label={t('站点配置')}>
-          {!draft.sites.length ? <EmptyState title={t('暂无站点')} /> : null}
-          {draft.sites.map((site, index) => (
-            <SiteEditor site={site} onChange={(next) => updateSite(index, next)} onRemove={() => removeSite(index)} key={siteEditorKeys[index] ?? `site-editor-fallback-${index}`} />
-          ))}
+          <div className="site-priority-grid">
+            <p className="site-priority-note">
+              {t('详情页默认站点、搜索与下载的默认条件已统一到')}
+              <Link to="/workflow-defaults">{t('默认参数')}</Link>
+              {t('页面。下面的顺序决定多个站点同时可用时先使用哪一个。')}
+            </p>
+            <PriorityOrderField
+              label={t('资料与种子搜索')}
+              sites={draft.sites.filter((site) => SEARCH_CAPABILITIES.some((capability) => site.capabilities.includes(capability)))}
+              value={metadataSearchPriority}
+              onChange={(index, siteId) => updateSitePriority(
+                'metadata_search_site_priority',
+                index,
+                siteId,
+                draft.sites.filter((site) => SEARCH_CAPABILITIES.some((capability) => site.capabilities.includes(capability))),
+                DEFAULT_METADATA_SEARCH_PRIORITY,
+              )}
+            />
+            <PriorityOrderField
+              label={t('Web 资源搜索')}
+              sites={webResourceSites}
+              value={webResourcePriority}
+              onChange={(index, siteId) => updateSitePriority(
+                'web_resource_search_provider_priority',
+                index,
+                siteId,
+                webResourceSites,
+                BUILTIN_WEB_SITE_IDS,
+              )}
+            />
+            <PriorityOrderField
+              label={t('Web 下载')}
+              sites={webDownloadSites}
+              value={webDownloadPriority}
+              onChange={(index, siteId) => updateSitePriority(
+                'web_download_provider_priority',
+                index,
+                siteId,
+                webDownloadSites,
+                BUILTIN_WEB_SITE_IDS,
+              )}
+            />
+            <PriorityOrderField
+              label={t('元数据与海报')}
+              sites={detailDefaultSites}
+              value={metadataScraperPriority}
+              onChange={(index, siteId) => updateSitePriority(
+                'metadata_scraper_site_priority',
+                index,
+                siteId,
+                detailDefaultSites,
+                DEFAULT_METADATA_SCRAPER_PRIORITY,
+              )}
+            />
+          </div>
         </section>
-      </section>
 
-      <details className="advanced-editor">
-        <summary>
-          <Braces aria-hidden="true" />
-          {t('高级 JSON')}
-          {advancedDirty ? <StatusBadge tone="warning">{t('未应用')}</StatusBadge> : null}
-          <ChevronDown className="disclosure-chevron" aria-hidden="true" />
-        </summary>
-        <Field label={t('站点设置 JSON')} error={advancedError}>
-          <textarea
-            value={advancedText}
-            onChange={(event) => {
-              editRevision.current += 1
-              setAdvancedText(event.target.value)
-              setAdvancedDirty(true)
-              setAdvancedError('')
-              setSaveError('')
+        <section
+          className="settings-section"
+          id="site-diagnostics"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-site-diagnostics"
+          hidden={activeSection !== 'site-diagnostics'}
+        >
+          <SiteDiagnosticsPanel
+            sites={diagnosticSitesForSettings(settings.data?.settings.sites ?? draft?.sites ?? [])}
+            codes={diagnosticCodes}
+            onCodesChange={setDiagnosticCodes}
+            statuses={diagnostics.data?.statuses ?? []}
+            loading={diagnostics.isLoading}
+            error={diagnostics.isError ? (diagnostics.error as Error).message : ''}
+            progress={diagnosticProgress}
+            busy={probe.isPending}
+            historyPending={diagnostics.isFetching}
+            requestErrors={diagnosticRequestErrors}
+            results={diagnosticResults}
+            attempted={diagnosticAttempted}
+            onProbe={(site) => probe.mutate({ mode: 'single', sites: [site] })}
+            onProbeAll={() => {
+              const catalog = diagnosticSitesForSettings(settings.data?.settings.sites ?? draft?.sites ?? [])
+              probe.mutate({
+                mode: 'all',
+                sites: catalog
+                  .filter((site) =>
+                    (settings.data?.settings.sites ?? draft?.sites ?? []).some(
+                      (saved) => saved.id === site.id && saved.enabled,
+                    ),
+                  )
+                  .map((site) => site.id),
+              })
             }}
-            rows={20}
-            spellCheck={false}
+            onRetry={() => void diagnostics.refetch()}
           />
-        </Field>
-        <Button onClick={() => void applyAdvancedJson()} disabled={advancedApplying}>
-          {advancedApplying ? t('校验中') : t('应用到草稿')}
-        </Button>
-      </details>
+        </section>
+
+        <section
+          className="settings-section editor-workspace"
+          id="site-list"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-site-list"
+          hidden={activeSection !== 'site-list'}
+          aria-label={t('站点配置编辑器')}
+        >
+          <div className="sites-toolbar">
+            <div className="sites-toolbar-context">
+              <span>{t('按来源能力配置；新增来源默认关闭，启用前请核验可用性。')}</span>
+            </div>
+            <Button onClick={addSite}>
+              <Plus aria-hidden="true" />
+              {t('添加站点')}
+            </Button>
+          </div>
+
+          <SettingsSaveError error={save.error ?? (saveError ? new Error(saveError) : null)} onReload={async () => {
+            const value = await reloadSaved()
+            setSiteEditorKeys(value.sites.map(() => nextSiteEditorKey()))
+            setAdvancedDirty(false)
+            setAdvancedError('')
+            setSaveError('')
+            save.reset()
+          }} />
+
+          <section className="site-list" aria-label={t('站点配置')}>
+            {!draft.sites.length ? <EmptyState title={t('暂无站点')} /> : null}
+            {draft.sites.map((site, index) => (
+              <SiteEditor site={site} onChange={(next) => updateSite(index, next)} onRemove={() => removeSite(index)} key={siteEditorKeys[index] ?? `site-editor-fallback-${index}`} />
+            ))}
+          </section>
+
+          <details className="advanced-editor">
+            <summary>
+              <Braces aria-hidden="true" />
+              {t('高级 JSON')}
+              {advancedDirty ? <StatusBadge tone="warning">{t('未应用')}</StatusBadge> : null}
+              <ChevronDown className="disclosure-chevron" aria-hidden="true" />
+            </summary>
+            <Field label={t('站点设置 JSON')} error={advancedError}>
+              <textarea
+                value={advancedText}
+                onChange={(event) => {
+                  editRevision.current += 1
+                  setAdvancedText(event.target.value)
+                  setAdvancedDirty(true)
+                  setAdvancedError('')
+                  setSaveError('')
+                }}
+                rows={20}
+                spellCheck={false}
+              />
+            </Field>
+            <Button onClick={() => void applyAdvancedJson()} disabled={advancedApplying}>
+              {advancedApplying ? t('校验中') : t('应用到草稿')}
+            </Button>
+          </details>
+        </section>
       </div>
-    </SettingsHubLayout>
+    </PageSectionLayout>
   )
 }
 

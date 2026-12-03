@@ -1699,6 +1699,8 @@ const messages: Record<string, string> = {
   "正在退出": "Signing out",
   "退出登录": "Sign out",
   "设置分类": "Settings sections",
+  "站点分类": "Sites sections",
+  "工作流分类": "Workflow sections",
   "Web API、隔离分类与下载目录": "Web API, dedicated category and download folders",
   "等待密码": "Waiting for password",
   "检测连接": "Test connection",

@@ -1683,6 +1683,8 @@ const messages: Record<string, string> = {
   "正在退出": "Cerrando sesión",
   "退出登录": "Cerrar sesión",
   "设置分类": "Secciones de ajustes",
+  "站点分类": "Secciones de sitios",
+  "工作流分类": "Secciones del flujo",
   "Web API、隔离分类与下载目录": "Web API, categoría dedicada y carpetas de descarga",
   "等待密码": "Esperando contraseña",
   "检测连接": "Probar conexión",

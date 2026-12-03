@@ -1,10 +1,8 @@
-import { AdaptiveDisclosure } from '../components/AdaptiveDisclosure'
 import { useMutation } from '@tanstack/react-query'
 import { Captions, Clapperboard, FileImage, History, Languages, RefreshCw, RotateCcw, Save, Search, Sparkles } from 'lucide-react'
-import { useEffect } from 'react'
-import type { ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
 
-import { SettingsHubLayout } from '../components/SettingsHubLayout'
+import { PageSectionLayout, sectionFromHash, type PageSectionItem } from '../components/PageSectionLayout'
 import { SettingsSaveError } from '../components/SettingsSaveError'
 import { useToast } from '../components/ToastProvider'
 import { Button, EmptyState, Field, InlineNotice, SkeletonRows, Toggle } from '../components/ui'
@@ -19,28 +17,21 @@ import { t } from '../lib/i18n'
 
 import '../styles/workflowDefaults.css'
 
+const WORKFLOW_SECTIONS: PageSectionItem[] = [
+  { id: 'search', label: t('资料与磁链搜索'), icon: Search },
+  { id: 'web-resources', label: t('Web 视频资源'), icon: Clapperboard },
+  { id: 'metadata', label: t('元数据'), icon: FileImage },
+  { id: 'subtitles', label: t('字幕'), icon: Captions },
+  { id: 'translation', label: t('翻译'), icon: Languages },
+  { id: 'ai-translation', label: t('AI 翻译'), icon: Sparkles },
+  { id: 'search-history', label: t('搜索记录'), icon: History },
+]
+
 const EXISTING_POLICIES: Array<{ value: WebDownloadExistingPolicy; label: string }> = [
   { value: 'higher_quality', label: t('仅在画质更高时下载') },
   { value: 'skip', label: t('已有作品不再下载') },
   { value: 'overwrite', label: t('总是重新下载并覆盖') },
 ]
-
-function Section({ id, icon, title, description, children }: { id?: string; icon: ReactNode; title: string; description: string; children: ReactNode }) {
-  return (
-    <AdaptiveDisclosure id={id} title={<>{icon}<span>{title}</span></>} className="workflow-defaults-section"><section className="settings-section">
-      <div className="settings-section-header">
-        <div>
-          {icon}
-          <div>
-            <h2>{title}</h2>
-            <span>{description}</span>
-          </div>
-        </div>
-      </div>
-      {children}
-    </section></AdaptiveDisclosure>
-  )
-}
 
 /**
  * 工作流默认参数: every default a daily workflow starts from, in one place.
@@ -49,6 +40,8 @@ function Section({ id, icon, title, description, children }: { id?: string; icon
  */
 export function WorkflowDefaultsPage() {
   const toast = useToast()
+  const location = useLocation()
+  const activeSection = sectionFromHash(location.hash, WORKFLOW_SECTIONS, 'search')
   const { settings, draft, setDraft, loadedRevision, editRevision, acceptSaved, reloadSaved } = useSettingsDraft()
   const save = useMutation({
     mutationFn: ({ value, expectedRevision }: { value: AppSettings; revision: number; expectedRevision: string }) => (
@@ -61,14 +54,6 @@ export function WorkflowDefaultsPage() {
     onError: (error) => toast.push((error as Error).message, 'error'),
   })
 
-  const ready = draft !== null
-  useEffect(() => {
-    // The 字幕设置 link on the subtitles page lands here.
-    if (ready && globalThis.location?.hash === '#subtitles') {
-      document.getElementById('subtitles')?.scrollIntoView({ block: 'start' })
-    }
-  }, [ready])
-
   async function discardChanges() {
     try {
       await reloadSaved()
@@ -80,7 +65,7 @@ export function WorkflowDefaultsPage() {
 
   if (settings.isError && !draft) {
     return (
-      <SettingsHubLayout active="workflow-defaults" title={t('工作流默认参数')} description={t('搜索、下载、元数据与翻译的默认行为')}>
+      <PageSectionLayout active="search" items={WORKFLOW_SECTIONS} title={t('工作流默认参数')} description={t('搜索、下载、元数据与翻译的默认行为')} navLabel={t('工作流分类')}>
         <EmptyState
           role="alert"
           title={t('无法加载默认参数')}
@@ -92,14 +77,14 @@ export function WorkflowDefaultsPage() {
             </Button>
           )}
         />
-      </SettingsHubLayout>
+      </PageSectionLayout>
     )
   }
   if (settings.isLoading || !draft) {
     return (
-      <SettingsHubLayout active="workflow-defaults" title={t('工作流默认参数')} description={t('搜索、下载、元数据与翻译的默认行为')}>
+      <PageSectionLayout active="search" items={WORKFLOW_SECTIONS} title={t('工作流默认参数')} description={t('搜索、下载、元数据与翻译的默认行为')} navLabel={t('工作流分类')}>
         <SkeletonRows count={6} />
-      </SettingsHubLayout>
+      </PageSectionLayout>
     )
   }
   const defaults = draft.workflow_defaults as WorkflowDefaults
@@ -132,10 +117,12 @@ export function WorkflowDefaultsPage() {
   const selectedSearchSources = defaults.search.site_mode === 'all' ? searchSites.map((site) => site.id) : defaults.search.sources
 
   return (
-    <SettingsHubLayout
-      active="workflow-defaults"
+    <PageSectionLayout
+      active={activeSection}
+      items={WORKFLOW_SECTIONS}
       title={t('工作流默认参数')}
       description={t('搜索、下载、元数据与翻译的默认行为集中在这里设置')}
+      navLabel={t('工作流分类')}
       actions={(
         <>
           <Button variant="ghost" onClick={() => void discardChanges()} disabled={!dirty || save.isPending}>
@@ -154,13 +141,27 @@ export function WorkflowDefaultsPage() {
       )}
     >
       <div className="workflow-defaults-page">
-      <InlineNotice tone="info">
-        {t('各页面会记住你在当前浏览器上次使用的条件；这里的值用于第一次使用，以及在搜索页点击“恢复默认条件”时。')}
-      </InlineNotice>
-      <SettingsSaveError error={save.error} onReload={async () => { await reloadSaved() }} />
+        <InlineNotice tone="info">
+          {t('各页面会记住你在当前浏览器上次使用的条件；这里的值用于第一次使用，以及在搜索页点击“恢复默认条件”时。')}
+        </InlineNotice>
+        <SettingsSaveError error={save.error} onReload={async () => { await reloadSaved() }} />
 
-      <div className="workflow-defaults-grid">
-        <Section icon={<Search aria-hidden="true" />} title={t('资料与磁链搜索')} description={t('作品搜索页的初始条件')}>
+        <section
+          className="settings-section"
+          id="search"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-search"
+          hidden={activeSection !== 'search'}
+        >
+          <div className="settings-section-header">
+            <div>
+              <Search aria-hidden="true" />
+              <div>
+                <h2>{t('资料与磁链搜索')}</h2>
+                <span>{t('作品搜索页的初始条件')}</span>
+              </div>
+            </div>
+          </div>
           <fieldset className="workflow-defaults-sources">
             <legend>{t('默认搜索站点')}</legend>
             <label className="toggle-inline">
@@ -206,9 +207,24 @@ export function WorkflowDefaultsPage() {
             <Toggle label={t('精确匹配')} checked={defaults.search.exact_match} onChange={(event) => updateSearch({ exact_match: event.target.checked })} />
             <span>{t('只保留番号前缀与输入完全一致的作品，排除站点模糊匹配出的相近番号；结果上限按匹配后的数量计算。')}</span>
           </div>
-        </Section>
+        </section>
 
-        <Section icon={<Clapperboard aria-hidden="true" />} title={t('Web 视频资源')} description={t('Web 搜索与批量下载的初始条件')}>
+        <section
+          className="settings-section"
+          id="web-resources"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-web-resources"
+          hidden={activeSection !== 'web-resources'}
+        >
+          <div className="settings-section-header">
+            <div>
+              <Clapperboard aria-hidden="true" />
+              <div>
+                <h2>{t('Web 视频资源')}</h2>
+                <span>{t('Web 搜索与批量下载的初始条件')}</span>
+              </div>
+            </div>
+          </div>
           <div className="settings-form-grid">
             <Field label={t('结果上限')}>
               <input type="number" min={1} max={999} value={defaults.resource_search.result_limit} onChange={(event) => updateResource({ result_limit: Math.min(999, Math.max(1, Number(event.target.value) || 1)) })} />
@@ -246,18 +262,48 @@ export function WorkflowDefaultsPage() {
             <Toggle label={t('精确匹配')} checked={defaults.resource_search.exact_match} onChange={(event) => updateResource({ exact_match: event.target.checked })} />
             <span>{t('Web 搜索同样只保留番号前缀完全一致的结果。')}</span>
           </div>
-        </Section>
+        </section>
 
-        <Section icon={<FileImage aria-hidden="true" />} title={t('元数据')} description={t('NFO、封面与背景图的自动补全')}>
+        <section
+          className="settings-section"
+          id="metadata"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-metadata"
+          hidden={activeSection !== 'metadata'}
+        >
+          <div className="settings-section-header">
+            <div>
+              <FileImage aria-hidden="true" />
+              <div>
+                <h2>{t('元数据')}</h2>
+                <span>{t('NFO、封面与背景图的自动补全')}</span>
+              </div>
+            </div>
+          </div>
           <div className="workflow-defaults-toggles">
             <Toggle label={t('新入库作品自动补全')} checked={defaults.metadata_auto_complete} onChange={(event) => update({ metadata_auto_complete: event.target.checked })} />
             <span>{t('媒体库发现新作品（包括你手动放入的文件夹）时，自动为缺少 NFO 或图片的作品创建补全任务。')}</span>
             <Toggle label={t('默认来源失败时自动换源')} checked={defaults.metadata_auto_fallback} onChange={(event) => update({ metadata_auto_fallback: event.target.checked })} />
             <span>{t('已启用的来源查不到资料或没有封面时，再尝试其他内置站点（JAV 用 FANZA、MGS、AVBase，FC2 用 FC2DB）。')}</span>
           </div>
-        </Section>
+        </section>
 
-        <Section id="subtitles" icon={<Captions aria-hidden="true" />} title={t('字幕')} description={t('新入库作品的外挂中文字幕')}>
+        <section
+          className="settings-section"
+          id="subtitles"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-subtitles"
+          hidden={activeSection !== 'subtitles'}
+        >
+          <div className="settings-section-header">
+            <div>
+              <Captions aria-hidden="true" />
+              <div>
+                <h2>{t('字幕')}</h2>
+                <span>{t('新入库作品的外挂中文字幕')}</span>
+              </div>
+            </div>
+          </div>
           <div className="settings-form-grid">
             <Field label={t('字幕字形')} hint={t('来源字幕的字形不同时会自动转换')}>
               <select
@@ -283,30 +329,74 @@ export function WorkflowDefaultsPage() {
             />
             <span>{t('SubtitleCat 的字幕由机器翻译生成，质量不稳定；只在找不到人工字幕时才会使用。')}</span>
           </div>
-        </Section>
+        </section>
 
-        <Section icon={<Languages aria-hidden="true" />} title={t('翻译')} description={t('搜索结果标题与简介的翻译')}>
+        <section
+          className="settings-section"
+          id="translation"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-translation"
+          hidden={activeSection !== 'translation'}
+        >
+          <div className="settings-section-header">
+            <div>
+              <Languages aria-hidden="true" />
+              <div>
+                <h2>{t('翻译')}</h2>
+                <span>{t('搜索结果标题与简介的翻译')}</span>
+              </div>
+            </div>
+          </div>
           <div className="workflow-defaults-toggles">
             <Toggle label={t('默认翻译标题和简介')} checked={defaults.translation.enabled} onChange={(event) => update({ translation: { ...defaults.translation, enabled: event.target.checked } })} />
             <span>{t('标题和简介会发送到免费的公共翻译服务，并显示为当前界面语言的译文；关闭后仍可在结果页手动翻译。')}</span>
             <Toggle label={t('同时显示原文')} checked={defaults.translation.show_original} onChange={(event) => update({ translation: { ...defaults.translation, show_original: event.target.checked } })} />
             <span>{t('在译文下方以较小字号保留原文，方便核对。')}</span>
           </div>
-        </Section>
+        </section>
 
-        <Section id="ai-translation" icon={<Sparkles aria-hidden="true" />} title={t('AI 翻译')} description={t('按需调用你自己的 AI 服务，结果显示在普通译文下方（独立保存）')}>
+        <section
+          className="settings-section"
+          id="ai-translation"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-ai-translation"
+          hidden={activeSection !== 'ai-translation'}
+        >
+          <div className="settings-section-header">
+            <div>
+              <Sparkles aria-hidden="true" />
+              <div>
+                <h2>{t('AI 翻译')}</h2>
+                <span>{t('按需调用你自己的 AI 服务，结果显示在普通译文下方（独立保存）')}</span>
+              </div>
+            </div>
+          </div>
           <AiTranslationSettings />
-        </Section>
+        </section>
 
-        <Section icon={<History aria-hidden="true" />} title={t('搜索记录')} description={t('自动保存的站点搜索与 Web 搜索')}>
+        <section
+          className="settings-section"
+          id="search-history"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-search-history"
+          hidden={activeSection !== 'search-history'}
+        >
+          <div className="settings-section-header">
+            <div>
+              <History aria-hidden="true" />
+              <div>
+                <h2>{t('搜索记录')}</h2>
+                <span>{t('自动保存的站点搜索与 Web 搜索')}</span>
+              </div>
+            </div>
+          </div>
           <div className="settings-form-grid">
             <Field label={t('保留条数')} hint={t('超过后自动删除最早的记录，10–1000')}>
               <input type="number" min={10} max={1000} value={defaults.search_history_limit} onChange={(event) => update({ search_history_limit: Math.min(1000, Math.max(10, Number(event.target.value) || 10)) })} />
             </Field>
           </div>
-        </Section>
+        </section>
       </div>
-      </div>
-    </SettingsHubLayout>
+    </PageSectionLayout>
   )
 }
