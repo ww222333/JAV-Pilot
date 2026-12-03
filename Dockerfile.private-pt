@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.57
+ARG PT_VERSION=0.3.16-pt.59
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -53,6 +53,13 @@ COPY jav_pilot/media_metadata/sources.py /app/jav_pilot/media_metadata/sources.p
 COPY jav_pilot/subtitles/manager.py /app/jav_pilot/subtitles/manager.py
 COPY jav_pilot/indexers/torznab.py /app/jav_pilot/indexers/torznab.py
 COPY jav_pilot/indexers/torznab_private.py /app/jav_pilot/indexers/torznab_private.py
+COPY jav_pilot/indexers/metadata_catalog.py /app/jav_pilot/indexers/metadata_catalog.py
+COPY jav_pilot/indexers/manju_common.py /app/jav_pilot/indexers/manju_common.py
+COPY jav_pilot/indexers/huangguoai.py /app/jav_pilot/indexers/huangguoai.py
+COPY jav_pilot/indexers/huangguodrama.py /app/jav_pilot/indexers/huangguodrama.py
+COPY jav_pilot/indexers/crdj91.py /app/jav_pilot/indexers/crdj91.py
+COPY jav_pilot/indexers/aihuangdou.py /app/jav_pilot/indexers/aihuangdou.py
+COPY jav_pilot/indexers/javday_manju.py /app/jav_pilot/indexers/javday_manju.py
 COPY jav_pilot/search/engine.py /app/jav_pilot/search/engine.py
 COPY jav_pilot/search/cover_proxy.py /app/jav_pilot/search/cover_proxy.py
 COPY jav_pilot/search/rankings/__init__.py /app/jav_pilot/search/rankings/__init__.py
