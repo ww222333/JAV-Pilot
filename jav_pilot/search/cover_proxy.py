@@ -25,6 +25,11 @@ from ..net.network_guard import PublicHostResolver
 from ..net.pinned_http import PinnedHTTPHandler, PinnedHTTPSHandler
 from ..config.settings import load_settings
 from ..config.source_catalog import METADATA_CATALOG, METADATA_PROFILES
+from ..indexers.manju_cover_crypto import (
+    is_manju_cdn_host,
+    looks_like_image,
+    maybe_decrypt_manju_cover,
+)
 from ..indexers.metadata_catalog import image_url_allowed
 
 _SECRET_QUERY_KEYS = frozenset(
@@ -174,6 +179,8 @@ class _CoverPolicy:
     referer: str
     path_prefixes: tuple[str, ...] = ()
     path_pattern: re.Pattern[str] | None = None
+    # pic.qnlycc.cn serves AES-CBC ciphertext with octet-stream MIME.
+    decrypt_cdn: bool = False
 
 
 class _RestrictedRedirectHandler(HTTPRedirectHandler):
@@ -258,12 +265,42 @@ def open_cover(
                 preview, replace(policy, path_pattern=_AV123_PREVIEW_PATH),
                 timeout=timeout, max_bytes=max_bytes,
             )
+        if policy.decrypt_cdn:
+            stream = _decrypt_manju_cover_stream(stream)
     except BaseException:
         origin_slot.release()
         raise
     # The stream owns the slot from here and releases it when closed.
     stream.release_slot = origin_slot.release
     return stream
+
+
+def _decrypt_manju_cover_stream(stream: CoverStream) -> CoverStream:
+    """Read CDN ciphertext (or plain image) and return a BytesIO image stream."""
+    try:
+        body = b"".join(stream.iter_chunks())
+    finally:
+        stream.close()
+    host = urlsplit(stream.source_url).hostname
+    decrypted = maybe_decrypt_manju_cover(body, host=host)
+    if decrypted is not None:
+        plain, content_type = decrypted
+        return CoverStream(
+            response=io.BytesIO(plain),
+            content_type=content_type,
+            source_url=stream.source_url,
+            content_length=len(plain),
+            max_bytes=stream.max_bytes,
+        )
+    if looks_like_image(body) and stream.content_type in _RASTER_IMAGE_TYPES:
+        return CoverStream(
+            response=io.BytesIO(body),
+            content_type=stream.content_type,
+            source_url=stream.source_url,
+            content_length=len(body),
+            max_bytes=stream.max_bytes,
+        )
+    raise CoverUpstreamError("cover upstream did not return a supported raster image")
 
 
 def _torznab_private_site(source: str, settings: dict[str, Any]) -> dict[str, Any] | None:
@@ -539,7 +576,16 @@ def _open_cover_stream(
 
             content_type = _response_content_type(response.headers)
             is_preview = policy.path_pattern is _AV123_PREVIEW_PATH
-            if content_type not in _RASTER_IMAGE_TYPES and not (is_preview and content_type == "video/mp4"):
+            allow_octet = policy.decrypt_cdn and content_type in {
+                "application/octet-stream",
+                "binary/octet-stream",
+                "application/octetstream",
+            }
+            if (
+                content_type not in _RASTER_IMAGE_TYPES
+                and not allow_octet
+                and not (is_preview and content_type == "video/mp4")
+            ):
                 raise CoverUpstreamError(
                     "cover upstream did not return a supported raster image"
                 )
@@ -674,8 +720,12 @@ def _policy_for_source(
             raise CoverRequestError("cover URL is outside the configured source")
         if not PublicHostResolver(max_hosts=1).is_public(str(target.hostname or "")):
             raise CoverRequestError("cover URL host must resolve to a public address")
-        return _CoverPolicy(origin=_origin(target), referer=base_url + "/",
-                            path_pattern=re.compile(re.escape(target.path)))
+        return _CoverPolicy(
+            origin=_origin(target),
+            referer=base_url + "/",
+            path_pattern=re.compile(re.escape(target.path)),
+            decrypt_cdn=is_manju_cdn_host(target.hostname),
+        )
 
     target_host = str(target.hostname or "").rstrip(".").lower()
     if (

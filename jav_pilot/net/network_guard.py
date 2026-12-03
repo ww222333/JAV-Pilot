@@ -8,7 +8,9 @@ import socket
 _PRIVATE_HOST_SUFFIXES = (".localhost", ".local", ".lan", ".home", ".internal")
 _FAKE_IP_NETWORKS = (
     ipaddress.ip_network("198.18.0.0/15"),
+    # Clash / sing-box fake-ip pools (IPv4 + common IPv6 benchmarking range).
     ipaddress.ip_network("2001::/32"),
+    ipaddress.ip_network("2001:2::/48"),
 )
 _PROXY_ENV_KEYS = ("JAV_PILOT_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY")
 # IPv6 prefixes whose low 32 bits carry an IPv4 destination that a NAT64
