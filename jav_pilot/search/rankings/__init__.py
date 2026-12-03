@@ -1,4 +1,4 @@
-"""Ranking boards from JavDB, FANZA, FC2, MGStage, uncensored studios, JavMenu, Netflav and JAVDAY.
+﻿"""Ranking boards from JavDB, FANZA, FC2, MGStage, uncensored studios, JavMenu, Netflav and JAVDAY.
 
 Every board is a fixed first-party list fetched through the app's proxy.
 Lists are cached for 30 minutes and dynamic category lists (FANZA genres)
@@ -103,7 +103,7 @@ BOARDS: tuple[Board, ...] = (
         ),
         fetch=manju.works,
         scope=manju.manju_scope,
-        note="短剧 / 漫剧相关榜单；AI 换脸来自 JAVDAY 分类页。",
+        note="短剧 / 漫剧相关榜单；含 JAVDAY AI 换脸、黄豆热播/精选/潜力，以及 91 热播榜。",
     ),
     Board(
         id="netflav", label="Netflav", group="works", item_kind="work", source="Netflav",

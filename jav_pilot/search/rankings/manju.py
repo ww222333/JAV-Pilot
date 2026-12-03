@@ -1,45 +1,87 @@
 """Manju / short-drama ranking boards.
 
-JAVDAY's AI face-swap category sits here with other short-drama feeds so the
-/rankings page can keep adult JAVDAY boards separate from manju browsing.
+JAVDAY AI face-swap, Huangdou (aihuangdou) charts, and 91 (crdj91) hot lists
+sit here so /rankings keeps adult JAVDAY boards separate from manju browsing.
 """
 
 from __future__ import annotations
 
+import re
+from urllib.parse import urljoin, urlsplit
+
+from bs4 import BeautifulSoup
+
+from ...net.http_client import FetchError
 from ...web_download.providers import WebDownloadProviderError
 from ...watching.javday import normalize_section
-from .common import MAX_ITEMS, Item, RankingError, RankingRequest, work_item
+from .common import (
+    MAX_ITEMS,
+    Item,
+    RankingError,
+    RankingRequest,
+    fetch_page,
+    https_url,
+    work_item,
+)
 
 SOURCE_ID = "ranking-manju"
 _MAX_PAGES = 5
+_CRDJ91_DETAIL = (
+    r"^/(?P<kind>duanju|manju)/(?P<slug>(?P<id>\d+)(?:-[^/]+)?)/?$"
+)
 
-# (category_id, label, provider, section_or_empty)
-# provider ``javday`` reuses the online-watch JAVDAY section browse.
+# (category_id, label, provider, path_or_section)
 CATEGORIES: tuple[tuple[str, str, str, str], ...] = (
     ("aiav", "AI 换脸", "javday", "aiav"),
+    ("huangdou-hot", "黄豆热播", "aihuangdou", "/rankings/"),
+    ("huangdou-week", "黄豆精选", "aihuangdou", "/rankings/week/"),
+    ("huangdou-rising", "黄豆潜力", "aihuangdou", "/rankings/rising/"),
+    ("crdj91-hot", "91热播", "crdj91", "/paihang/"),
 )
 
 
 def manju_scope() -> str:
-    try:
-        from ...watching.catalog import enabled_site
+    parts: list[str] = []
+    for site_id in ("javday", "aihuangdou", "crdj91"):
+        try:
+            from ...watching.catalog import enabled_site
 
-        # Prefer JAVDAY origin while the board's only feed is the AI category.
-        return str(enabled_site("javday")["base_url"])
-    except Exception:  # noqa: BLE001 - disabled or misconfigured site
-        return ""
+            parts.append(f"{site_id}:{enabled_site(site_id)['base_url']}")
+        except Exception:  # noqa: BLE001 - disabled or misconfigured site
+            continue
+    return "|".join(parts)
 
 
 def works(request: RankingRequest) -> list[Item]:
-    from ...watching.catalog import browse
-
     category = str(request.category or "").strip()
     meta = next((row for row in CATEGORIES if row[0] == category), None)
     if meta is None:
         raise RankingError("ranking request is invalid", code="invalid")
-    _category_id, label, provider, section = meta
-    if provider != "javday":
-        raise RankingError("ranking request is invalid", code="invalid")
+    _category_id, label, provider, path = meta
+    if provider == "javday":
+        return _javday_section(path, label)
+    if provider == "aihuangdou":
+        return _aihuangdou_rankings(path, label)
+    if provider == "crdj91":
+        return _crdj91_rankings(path, label)
+    raise RankingError("ranking request is invalid", code="invalid")
+
+
+def _site_origin(site_id: str, *, disabled_message: str) -> str:
+    from ...watching.catalog import enabled_site
+
+    try:
+        return str(enabled_site(site_id)["base_url"]).rstrip("/")
+    except ValueError as exc:
+        message = str(exc)
+        if "未启用" in message:
+            raise RankingError(disabled_message, code="source_disabled") from exc
+        raise RankingError("漫剧榜暂时不可用", code="unavailable") from exc
+
+
+def _javday_section(section: str, label: str) -> list[Item]:
+    from ...watching.catalog import browse
+
     section = normalize_section(section)
     if section != "aiav":
         raise RankingError("ranking request is invalid", code="invalid")
@@ -92,4 +134,112 @@ def works(request: RankingRequest) -> list[Item]:
 
     if not items:
         raise RankingError("漫剧榜没有作品", code="unavailable")
+    return items
+
+
+def _aihuangdou_rankings(path: str, label: str) -> list[Item]:
+    origin = _site_origin("aihuangdou", disabled_message="黄豆短剧站点未启用")
+    url = urljoin(origin + "/", path.lstrip("/"))
+    try:
+        html = fetch_page(url)
+    except FetchError as exc:
+        raise RankingError("黄豆榜暂时不可用", code="unavailable") from exc
+
+    soup = BeautifulSoup(html or "", "html.parser")
+    items: list[Item] = []
+    seen: set[str] = set()
+    for anchor in soup.select("a[data-track-item-id][data-track-item-name]"):
+        drama_id = str(anchor.get("data-track-item-id") or "").strip()
+        title = str(anchor.get("data-track-item-name") or "").strip()
+        if not drama_id.isdigit() or not title or drama_id in seen:
+            continue
+        seen.add(drama_id)
+        detail_url = f"{origin}/drama/{drama_id}/"
+        image = anchor.select_one("img[data-src], img[src]")
+        cover = None
+        if image is not None:
+            cover = https_url(image.get("data-src") or image.get("src"), origin)
+        items.append(
+            work_item(
+                len(items) + 1,
+                source_id=SOURCE_ID,
+                code=title,
+                title=title[:300],
+                detail_url=detail_url,
+                cover=cover,
+                subtitle=label,
+            )
+        )
+        if len(items) >= MAX_ITEMS:
+            break
+
+    if not items:
+        raise RankingError("黄豆榜没有作品", code="unavailable")
+    return items
+
+
+def _crdj91_rankings(path: str, label: str) -> list[Item]:
+    origin = _site_origin("crdj91", disabled_message="91成人短剧站点未启用")
+    detail_re = re.compile(_CRDJ91_DETAIL, re.I)
+    items: list[Item] = []
+    seen: set[str] = set()
+    page = 1
+    while len(items) < MAX_ITEMS and page <= _MAX_PAGES:
+        page_path = path if page <= 1 else f"{path.rstrip('/')}/page/{page}/"
+        url = urljoin(origin + "/", page_path.lstrip("/"))
+        try:
+            html = fetch_page(url)
+        except FetchError as exc:
+            if page == 1:
+                raise RankingError("91热播榜暂时不可用", code="unavailable") from exc
+            break
+        soup = BeautifulSoup(html or "", "html.parser")
+        page_hits = 0
+        for anchor in soup.select("a.card[href]"):
+            href = str(anchor.get("href") or "").strip()
+            match = detail_re.search(urlsplit(href).path)
+            if match is None:
+                continue
+            kind = match.group("kind").lower()
+            slug = match.group("slug")
+            detail_url = f"{origin}/{kind}/{slug}/"
+            if detail_url in seen:
+                continue
+            title = (
+                str(anchor.get("data-track-item-name") or "").strip()
+                or anchor.get_text(" ", strip=True)
+            )
+            if not title:
+                continue
+            seen.add(detail_url)
+            page_hits += 1
+            image = anchor.select_one("img[data-src], img[src]")
+            cover = None
+            if image is not None:
+                cover = https_url(image.get("data-src") or image.get("src"), origin)
+            items.append(
+                work_item(
+                    len(items) + 1,
+                    source_id=SOURCE_ID,
+                    code=title,
+                    title=title[:300],
+                    detail_url=detail_url,
+                    cover=cover,
+                    subtitle=label,
+                )
+            )
+            if len(items) >= MAX_ITEMS:
+                break
+        if page_hits == 0:
+            break
+        has_more = bool(
+            soup.select_one(f'a[href*="/paihang/page/{page + 1}/"]')
+            or soup.select_one(f'a[href*="/paihang/page/{page + 1}"]')
+        )
+        if not has_more:
+            break
+        page += 1
+
+    if not items:
+        raise RankingError("91热播榜没有作品", code="unavailable")
     return items
