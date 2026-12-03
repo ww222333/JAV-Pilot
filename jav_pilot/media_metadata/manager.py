@@ -1095,25 +1095,32 @@ class MediaMetadataManager:
         trail = _ProcessTrail(self, job_id, initial=initial)  # type: ignore[arg-type]
         trail.stage(
             "attempt",
-            status="running",
+            status="ok",
             detail=f"开始第 {int(job.get('attempts') or 1)} 次补全",
         )
         try:
-            with self._lifecycle_lock:
-                trail.stage("resolve_media", status="running", detail="定位媒体文件")
-                try:
-                    media_file = self._resolve_media_file(job)
-                except _MediaNotReady as exc:
-                    trail.stage(
-                        "resolve_media",
-                        status="failed",
-                        detail="媒体尚未入库，等待文件就绪",
-                    )
+            # Keep disk/qB I/O outside the lifecycle lock so the UI can refresh
+            # and pause/cancel still works while locating a large NAS path.
+            trail.stage(
+                "resolve_media",
+                status="running",
+                detail="正在确认媒体库中的视频文件",
+            )
+            try:
+                media_file = self._resolve_media_file(job)
+            except _MediaNotReady as exc:
+                trail.stage(
+                    "resolve_media",
+                    status="failed",
+                    detail=_media_wait_detail(exc.reason),
+                )
+                with self._lifecycle_lock:
                     self._wait_for_media(job, exc)
-                    return
-                root = _regular_library_root(self.config.library_path)
-                resolved_relative = media_file.relative_to(root).as_posix()
-                current_relative = job.get("relative_media_path")
+                return
+            root = _regular_library_root(self.config.library_path)
+            resolved_relative = media_file.relative_to(root).as_posix()
+            current_relative = job.get("relative_media_path")
+            with self._lifecycle_lock:
                 if current_relative and str(current_relative) != resolved_relative:
                     old_relative = safe_relative_media_path(current_relative)
                     observer_applied = False
@@ -1147,7 +1154,7 @@ class MediaMetadataManager:
                         raise
                 else:
                     job = self.store.bind_media_path(job_id, resolved_relative)
-                trail.stage("resolve_media", status="ok", detail=resolved_relative)
+            trail.stage("resolve_media", status="ok", detail=resolved_relative)
         except (
             DownloaderError,
             MediaMetadataError,
@@ -1157,7 +1164,11 @@ class MediaMetadataManager:
             WebDownloadError,
             OSError,
         ):
-            trail.stage("resolve_media", status="failed", detail="媒体文件未就绪")
+            trail.stage(
+                "resolve_media",
+                status="failed",
+                detail="媒体库路径不可用或文件尚未就绪",
+            )
             self._retry_or_fail(job, "media file is not ready")
             return
 
@@ -1672,12 +1683,15 @@ class MediaMetadataManager:
             ) from exc
 
     def _resolve_media_file(self, job: dict[str, object]) -> Path:
+        self.raise_if_interrupted(str(job["job_id"]))
         root = _regular_library_root(self.config.library_path)
         relative = job.get("relative_media_path")
         if relative:
             clean = safe_relative_media_path(relative)
             target = root.joinpath(*PurePosixPath(clean).parts)
+            self.raise_if_interrupted(str(job["job_id"]))
             if not target.exists():
+                self.raise_if_interrupted(str(job["job_id"]))
                 relocated = _recover_canonical_media_path(
                     root,
                     clean,
@@ -1695,6 +1709,7 @@ class MediaMetadataManager:
             return target
         if str(job["kind"]) != "qb":
             raise _MediaNotReady(_WAIT_KNOWN_PATH_MISSING)
+        self.raise_if_interrupted(str(job["job_id"]))
         client = self._qb_client_factory()
         try:
             snapshot = client.torrent_snapshot(str(job["download_key"]))
@@ -1703,7 +1718,16 @@ class MediaMetadataManager:
         if snapshot is None:
             raise _MediaNotReady(_WAIT_QB_MISSING)
         config = client.config
-        if str(snapshot.get("category") or "") != str(config.category or "").strip():
+        # Multi-library: accept any configured library category, not only primary.
+        allowed_categories = {
+            str(profile.category).strip()
+            for profile in (config.libraries or (config.primary(),))
+            if str(profile.category or "").strip()
+        }
+        if not allowed_categories:
+            allowed_categories = {str(config.category or "").strip()}
+        torrent_category = str(snapshot.get("category") or "").strip()
+        if torrent_category not in allowed_categories:
             raise _MediaNotReady(_WAIT_QB_INCOMPLETE)
         if (
             not bool(snapshot.get("complete"))
@@ -1713,19 +1737,25 @@ class MediaMetadataManager:
         save_path = PurePosixPath(
             normalize_qb_path(str(snapshot.get("save_path") or ""))
         )
-        if not config.library_path:
+        matched_library = None
+        for profile in (config.libraries or (config.primary(),)):
+            if not profile.library_path:
+                continue
+            library = PurePosixPath(normalize_qb_path(profile.library_path))
+            if is_at_or_below(save_path, library):
+                matched_library = profile
+                break
+        if matched_library is None:
             raise _MediaNotReady(_WAIT_QB_NOT_ARCHIVED)
-        library = PurePosixPath(normalize_qb_path(config.library_path))
-        if not is_at_or_below(save_path, library):
+        library = PurePosixPath(normalize_qb_path(matched_library.library_path))
+        app_library = _regular_library_root(Path(matched_library.app_library_path))
+        # Metadata worker currently indexes the primary library root only.
+        if app_library != root and not app_library.is_relative_to(root):
             raise _MediaNotReady(_WAIT_QB_NOT_ARCHIVED)
-        app_library = _regular_library_root(Path(config.app_library_path))
-        if not app_library.is_relative_to(root):
-            raise QbPathError(
-                "qBittorrent app library path is outside the metadata library root"
-            )
         relative_save_path = save_path.relative_to(library)
         mapped_save_path = app_library.joinpath(*relative_save_path.parts)
         candidates: list[tuple[int, str, Path]] = []
+        self.raise_if_interrupted(str(job["job_id"]))
         try:
             torrent_files = client.torrent_files(str(job["download_key"]))
         except DownloaderError as exc:
@@ -2504,6 +2534,18 @@ def _artwork(value: object | None) -> Artwork | None:
         height=int(getattr(value, "height")),
         source_id=str(getattr(value, "source_id")),
     )
+
+
+def _media_wait_detail(reason: str) -> str:
+    return {
+        _WAIT_QB_MISSING: "qB 任务已不存在，稍后重试或清理记录",
+        _WAIT_QB_INCOMPLETE: "下载尚未完成或不在当前媒体库分类",
+        _WAIT_QB_NOT_ARCHIVED: "文件还在下载目录，未进入完成整理目录",
+        _WAIT_QB_FILES_PENDING: "种子文件列表尚未可读，或视频未落盘",
+        _WAIT_QB_UNAVAILABLE: "暂时连不上 qBittorrent",
+        _WAIT_WEB_PATH_MISSING: "Web 下载成品路径不存在",
+        _WAIT_KNOWN_PATH_MISSING: "记录的媒体路径不存在，正在等待入库或移动完成",
+    }.get(reason, "媒体尚未就绪，等待后自动重试")
 
 
 def _regular_library_root(path: Path) -> Path:

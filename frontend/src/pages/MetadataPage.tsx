@@ -874,7 +874,7 @@ const processStatusLabels: Record<MediaMetadataProcessStep['status'], string> = 
 
 const processStageLabels: Record<string, string> = {
   attempt: t('开始尝试'),
-  resolve_media: t('定位媒体'),
+  resolve_media: t('确认视频文件'),
   inspect_assets: t('检查本地资料'),
   scrape: t('站点刮削'),
   scrape_plan: t('站点顺序'),
