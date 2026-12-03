@@ -37,7 +37,7 @@ _DETAIL_PATH = {
 }
 _SEARCH_PATH = {
     "huangguoai": "/api/search?q={query}",
-    "aihuangdou": "/search/?q={query}",
+    "aihuangdou": "/api/search?q={query}",
     "crdj91": "/search/{query}/",
 }
 
@@ -69,23 +69,63 @@ def search_url(source: str, origin: str, query: str) -> str:
     return origin.rstrip("/") + template.format(query=quote(query, safe=""))
 
 
+def catalog_url(source: str, origin: str, *, query: str = "", page: int = 1) -> str:
+    """Watch-catalog URL: title search, or site home / list feed."""
+    clean_query = str(query or "").strip()
+    if clean_query:
+        return search_url(source, origin, clean_query)
+    page_number = max(1, int(page or 1))
+    root = origin.rstrip("/")
+    if source == "huangguoai":
+        return f"{root}/api/videos?page={page_number}"
+    if source == "aihuangdou":
+        return f"{root}/"
+    if page_number <= 1:
+        return f"{root}/duanju/"
+    return f"{root}/duanju/page/{page_number}/"
+
+
 def empty_catalog(*, page: int = 1) -> dict:
     return {"items": [], "has_more": False, "page": page}
 
 
-def parse_search(source: str, origin: str, document: str, *, query: str = "") -> dict:
-    """Return watch-catalog entries for a title query."""
+def parse_search(
+    source: str,
+    origin: str,
+    document: str,
+    *,
+    query: str = "",
+    page: int = 1,
+    match: str = "exact",
+) -> dict:
+    """Return watch-catalog entries for a browse page or title query.
+
+    ``match``:
+    - ``exact``: web-download title resolve (default)
+    - ``contains``: online-watch keyword filter
+    - ``any``: home / list feed with no title filter
+    """
     items: list[dict] = []
     seen: set[str] = set()
     want = _title_key(query)
+    page_number = max(1, int(page or 1))
+    mode = str(match or "exact").strip().casefold()
+    if mode not in {"exact", "contains", "any"}:
+        mode = "exact"
+
+    def title_allowed(clean_title: str) -> bool:
+        if mode == "any" or not want:
+            return True
+        key = _title_key(clean_title)
+        if mode == "contains":
+            return want in key
+        return key == want
 
     def append(url: str, title: str, cover: str = "") -> None:
         if len(items) >= 40:
             return
         clean_title = re.sub(r"\s+", " ", str(title or "").strip())[:200]
-        if not clean_title:
-            return
-        if want and _title_key(clean_title) != want:
+        if not clean_title or not title_allowed(clean_title):
             return
         if not detail_path_allowed(source, urlsplit(url).path):
             return
@@ -104,7 +144,8 @@ def parse_search(source: str, origin: str, document: str, *, query: str = "") ->
             }
         )
 
-    if source == "huangguoai":
+    stripped = str(document or "").lstrip()
+    if stripped.startswith("{") or stripped.startswith("["):
         try:
             payload = json.loads(document)
         except (TypeError, ValueError) as exc:
@@ -122,15 +163,27 @@ def parse_search(source: str, origin: str, document: str, *, query: str = "") ->
                 continue
             title = str(row.get("title") or "").strip()
             cover = str(row.get("cover") or "").strip()
-            append(f"{origin.rstrip('/')}/video/{site_id}/", title, cover)
-        return {"items": items, "has_more": False, "page": 1}
+            if source == "aihuangdou":
+                append(f"{origin.rstrip('/')}/drama/{site_id}/", title, cover)
+            else:
+                append(f"{origin.rstrip('/')}/video/{site_id}/", title, cover)
+        has_more = False
+        pagination = data.get("pagination") if isinstance(data, dict) else None
+        if isinstance(pagination, dict):
+            try:
+                current = int(pagination.get("page") or page_number)
+                pages = int(pagination.get("pages") or current)
+                has_more = current < pages
+            except (TypeError, ValueError):
+                has_more = False
+        return {"items": items, "has_more": has_more, "page": page_number}
 
     soup = BeautifulSoup(document or "", "html.parser")
     if source == "aihuangdou":
         for anchor in soup.select('a[href*="/drama/"]'):
             href = str(anchor.get("href") or "")
-            match = _DETAIL_PATH["aihuangdou"].search(urlsplit(href).path)
-            if match is None:
+            path_match = _DETAIL_PATH["aihuangdou"].search(urlsplit(href).path)
+            if path_match is None:
                 continue
             title = (
                 str(anchor.get("data-track-item-name") or "").strip()
@@ -142,14 +195,19 @@ def parse_search(source: str, origin: str, document: str, *, query: str = "") ->
                 or (image.get("src") if image else "")
                 or ""
             )
-            append(f"{origin.rstrip('/')}/drama/{match.group('id')}/", title, cover)
-        return {"items": items, "has_more": False, "page": 1}
+            append(
+                f"{origin.rstrip('/')}/drama/{path_match.group('id')}/",
+                title,
+                cover,
+            )
+        # Homepage has no stable page cursor; only page 1 is listed.
+        return {"items": items, "has_more": False, "page": page_number}
 
-    # crdj91
+    # crdj91 list / search HTML
     for anchor in soup.select('a.card[href], a[href*="/duanju/"], a[href*="/manju/"]'):
         href = str(anchor.get("href") or "")
-        match = _DETAIL_PATH["crdj91"].search(urlsplit(href).path)
-        if match is None:
+        path_match = _DETAIL_PATH["crdj91"].search(urlsplit(href).path)
+        if path_match is None:
             continue
         title = (
             str(anchor.get("data-track-item-name") or "").strip()
@@ -162,11 +220,17 @@ def parse_search(source: str, origin: str, document: str, *, query: str = "") ->
             or ""
         )
         append(
-            f"{origin.rstrip('/')}/{match.group('kind').lower()}/{match.group('slug')}/",
+            f"{origin.rstrip('/')}/{path_match.group('kind').lower()}/{path_match.group('slug')}/",
             title,
             cover,
         )
-    return {"items": items, "has_more": False, "page": 1}
+    has_more = False
+    if source == "crdj91" and not want:
+        has_more = bool(
+            soup.select_one(f'a[href*="/duanju/page/{page_number + 1}/"]')
+            or soup.select_one(f'a[href*="/duanju/page/{page_number + 1}"]')
+        )
+    return {"items": items, "has_more": has_more, "page": page_number}
 
 
 def list_episodes(session, source: str, page_url: str, origin: str) -> list[dict[str, str]]:
@@ -384,8 +448,10 @@ __all__ = [
     "MANJU_WEB_SITE_IDS",
     "MANJU_WEB_SITE_ID_SET",
     "capture",
+    "catalog_url",
     "describe",
     "detail_path_allowed",
+    "empty_catalog",
     "is_manju_media_host",
     "list_episodes",
     "parse_search",

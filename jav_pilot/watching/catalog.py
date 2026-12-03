@@ -192,19 +192,31 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
     site = enabled_site(source)
     origin = site["base_url"]
     encoded = quote(query, safe="")
-    from .manju import MANJU_WEB_SITE_ID_SET, search_url
+    from .manju import MANJU_WEB_SITE_ID_SET
 
     if source in MANJU_WEB_SITE_ID_SET:
-        from .manju import empty_catalog
+        from .manju import catalog_url, empty_catalog, parse_search
 
-        # These sites have no home feed for online watch; require a title query.
-        if not query.strip():
+        # Huangdou home has no page cursor beyond the first HTML shell.
+        if not query.strip() and source == "aihuangdou" and page > 1:
             return {**empty_catalog(page=page), "source": source}
-        target = search_url(source, origin, query)
+        target = catalog_url(source, origin, query=query, page=page)
         document = _bounded_page(
             _session(), target, 40, allowed_hosts={urlsplit(origin).hostname}
         )
-        return {**parse_catalog(source, origin, document, query, page), "page": page}
+        match = "contains" if query.strip() else "any"
+        return {
+            **parse_search(
+                source,
+                origin,
+                document,
+                query=query,
+                page=page,
+                match=match,
+            ),
+            "source": source,
+            "page": page,
+        }
     if source == "jable":
         path = (f"/search/{encoded}/" if query else "/latest-updates/") + (f"{page}/" if page > 1 else "")
     elif source == "javday":
