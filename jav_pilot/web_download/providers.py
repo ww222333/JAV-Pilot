@@ -1081,9 +1081,15 @@ def _capture_manju(
     quality_strategy: object,
     cancel_event: threading.Event | None = None,
 ) -> ProviderManifest:
-    """Resolve a manju drama title to an HLS manifest (episode 1 by default)."""
+    """Resolve a manju drama to an HLS manifest for the requested episode."""
     from ..watching.catalog import detail_url
-    from ..watching.manju import capture, parse_search, search_url
+    from ..watching.manju import (
+        capture,
+        page_url_from_download_code,
+        parse_search,
+        search_url,
+        split_download_code,
+    )
     from .media import fetch_safe_media_resource, media_provider_scope
 
     if str(variant) not in {"", "original"}:
@@ -1091,26 +1097,13 @@ def _capture_manju(
     origin = _safe_origin(base_url, expected_profile=provider_id)
     session = _session()
     deadline = time.monotonic() + timeout_seconds
-    title = str(code or "").strip()
-    if not title:
+    base_code, episode_index = split_download_code(code)
+    if not base_code:
         raise WebDownloadProviderNotFound()
     if cancel_event is not None and cancel_event.is_set():
         raise WebDownloadProviderError("Capture cancelled", code="interrupted")
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise WebDownloadProviderError("Capture timed out", code="timeout")
-    document = _bounded_page(
-        session,
-        search_url(provider_id, origin, title),
-        remaining,
-        allowed_hosts={urlsplit(origin).hostname or ""},
-    )
-    result = parse_search(provider_id, origin, document, query=title)
-    for entry in result["items"]:
-        if cancel_event is not None and cancel_event.is_set():
-            raise WebDownloadProviderError("Capture cancelled", code="interrupted")
-        target = detail_url(provider_id, origin, entry["url"])
-        manifest = capture(provider_id, target, episode_index=0, session=session)
+
+    def _finish(target: str, manifest: ProviderManifest) -> ProviderManifest:
         with media_provider_scope(
             provider_id, allowed_hosts=manifest.allowed_media_hosts
         ):
@@ -1141,6 +1134,35 @@ def _capture_manju(
                     "Requested quality is unavailable", code="quality_unavailable"
                 )
         return manifest
+
+    direct = page_url_from_download_code(provider_id, origin, base_code)
+    if direct:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise WebDownloadProviderError("Capture timed out", code="timeout")
+        manifest = capture(
+            provider_id, direct, episode_index=episode_index, session=session
+        )
+        return _finish(direct, manifest)
+
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise WebDownloadProviderError("Capture timed out", code="timeout")
+    document = _bounded_page(
+        session,
+        search_url(provider_id, origin, base_code),
+        remaining,
+        allowed_hosts={urlsplit(origin).hostname or ""},
+    )
+    result = parse_search(provider_id, origin, document, query=base_code)
+    for entry in result["items"]:
+        if cancel_event is not None and cancel_event.is_set():
+            raise WebDownloadProviderError("Capture cancelled", code="interrupted")
+        target = detail_url(provider_id, origin, entry["url"])
+        manifest = capture(
+            provider_id, target, episode_index=episode_index, session=session
+        )
+        return _finish(target, manifest)
     raise WebDownloadProviderNotFound()
 
 

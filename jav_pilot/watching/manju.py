@@ -40,6 +40,17 @@ _SEARCH_PATH = {
     "aihuangdou": "/api/search?q={query}",
     "crdj91": "/search/{query}/",
 }
+_DOWNLOAD_CODE_PREFIX = {
+    "crdj91": "CRDJ",
+    "huangguoai": "HGAI",
+    "aihuangdou": "AHD",
+}
+_EPISODE_CODE_RE = re.compile(r"^(?P<base>.+)-E(?P<ep>\d{1,3})$", re.I)
+_DOWNLOAD_ID_CODE_RE = {
+    "crdj91": re.compile(r"^CRDJ(?P<id>\d+)$", re.I),
+    "huangguoai": re.compile(r"^HGAI(?P<id>\d+)$", re.I),
+    "aihuangdou": re.compile(r"^AHD(?P<id>\d+)$", re.I),
+}
 
 
 def is_manju_media_host(hostname: object) -> bool:
@@ -62,6 +73,47 @@ def video_id_from_url(source: str, url: str) -> str:
     if match is None:
         raise WebDownloadProviderError("作品地址无效", code="response_invalid")
     return match.group("id")
+
+
+def split_download_code(code: object) -> tuple[str, int]:
+    """Return (base_code, zero-based episode index) from ``BASE-E{n}`` codes."""
+    raw = str(code or "").strip()
+    match = _EPISODE_CODE_RE.fullmatch(raw)
+    if match is None:
+        return raw, 0
+    episode = int(match.group("ep"))
+    if episode < 1:
+        return match.group("base"), 0
+    return match.group("base"), min(episode, MAX_EPISODES) - 1
+
+
+def page_url_from_download_code(source: str, origin: str, base_code: str) -> str | None:
+    """Build a detail page URL from ``CRDJ{id}`` / ``HGAI{id}`` / ``AHD{id}`` codes."""
+    pattern = _DOWNLOAD_ID_CODE_RE.get(source)
+    if pattern is None:
+        return None
+    match = pattern.fullmatch(str(base_code or "").strip())
+    if match is None:
+        return None
+    video_id = match.group("id")
+    root = origin.rstrip("/")
+    if source == "crdj91":
+        return f"{root}/duanju/{video_id}/"
+    if source == "huangguoai":
+        return f"{root}/video/{video_id}/"
+    if source == "aihuangdou":
+        return f"{root}/drama/{video_id}/"
+    return None
+
+
+def download_code_for_url(source: str, page_url: str, episode_one_based: int = 1) -> str:
+    """Stable ASCII web-download code for one manju episode."""
+    prefix = _DOWNLOAD_CODE_PREFIX.get(source)
+    if not prefix:
+        raise WebDownloadProviderError("不支持的漫剧站点", code="configuration")
+    video_id = video_id_from_url(source, page_url)
+    episode = max(1, min(int(episode_one_based), MAX_EPISODES))
+    return f"{prefix}{video_id}-E{episode}"
 
 
 def search_url(source: str, origin: str, query: str) -> str:
@@ -451,10 +503,13 @@ __all__ = [
     "catalog_url",
     "describe",
     "detail_path_allowed",
+    "download_code_for_url",
     "empty_catalog",
     "is_manju_media_host",
     "list_episodes",
+    "page_url_from_download_code",
     "parse_search",
     "search_url",
+    "split_download_code",
     "video_id_from_url",
 ]

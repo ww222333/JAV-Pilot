@@ -72,6 +72,47 @@ export function editionLabel(value: string) {
   return labels[value] ?? value
 }
 
+const MANJU_DOWNLOAD_PREFIX: Record<string, string> = {
+  crdj91: 'CRDJ',
+  huangguoai: 'HGAI',
+  aihuangdou: 'AHD',
+}
+
+const MANJU_DETAIL_PATH: Record<string, RegExp> = {
+  crdj91: /^\/(?:duanju|manju)\/(\d+)(?:-[^/]+)?\/?$/i,
+  huangguoai: /^\/video\/(\d+)\/?$/i,
+  aihuangdou: /^\/drama\/(\d+)\/?$/i,
+}
+
+export function isManjuWatchSource(source: string): boolean {
+  return source in MANJU_DOWNLOAD_PREFIX
+}
+
+export function manjuVideoIdFromUrl(source: string, url: string): string | null {
+  const pattern = MANJU_DETAIL_PATH[source]
+  if (!pattern) return null
+  try {
+    const path = new URL(url).pathname
+    const match = pattern.exec(path)
+    return match?.[1] ?? null
+  } catch {
+    return null
+  }
+}
+
+/** ASCII web-download identity for one manju episode (`CRDJ13954-E3`). */
+export function manjuEpisodeDownloadCode(
+  source: string,
+  url: string,
+  episodeOneBased: number,
+): string | null {
+  const prefix = MANJU_DOWNLOAD_PREFIX[source]
+  const videoId = manjuVideoIdFromUrl(source, url)
+  if (!prefix || !videoId) return null
+  const episode = Math.max(1, Math.min(Math.trunc(episodeOneBased) || 1, 120))
+  return `${prefix}${videoId}-E${episode}`
+}
+
 export function watchHref(entry: Pick<WatchEntry, 'source' | 'url'>, play = false, query = ''): string {
   const params = new URLSearchParams({ source: entry.source, url: entry.url })
   if (play) params.set('play', '1')

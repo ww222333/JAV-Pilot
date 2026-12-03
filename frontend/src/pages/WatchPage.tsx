@@ -16,7 +16,15 @@ import { WatchPlayer } from '../components/WatchPlayer'
 import { WatchCardPreview } from '../components/WatchCardPreview'
 import { Button, EmptyState, InlineNotice, PageHeader, SkeletonRows, StatusBadge } from '../components/ui'
 import { t } from '../lib/i18n'
-import { editionLabel, watching, watchHref, type WatchEntry, type WatchSite } from '../lib/watching'
+import {
+  editionLabel,
+  isManjuWatchSource,
+  manjuEpisodeDownloadCode,
+  watching,
+  watchHref,
+  type WatchEntry,
+  type WatchSite,
+} from '../lib/watching'
 import { StableImage } from './WorkUi'
 
 function EntryCard({ entry, sourceName, query }: { entry: WatchEntry; sourceName: string; query: string }) {
@@ -47,14 +55,134 @@ function downloadVariant(entry: WatchEntry) {
   return 'original'
 }
 
+function downloadCodesForEpisodes(entry: WatchEntry, episodeIndexes: number[]): string[] {
+  const episodes = entry.episodes?.length ? entry.episodes : [{ id: '0', name: t('第1集') }]
+  const codes: string[] = []
+  for (const index of episodeIndexes) {
+    if (index < 0 || index >= episodes.length) continue
+    if (isManjuWatchSource(entry.source)) {
+      const code = manjuEpisodeDownloadCode(entry.source, entry.url, index + 1)
+      if (code) codes.push(code)
+      continue
+    }
+    const base = entry.code.trim()
+    if (!base) continue
+    codes.push(episodes.length > 1 ? `${base}-E${index + 1}` : base)
+  }
+  return codes
+}
+
 function DownloadWork({ entry }: { entry: WatchEntry }) {
   const toast = useToast()
+  const episodes = entry.episodes?.length ? entry.episodes : null
+  const multiEpisode = Boolean(
+    isManjuWatchSource(entry.source) && episodes && episodes.length > 1,
+  )
+  const [open, setOpen] = useState(false)
+  const [selected, setSelected] = useState<number[]>(() => (
+    episodes ? episodes.map((_, index) => index) : [0]
+  ))
   const download = useMutation({
-    mutationFn: () => api.addWebDownload(entry.code, createWebDownloadIntentKey(), { provider: entry.source, variant: downloadVariant(entry) }),
-    onSuccess: () => toast.push(t('已加入下载队列'), 'success'),
+    mutationFn: async (episodeIndexes: number[]) => {
+      const codes = downloadCodesForEpisodes(entry, episodeIndexes)
+      if (!codes.length) throw new Error(t('没有可下载的分集'))
+      for (const code of codes) {
+        await api.addWebDownload(code, createWebDownloadIntentKey(), {
+          provider: entry.source,
+          variant: downloadVariant(entry),
+        })
+      }
+      return codes.length
+    },
+    onSuccess: (count) => {
+      setOpen(false)
+      toast.push(count > 1 ? t('已加入 {count} 个下载任务', { count }) : t('已加入下载队列'), 'success')
+    },
     onError: (error: Error) => toast.push(error.message, 'error'),
   })
-  return <Button type="button" size="small" disabled={!entry.code || download.isPending} onClick={() => download.mutate()}><Download aria-hidden="true" />{download.isPending ? t('正在提交') : t('下载')}</Button>
+  const canDownload = isManjuWatchSource(entry.source)
+    ? Boolean(manjuEpisodeDownloadCode(entry.source, entry.url, 1))
+    : Boolean(entry.code)
+  if (!multiEpisode) {
+    return (
+      <Button
+        type="button"
+        size="small"
+        disabled={!canDownload || download.isPending}
+        onClick={() => download.mutate([0])}
+      >
+        <Download aria-hidden="true" />
+        {download.isPending ? t('正在提交') : t('下载')}
+      </Button>
+    )
+  }
+  const allSelected = selected.length === episodes!.length
+  return (
+    <div className="watch-download-episode">
+      {!open ? (
+        <Button type="button" size="small" disabled={!canDownload || download.isPending} onClick={() => {
+          setSelected(episodes!.map((_, index) => index))
+          setOpen(true)
+        }}>
+          <Download aria-hidden="true" />
+          {t('选集下载')}
+        </Button>
+      ) : (
+        <div className="watch-episode-panel" role="group" aria-label={t('选集下载')}>
+          <div className="watch-episode-heading">
+            <strong>{t('选集下载')}</strong>
+            <span>{t('已选 {count} / {total} 集', { count: selected.length, total: episodes!.length })}</span>
+          </div>
+          <div className="watch-episode-list" role="listbox" aria-multiselectable="true" aria-label={t('分集')}>
+            {episodes!.map((item, index) => {
+              const active = selected.includes(index)
+              return (
+                <button
+                  key={`${item.id}:${index}`}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  className={active ? 'watch-episode-btn is-active' : 'watch-episode-btn'}
+                  disabled={download.isPending}
+                  onClick={() => setSelected((current) => (
+                    current.includes(index)
+                      ? current.filter((value) => value !== index)
+                      : [...current, index].sort((left, right) => left - right)
+                  ))}
+                >
+                  {item.name || t('第 {n} 集', { n: index + 1 })}
+                </button>
+              )
+            })}
+          </div>
+          <div className="watch-inline-actions">
+            <Button
+              type="button"
+              size="small"
+              variant="ghost"
+              disabled={download.isPending}
+              onClick={() => setSelected(allSelected ? [] : episodes!.map((_, index) => index))}
+            >
+              {allSelected ? t('取消全选') : t('全选')}
+            </Button>
+            <Button type="button" size="small" variant="ghost" disabled={download.isPending} onClick={() => setOpen(false)}>
+              {t('取消')}
+            </Button>
+            <Button
+              type="button"
+              size="small"
+              variant="primary"
+              disabled={!selected.length || download.isPending}
+              onClick={() => download.mutate(selected)}
+            >
+              <Download aria-hidden="true" />
+              {download.isPending ? t('正在提交') : t('下载所选')}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function useSiteCatalog(site: WatchSite, query: string, section = '') {

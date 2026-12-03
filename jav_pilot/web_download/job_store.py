@@ -55,6 +55,7 @@ from .job_schema import (
     migrate_web_download_v9,
     migrate_web_download_providers,
     migrate_web_download_javday_provider,
+    migrate_web_download_manju_providers,
     normalize_pending_queue_positions,
     verify_web_download_schema,
 )
@@ -942,7 +943,16 @@ class WebDownloadStore:
                     )
         if "resolved_provider" in fields:
             value = str(fields["resolved_provider"] or "").strip().lower()
-            if value not in {"missav", "jable", "supjav", "av123", "javday"}:
+            if value not in {
+                "missav",
+                "jable",
+                "supjav",
+                "av123",
+                "javday",
+                "huangguoai",
+                "aihuangdou",
+                "crdj91",
+            }:
                 raise WebDownloadError("web download source provider is invalid")
             fields["resolved_provider"] = value
         if "output_path" in fields and fields["output_path"] is not None:
@@ -1898,6 +1908,7 @@ class WebDownloadStore:
                         SQLiteMigration(9, migrate_web_download_v9),
                         SQLiteMigration(10, migrate_web_download_providers),
                         SQLiteMigration(11, migrate_web_download_javday_provider),
+                        SQLiteMigration(12, migrate_web_download_manju_providers),
                     ),
                     clock=self._clock,
                     verify_current=verify_web_download_schema,

@@ -66,6 +66,7 @@
 .watch-episode-btn:hover { border-color: var(--accent); color: var(--accent); }
 .watch-episode-btn.is-active { border-color: var(--accent); background: var(--accent); color: #fff; }
 .watch-episode-btn:disabled { opacity: 0.7; cursor: wait; }
+.watch-download-episode { display: grid; gap: 8px; min-width: 0; }
 .watch-favorite-tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .watch-filter { display: flex; align-items: center; gap: 8px; }
 .watch-filter input { max-width: 100%; }
