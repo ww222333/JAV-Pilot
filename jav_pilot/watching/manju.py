@@ -69,6 +69,10 @@ def search_url(source: str, origin: str, query: str) -> str:
     return origin.rstrip("/") + template.format(query=quote(query, safe=""))
 
 
+def empty_catalog(*, page: int = 1) -> dict:
+    return {"items": [], "has_more": False, "page": page}
+
+
 def parse_search(source: str, origin: str, document: str, *, query: str = "") -> dict:
     """Return watch-catalog entries for a title query."""
     items: list[dict] = []
@@ -221,25 +225,30 @@ def capture(
     auth_value = str(cdn.get("authValue") or "").strip()
     if auth_key and auth_value and len(auth_key) <= 64 and len(auth_value) <= 128:
         headers[auth_key] = auth_value
+    key_hosts: tuple[str, ...] = (host,)
     with media_provider_scope(source, allowed_hosts=(host,)):
         require_allowed_media_url(manifest, resolver=PublicHostResolver(max_hosts=1))
-        # Confirm the playlist itself is reachable before handing to the player.
-        body = _bounded_get(
-            client,
-            manifest,
-            20,
-            allowed_hosts={host},
-            headers=headers,
-            max_bytes=1024 * 1024,
-        )
-        if not str(body).lstrip().startswith("#EXTM3U"):
-            raise WebDownloadProviderError("播放清单无效", code="manifest_invalid")
+        # Prefetch is best-effort: some CDN edges reject probe clients but still
+        # serve the same-origin player session used by WatchPlayer.
+        try:
+            body = _bounded_get(
+                client,
+                manifest,
+                20,
+                allowed_hosts={host},
+                headers=headers,
+                max_bytes=1024 * 1024,
+            )
+            if str(body).lstrip().startswith("#EXTM3U"):
+                key_hosts = _media_hosts_from_playlist(manifest, str(body), host)
+        except WebDownloadProviderError:
+            key_hosts = (host,)
     return ProviderManifest(
         source,
         manifest,
         headers,
         page_url,
-        allowed_media_hosts=_media_hosts_from_playlist(manifest, str(body), host),
+        allowed_media_hosts=key_hosts,
     )
 
 
@@ -247,9 +256,16 @@ def describe(source: str, page_url: str) -> dict:
     site_origin = f"{urlsplit(page_url).scheme}://{urlsplit(page_url).netloc}"
     session = _session()
     video_id = video_id_from_url(source, page_url)
-    detail = _video_detail(session, site_origin, video_id)
+    detail: dict = {}
+    try:
+        detail = _video_detail(session, site_origin, video_id)
+    except WebDownloadProviderError:
+        detail = {}
     title = str((detail or {}).get("title") or "").strip()
-    if not title:
+    cover = str((detail or {}).get("cover") or "").strip()
+    plot = str((detail or {}).get("description") or "").strip()[:3000]
+    document = ""
+    if not title or not cover:
         document = _bounded_page(
             session,
             page_url,
@@ -258,21 +274,29 @@ def describe(source: str, page_url: str) -> dict:
         )
         soup = BeautifulSoup(document, "html.parser")
         heading = soup.select_one("h1")
-        meta = soup.select_one('meta[property="og:title"]')
-        title = (
-            (heading.get_text(" ", strip=True) if heading else "")
-            or str((meta.get("content") if meta else "") or "")
-        ).strip()
+        meta_title = soup.select_one('meta[property="og:title"]')
+        meta_image = soup.select_one('meta[property="og:image"]')
+        meta_desc = soup.select_one('meta[property="og:description"]')
+        if not title:
+            title = (
+                (heading.get_text(" ", strip=True) if heading else "")
+                or str((meta_title.get("content") if meta_title else "") or "")
+            ).strip()
+        if not cover:
+            cover = str((meta_image.get("content") if meta_image else "") or "").strip()
+        if not plot:
+            plot = str((meta_desc.get("content") if meta_desc else "") or "").strip()[:3000]
     if not title:
         raise WebDownloadProviderError("站点作品暂时无法解析", code="response_invalid")
-    cover = str((detail or {}).get("cover") or "").strip()
     if not cover.startswith("https://"):
         cover = ""
-    episodes = [
-        {"id": item["id"], "name": item["name"]}
-        for item in list_episodes(session, source, page_url, site_origin)
-    ]
-    plot = str((detail or {}).get("description") or "").strip()[:3000]
+    try:
+        episodes = [
+            {"id": item["id"], "name": item["name"]}
+            for item in list_episodes(session, source, page_url, site_origin)
+        ]
+    except WebDownloadProviderError:
+        episodes = [{"id": "0", "name": "第1集"}]
     return {
         "source": source,
         "url": page_url,

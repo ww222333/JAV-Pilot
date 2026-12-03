@@ -13,6 +13,7 @@ from dataclasses import replace
 from urllib.parse import parse_qs, urlsplit
 
 from ...config.settings import load_settings, search_sites
+from ...config.source_catalog import MANJU_METADATA_IDS, METADATA_CATALOG
 from ...core.catalog_code import normalize_catalog_code
 from ...core.guards import QueryError
 from ...core.models import SearchBounds
@@ -33,6 +34,8 @@ from .enrichment import code_key
 from .environment import app_revision, detail_prefetch_database_path
 from .history import require_operational_mode
 from .metadata_search import metadata_search_store
+
+_DETAIL_URL_SOURCES = frozenset({"javbus", "javdb", "fc2", *METADATA_CATALOG})
 
 
 def _detail_prefetch_config_fingerprint() -> str:
@@ -237,25 +240,32 @@ def detail_snapshot_from_url(
     *, title: str | None = None,
 ) -> dict[str, object]:
     """Validate a known source link before any network request or cache lookup."""
-    if not valid_work_id(work_id) or source_id not in {
-        "javbus", "javdb", "fc2", "fanza", "mgs", "avbase", "fc2db",
-    }:
+    if not valid_work_id(work_id) or source_id not in _DETAIL_URL_SOURCES:
         raise DetailPrefetchValidationError("detail source is invalid")
     normalized = normalize_catalog_code(code) if code else None
-    if code and normalized is None:
+    # Manju / record works use drama titles instead of catalog codes.
+    allow_title_code = source_id in MANJU_METADATA_IDS or work_id.startswith("record:")
+    if code and normalized is None and not allow_title_code:
         raise DetailPrefetchValidationError("detail code is invalid")
     if work_id.startswith("code:") and (
         normalized is None or work_id != f"code:{normalized[1]}"
     ):
         raise DetailPrefetchValidationError("work id and code do not match")
-    display_title = str(title or "").strip()[:500] or (normalized[0] if normalized else work_id)
+    display_code = (
+        normalized[0]
+        if normalized is not None
+        else (str(code or "").strip()[:200] or None)
+    )
+    display_title = (
+        str(title or "").strip()[:500] or display_code or work_id
+    )
     return _prepare_detail_prefetch_snapshot({
         "work_id": work_id,
-        "code": normalized[0] if normalized else None,
+        "code": display_code,
         "canonical_code": normalized[1] if normalized else None,
         "title": display_title,
         "sources": [{
-            "source_id": source_id, "raw_code": normalized[0] if normalized else None,
+            "source_id": source_id, "raw_code": display_code,
             "title": display_title,
             "detail_url": url, "images": [], "parse_status": "summary",
         }],

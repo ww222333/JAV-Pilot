@@ -64,7 +64,17 @@ export function SearchResultCard({
           <h3><Link data-focus-return-key={'title:'+result.work_id} className="result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>{titleContent ?? result.title}</Link></h3>
         </div>
         <div className="result-actions">
-          {result.code || result.canonical_code ? <WatchLink code={result.code || result.canonical_code || ''} /> : null}
+          {result.code || result.canonical_code ? (
+            <WatchLink
+              code={result.code || result.canonical_code || ''}
+              watch={(() => {
+                const source = result.sources.find((item) => item.detail_url?.trim())
+                return source?.detail_url
+                  ? { source: source.source_id, url: source.detail_url }
+                  : null
+              })()}
+            />
+          ) : null}
           {actions}
           <Link
             className="button button-secondary button-small result-detail-link"

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bookmark as BookmarkIcon, Check, Play } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
-import { bookmarkActionLabels, watching, type BookmarkKind, type WatchEntry } from '../lib/watching'
+import { bookmarkActionLabels, watching, watchHref, type BookmarkKind, type WatchEntry } from '../lib/watching'
 import { t } from '../lib/i18n'
 import { useToast } from './ToastProvider'
 import { Button } from './ui'
@@ -29,15 +29,27 @@ export function LocalPlaybackLink({ code, showCode = false }: { code: string; sh
   return <Link className="button button-secondary button-small" to={action.to} title={code}><Play aria-hidden="true" />{availability.data?.resume ? action.label : t('本地播放')}{showCode ? ` · ${code}` : ''}</Link>
 }
 
-export function WatchLink({ code, resources }: { code: string; resources?: string }) {
+export function WatchLink({
+  code,
+  resources,
+  watch,
+}: {
+  code: string
+  resources?: string
+  /** Prefer a concrete site work URL for manju / web providers. */
+  watch?: Pick<WatchEntry, 'source' | 'url'> | null
+}) {
   const availability = useLocalPlayback(code)
   const action = workAction(code, availability.data)
   const fallback = action.to.startsWith('/watch?')
   const primary = fallback ? resources : action.to
+  const onlineTo = watch?.source && watch.url
+    ? watchHref({ source: watch.source, url: watch.url }, false, code)
+    : `/watch?q=${encodeURIComponent(code)}`
   return <>{primary && (primary.startsWith('#')
     ? <a className="button button-primary button-small" href={primary}>{action.label}</a>
     : <Link className="button button-primary button-small" data-focus-return-key={'action:'+code} to={primary}><Play aria-hidden="true" />{action.label}</Link>)}
-    <Link className="button button-secondary button-small" data-focus-return-key={'online:'+code} to={'/watch?q='+encodeURIComponent(code)}>{t('在线观看')}</Link></>
+    <Link className="button button-secondary button-small" data-focus-return-key={'online:'+code} to={onlineTo}>{t('在线观看')}</Link></>
 }
 
 export function BookmarkButton({ entry, kind }: { entry: WatchEntry; kind: BookmarkKind }) {

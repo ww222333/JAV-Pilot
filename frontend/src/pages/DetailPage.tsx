@@ -969,7 +969,13 @@ export function DetailPage() {
         description={t('聚合作品详情')}
         actions={
           <>
-            <WatchLink code={displayCode} resources="#work-magnets-title" />
+            <WatchLink
+              code={displayCode}
+              resources="#work-magnets-title"
+              watch={activeSource?.detail_url
+                ? { source: activeSource.source_id, url: activeSource.detail_url }
+                : null}
+            />
             <BookmarkButton kind="detail" entry={{ source: '', url: location.pathname + location.search, code: displayCode, title: work.title, cover: cover?.url || '', editions: [] }} />
             {workQuery.isFetching ? (
               <StatusBadge tone="info">

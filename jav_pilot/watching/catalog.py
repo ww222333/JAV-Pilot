@@ -195,8 +195,11 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
     from .manju import MANJU_WEB_SITE_ID_SET, search_url
 
     if source in MANJU_WEB_SITE_ID_SET:
+        from .manju import empty_catalog
+
+        # These sites have no home feed for online watch; require a title query.
         if not query.strip():
-            raise WebDownloadProviderError("请输入剧名搜索", code="not_found")
+            return {**empty_catalog(page=page), "source": source}
         target = search_url(source, origin, query)
         document = _bounded_page(
             _session(), target, 40, allowed_hosts={urlsplit(origin).hostname}
