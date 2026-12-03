@@ -643,15 +643,6 @@ export function SearchPage() {
     setSourceSelectionError('')
   }
 
-  function toggleContentType(type: ContentType) {
-    const next = contentTypes.includes(type)
-      ? contentTypes.filter((item) => item !== type)
-      : [...contentTypes, type]
-    const resolved = next.length ? next : [...CONTENT_TYPES]
-    setContentTypes(resolved)
-    remember({ contentTypes: resolved })
-  }
-
   function restoreDefaultPreferences() {
     clearSearchPreferences()
     formTouchedRef.current = false
@@ -1248,37 +1239,6 @@ export function SearchPage() {
                   </select>
                 </Field>
               </div>
-
-              <fieldset className="source-selector content-type-selector" aria-label={t('内容类型')}>
-                <legend>{t('内容类型')}</legend>
-                <label className={`source-option source-option-all ${contentTypes.length === CONTENT_TYPES.length ? 'selected' : ''}`}>
-                  <input
-                    type="checkbox"
-                    checked={contentTypes.length === CONTENT_TYPES.length}
-                    onChange={() => {
-                      const next = contentTypes.length === CONTENT_TYPES.length
-                        ? [CONTENT_TYPES[0]]
-                        : [...CONTENT_TYPES]
-                      setContentTypes(next)
-                      remember({ contentTypes: next })
-                    }}
-                  />
-                  <span>{t('全选')}</span>
-                </label>
-                {CONTENT_TYPE_OPTIONS.map((option) => (
-                  <label
-                    className={`source-option ${contentTypes.includes(option.value) ? 'selected' : ''}`}
-                    key={option.value}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={contentTypes.includes(option.value)}
-                      onChange={() => toggleContentType(option.value)}
-                    />
-                    <span>{option.label}</span>
-                  </label>
-                ))}
-              </fieldset>
 
               <fieldset
                 className="source-selector"
