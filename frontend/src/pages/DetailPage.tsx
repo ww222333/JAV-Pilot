@@ -13,7 +13,7 @@ import { WorkEditions } from '../components/WorkEditions'
 import { Button, EmptyState, InlineNotice, PageHeader, ProgressBar, SkeletonRows, StatusBadge } from '../components/ui'
 import { api, workRecoveryScope } from '../lib/api'
 import { CONTENT_TYPE_OPTIONS, CONTENT_TYPES, type ContentType } from '../lib/contentTypes'
-import { metaFallbackWorkId } from '../lib/metaCatalog'
+import { metaFallbackWorkId, takeStashedMetaSeed, type MetaDetailSeed } from '../lib/metaCatalog'
 import { externalHttpUrl, formatBytes, formatEta } from '../lib/format'
 import { downloadHistorySummary } from '../lib/downloadHistory'
 import { useTranslationPreferences, useTranslations } from '../lib/translation'
@@ -417,19 +417,24 @@ export function DetailPage() {
   const location = useLocation()
   const navigationState = location.state as {
     work?: WorkResult
+    metaSeed?: MetaDetailSeed
     returnTo?: string
     fromSearch?: boolean
   } | null
   const [routeSearchParams] = useSearchParams()
   const detailSearchParams = new URLSearchParams(routeSearchParams)
   detailSearchParams.delete('replacement_id')
-  const lookupCode = detailSearchParams.get('code')?.trim() || ''
+  const [stashedMetaSeed] = useState<MetaDetailSeed | null>(() => (
+    isMetaKind(params.kind) && params.key
+      ? takeStashedMetaSeed(params.kind, decodeURIComponent(params.key))
+      : null
+  ))
+  const routeMetaSeed = navigationState?.metaSeed ?? stashedMetaSeed
+  const lookupCode = detailSearchParams.get('code')?.trim()
+    || routeMetaSeed?.code?.trim()
+    || ''
   const routeWork = navigationState?.work
-  const fallbackSearchParams = new URLSearchParams(detailSearchParams)
-  fallbackSearchParams.delete('code')
-  const fallbackReturnTo = fallbackSearchParams.get('q')
-    ? `/results?${fallbackSearchParams.toString()}`
-    : '/search'
+  const fallbackReturnTo = '/search'
   const returnTo = navigationState?.returnTo === '/search'
     || navigationState?.returnTo?.startsWith('/search?')
     || navigationState?.returnTo === '/results'
@@ -440,11 +445,14 @@ export function DetailPage() {
     || navigationState?.returnTo?.startsWith('/watch?')
     ? navigationState.returnTo
     : fallbackReturnTo
-  const sourceScope = canonicalSourceScope(detailSearchParams.get('source') || 'all')
-  const [refreshNonce, setRefreshNonce] = useState(0)
-  const workId = routeWorkId || detailSearchParams.get('work_id')?.trim() || (
-    isMeta ? metaFallbackWorkId(metaKind!, metaKey) : ''
+  const sourceScope = canonicalSourceScope(
+    detailSearchParams.get('source') || routeMetaSeed?.source || 'all',
   )
+  const [refreshNonce, setRefreshNonce] = useState(0)
+  const workId = routeWorkId
+    || detailSearchParams.get('work_id')?.trim()
+    || routeMetaSeed?.work_id?.trim()
+    || (isMeta ? metaFallbackWorkId(metaKind!, metaKey) : '')
   const recoveryScope = workRecoveryScope(workId, detailSearchParams)
   const navigate = useNavigate()
   const toast = useToast()
@@ -464,29 +472,31 @@ export function DetailPage() {
         return api.work(workId, detailSearchParams, signal, publish)
       }
 
-      let seed: Record<string, unknown> = {}
+      // Prefer in-memory navigation seed, then the persisted catalog seed.
+      // Query string is optional (kept only for rare deep links).
+      let seed: Record<string, unknown> = { ...(routeMetaSeed || {}) }
       const forceRefresh = refreshNonce > 0
       if (!forceRefresh) {
         const catalog = await api.metaCatalogGet(metaKind, metaKey)
         if (catalog.found && catalog.complete && catalog.work) {
           return catalog.work
         }
-        if (catalog.seed) seed = { ...catalog.seed }
+        if (catalog.seed) seed = { ...catalog.seed, ...seed }
         if (catalog.found && catalog.work) publish(catalog.work)
       } else {
         const catalog = await api.metaCatalogGet(metaKind, metaKey)
-        if (catalog.seed) seed = { ...catalog.seed }
+        if (catalog.seed) seed = { ...catalog.seed, ...seed }
       }
 
       const resolvedWorkId = (
-        detailSearchParams.get('work_id')?.trim()
-        || seedString(seed, 'work_id')
+        seedString(seed, 'work_id')
+        || detailSearchParams.get('work_id')?.trim()
         || metaFallbackWorkId(metaKind, metaKey)
       )
-      const fetchParams = new URLSearchParams(detailSearchParams)
-      for (const key of ['code', 'title', 'source', 'detail_url', 'q', 'kind', 'match', 'sort', 'result_limit', 'page', 'page_size', 'magnets'] as const) {
-        const fromSeed = seedString(seed, key)
-        if (fromSeed && !fetchParams.get(key)) fetchParams.set(key, fromSeed)
+      const fetchParams = new URLSearchParams()
+      for (const key of ['code', 'title', 'source', 'detail_url', 'q'] as const) {
+        const fromSeed = seedString(seed, key) || detailSearchParams.get(key)?.trim() || ''
+        if (fromSeed) fetchParams.set(key, fromSeed)
       }
       if (!fetchParams.get('q')) fetchParams.set('q', metaKey)
       if (!fetchParams.get('title')) fetchParams.set('title', metaKey)
@@ -524,11 +534,11 @@ export function DetailPage() {
     void api.recordDetailHistory({
       work_id: workId,
       code: lookupCode,
-      title: detailSearchParams.get('title')?.trim() || metaKey || '',
-      source: detailSearchParams.get('source')?.trim() || 'all',
-      detail_url: detailSearchParams.get('detail_url')?.trim() || '',
+      title: routeMetaSeed?.title?.trim() || metaKey || '',
+      source: routeMetaSeed?.source?.trim() || 'all',
+      detail_url: routeMetaSeed?.detail_url?.trim() || '',
     }).catch(() => undefined)
-  }, [workId, lookupCode, metaKey, detailSearchParams.toString()])
+  }, [workId, lookupCode, metaKey, routeMetaSeed?.title, routeMetaSeed?.source, routeMetaSeed?.detail_url])
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
   const [activeSourceSelection, setActiveSourceSelection] = useState({ workId: '', sourceId: '' })
   const [imageRetry, setImageRetry] = useState(0)

@@ -130,9 +130,7 @@ function RssFavoritesPanel({
 }
 
 function RssFavoriteRow({ item }: { item: RssFavoriteItem }) {
-  const destination = item.code
-    ? `/meta/jav/${encodeURIComponent(item.code)}?code=${encodeURIComponent(item.code)}&work_id=${encodeURIComponent(`code:${item.code}`)}`
-    : '/downloads'
+  const destination = item.code ? `/meta/jav/${encodeURIComponent(item.code)}` : '/downloads'
   const download = item.download
   const progressLabel = download
     ? download.complete || download.stage === 'completed'

@@ -22,7 +22,7 @@ import { t } from '../lib/i18n'
 import { serverText } from '../lib/serverTexts'
 import { useRankingCategories } from '../lib/rankingCategories'
 import { watchHref } from '../lib/watching'
-import { metaCatalogPath } from '../lib/metaCatalog'
+import { metaCatalogPath, type MetaDetailSeed } from '../lib/metaCatalog'
 import type { ContentType } from '../lib/contentTypes'
 
 import '../styles/rankings.css'
@@ -75,7 +75,10 @@ function rankingOwnerSource(item: RankingItem, boardId: string | undefined, enab
   return null
 }
 
-function detailHref(item: RankingItem, enabled: string[], boardId: string | undefined): string | null {
+function detailTarget(item: RankingItem, enabled: string[], boardId: string | undefined): {
+  href: string
+  seed: MetaDetailSeed
+} | null {
   if (!item.work_id && !item.code && !item.title) return null
   const owner = rankingOwnerSource(item, boardId, enabled)
   const manjuOrWatch = item.source_id === 'ranking-manju' || item.source_id === 'ranking-javday'
@@ -83,16 +86,17 @@ function detailHref(item: RankingItem, enabled: string[], boardId: string | unde
   const kind = rankingMetaKind(item, boardId)
   const key = (kind === 'jav' ? (item.code || item.title) : (item.title || item.code || '')).trim()
   if (!key) return null
-  const params = new URLSearchParams()
-  if (item.work_id) params.set('work_id', item.work_id)
-  if (item.code) params.set('code', item.code)
-  if (item.title) params.set('title', item.title)
-  params.set('q', item.title || item.code || key)
-  if (owner && item.detail_url) {
-    params.set('source', owner)
-    params.set('detail_url', item.detail_url)
+  const seed: MetaDetailSeed = {
+    q: item.title || item.code || key,
   }
-  return `${metaCatalogPath(kind, key)}?${params.toString()}`
+  if (item.work_id) seed.work_id = item.work_id
+  if (item.code) seed.code = item.code
+  if (item.title) seed.title = item.title
+  if (owner && item.detail_url) {
+    seed.source = owner
+    seed.detail_url = item.detail_url
+  }
+  return { href: metaCatalogPath(kind, key), seed }
 }
 
 /** Online-watch boards (e.g. JAVDAY) often list title-only cards without a catalog code. */
@@ -523,7 +527,11 @@ export function RankingsPage() {
               )
             }
             const translated = translation.preferences.enabled ? titles.translate(item.title) : null
-            const detailLink = detailHref(item, searchSources, board?.id)
+            const detail = detailTarget(item, searchSources, board?.id)
+            const detailLink = detail?.href ?? null
+            const detailState = detail
+              ? { returnTo: '/rankings', metaSeed: detail.seed }
+              : { returnTo: '/rankings' }
             const watchLink = onlineWatchHref(item)
             const primaryLink = detailLink || watchLink
             // Title-only JAVDAY cards have no catalog code; use the name in the code slot.
@@ -538,14 +546,14 @@ export function RankingsPage() {
                 <span className="ranking-rank"><span className="sr-only">{t('第 {rank} 名', { rank: item.rank })}</span><span aria-hidden="true">{item.rank}</span></span>
                 <div className="ranking-cover">
                   {primaryLink ? (
-                    <Link data-focus-return-key={viewKey+':cover:'+item.rank} to={primaryLink} state={{ returnTo: '/rankings' }} aria-label={primaryLabel}>
+                    <Link data-focus-return-key={viewKey+':cover:'+item.rank} to={primaryLink} state={detailLink ? detailState : { returnTo: '/rankings' }} aria-label={primaryLabel}>
                       <StableImage src={cover} alt={t('{value} 封面', { value: displayCode || item.title })} referrerPolicy="no-referrer" />
                     </Link>
                   ) : <StableImage src={cover} alt={item.title} referrerPolicy="no-referrer" />}
                 </div>
                 <div className="ranking-main">
                   <span className="ranking-code-line">
-                    <strong>{primaryLink ? <Link data-focus-return-key={viewKey+':code:'+item.rank} to={primaryLink} state={{ returnTo: '/rankings' }}>{codeLabel}</Link> : codeLabel}</strong>
+                    <strong>{primaryLink ? <Link data-focus-return-key={viewKey+':code:'+item.rank} to={primaryLink} state={detailLink ? detailState : { returnTo: '/rankings' }}>{codeLabel}</Link> : codeLabel}</strong>
                     {item.code && <InventoryStatus code={item.code}/>}
                     {prefetchStatus ? <StatusBadge tone={PREFETCH_STATUS[prefetchStatus].tone}>{PREFETCH_STATUS[prefetchStatus].label}</StatusBadge> : null}
                   </span>
@@ -560,7 +568,7 @@ export function RankingsPage() {
                 </div>
                 <div className="ranking-actions">
                   {detailLink ? (
-                    <Link data-focus-return-key={viewKey+':detail:'+item.rank} className="button button-secondary button-small" to={detailLink} state={{ returnTo: '/rankings' }} aria-label={primaryLabel}>
+                    <Link data-focus-return-key={viewKey+':detail:'+item.rank} className="button button-secondary button-small" to={detailLink} state={detailState} aria-label={primaryLabel}>
                       <FileText aria-hidden="true" />
                       {t('详情')}
                     </Link>

@@ -24,7 +24,7 @@ function formatArchivedAt(timestamp: number): string {
 }
 
 function detailTarget(code: string) {
-  return `/meta/jav/${encodeURIComponent(code)}?code=${encodeURIComponent(code)}&work_id=${encodeURIComponent(`code:${code}`)}`
+  return `/meta/jav/${encodeURIComponent(code)}`
 }
 
 export function FailedDownloadArchiveView() {

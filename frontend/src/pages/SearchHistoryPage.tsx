@@ -110,19 +110,24 @@ export function SearchHistoryPage() {
           toast.push(t('这条详情记录缺少作品标识，请重新打开详情页'), 'error')
           return
         }
-        const routeParams = new URLSearchParams()
-        routeParams.set('work_id', workId)
-        for (const key of ['code', 'title', 'source', 'detail_url']) {
-          const value = text(item.params[key])
-          if (value) routeParams.set(key, value)
-        }
         const code = text(item.params.code)
         const title = text(item.params.title) || item.query
         const source = text(item.params.source)
         const manju = ['huangguoai', 'huangguodrama', 'crdj91', 'aihuangdou', 'javday-manju'].includes(source)
         const kind = manju ? 'tv' : 'jav'
         const key = (kind === 'jav' ? (code || title) : (title || code)).trim() || workId
-        navigate(`/meta/${kind}/${encodeURIComponent(key)}${routeParams.size ? `?${routeParams.toString()}` : ''}`)
+        navigate(`/meta/${kind}/${encodeURIComponent(key)}`, {
+          state: {
+            metaSeed: {
+              work_id: workId,
+              code: code || undefined,
+              title: title || undefined,
+              source: source || undefined,
+              detail_url: text(item.params.detail_url) || undefined,
+              q: title || code || undefined,
+            },
+          },
+        })
         return
       }
       const params = item.params

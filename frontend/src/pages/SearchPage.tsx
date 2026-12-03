@@ -18,7 +18,7 @@ import {
   siteMatchesContentTypes,
   type ContentType,
 } from '../lib/contentTypes'
-import { buildMetaDetailHref } from '../lib/metaCatalog'
+import { buildMetaDetailHref, buildMetaDetailSeed, metaKeyForWork, metaKindForWork, stashMetaSeed } from '../lib/metaCatalog'
 import { prioritizeMetadataWorks, SEARCH_CAPABILITIES, SEARCH_PARSER_PROFILES } from '../lib/sources'
 import {
   clearSearchPreferences,
@@ -102,20 +102,6 @@ interface DetailTargetContext {
 }
 
 export function buildDetailTarget(result: WorkResult, context: DetailTargetContext) {
-  const detailParams = new URLSearchParams(context.locationSearch)
-  detailParams.set('result_limit', String(context.activeResultLimit))
-  if (!detailParams.get('q')) {
-    detailParams.set('q', context.query.trim())
-    detailParams.set('source', context.selectedSources.join(','))
-    detailParams.set('result_limit', String(context.activeResultLimit))
-    detailParams.set('page_size', String(context.pageSize))
-    detailParams.set('page', String(context.page))
-    detailParams.set('magnets', context.fetchMagnets ? '1' : '0')
-    detailParams.set('sort', context.sort)
-    detailParams.set('match', context.match)
-    context.filters.forEach(([id, value]) => detailParams.set(`filter.${id}`, value))
-  }
-  detailParams.delete('replacement_id')
   const returnParams = new URLSearchParams(context.locationSearch)
   returnParams.delete('replacement_id')
   returnParams.set('result_limit', String(context.activeResultLimit))
@@ -123,8 +109,8 @@ export function buildDetailTarget(result: WorkResult, context: DetailTargetConte
     href: buildMetaDetailHref(result, {
       sites: context.sites,
       contentTypes: context.contentTypes,
-      extraParams: detailParams,
     }),
+    seed: buildMetaDetailSeed(result),
     returnTo: `${context.locationPathname}?${returnParams.toString()}`,
   }
 }
@@ -1043,10 +1029,14 @@ export function SearchPage() {
       if (!tab) return
       try {
         tab.opener = null
+        const target = buildDetailTarget(result, detailTargetContext)
+        const kind = metaKindForWork(result, detailTargetContext.sites, detailTargetContext.contentTypes)
+        const key = metaKeyForWork(result, kind)
+        stashMetaSeed(kind, key, target.seed)
         openedTabs.push({
           tab,
           workId: result.work_id,
-          href: buildDetailTarget(result, detailTargetContext).href,
+          href: target.href,
         })
         openedWorkIds.push(result.work_id)
       } catch {
@@ -1597,7 +1587,7 @@ export function SearchPage() {
                       result={result}
                       sites={sites}
                       detailHref={detailTarget.href}
-                      detailState={{ work: result, returnTo: detailTarget.returnTo, fromSearch: true }}
+                      detailState={{ work: result, metaSeed: detailTarget.seed, returnTo: detailTarget.returnTo, fromSearch: true }}
                       rating={fivePointRating(result, javDbSourceIds)}
                       downloadStates={downloadStates}
                       magnetSort={magnetSort}

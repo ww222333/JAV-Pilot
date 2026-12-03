@@ -9,6 +9,15 @@ const MANJU_SOURCE_IDS = new Set([
   'javday-manju',
 ])
 
+export type MetaDetailSeed = {
+  work_id?: string
+  code?: string
+  title?: string
+  source?: string
+  detail_url?: string
+  q?: string
+}
+
 export function metaCatalogPath(kind: ContentType, key: string): string {
   return `/meta/${kind}/${encodeURIComponent(key)}`
 }
@@ -63,26 +72,59 @@ export function metaKindForWork(
   return selected[0] ?? 'jav'
 }
 
+/** Clean catalog URL only — seed travels in router state, not the query string. */
 export function buildMetaDetailHref(
   result: WorkResult,
   options: {
     sites?: readonly SiteSettings[]
     contentTypes?: readonly ContentType[]
-    extraParams?: URLSearchParams
   } = {},
 ): string {
   const kind = metaKindForWork(result, options.sites, options.contentTypes)
   const key = metaKeyForWork(result, kind)
-  const params = new URLSearchParams(options.extraParams)
+  return metaCatalogPath(kind, key)
+}
+
+export function buildMetaDetailSeed(result: WorkResult): MetaDetailSeed {
   const code = (result.canonical_code || result.code || '').trim()
-  if (code) params.set('code', code)
-  if (result.title.trim()) params.set('title', result.title.trim())
+  const title = result.title.trim()
   const primary = result.sources.find((source) => source.detail_url?.trim())
-  if (primary?.detail_url) {
-    params.set('detail_url', primary.detail_url)
-    params.set('source', primary.source_id)
+  const seed: MetaDetailSeed = {
+    work_id: result.work_id,
+    q: title || code || undefined,
   }
-  params.set('work_id', result.work_id)
-  const query = params.toString()
-  return `${metaCatalogPath(kind, key)}${query ? `?${query}` : ''}`
+  if (code) seed.code = code
+  if (title) seed.title = title
+  if (primary?.detail_url) {
+    seed.detail_url = primary.detail_url
+    seed.source = primary.source_id
+  }
+  return seed
+}
+
+function metaSeedStorageKey(kind: string, key: string): string {
+  return `jav-pilot:meta-seed:${kind}:${key}`
+}
+
+/** Stash seed for window.open / new-tab opens that cannot carry router state. */
+export function stashMetaSeed(kind: ContentType, key: string, seed: MetaDetailSeed): void {
+  try {
+    sessionStorage.setItem(metaSeedStorageKey(kind, key), JSON.stringify(seed))
+  } catch {
+    // Private mode may block storage; catalog reopen still works after first save.
+  }
+}
+
+export function takeStashedMetaSeed(kind: ContentType, key: string): MetaDetailSeed | null {
+  const storageKey = metaSeedStorageKey(kind, key)
+  try {
+    const raw = sessionStorage.getItem(storageKey)
+    if (!raw) return null
+    sessionStorage.removeItem(storageKey)
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    return parsed as MetaDetailSeed
+  } catch {
+    return null
+  }
 }
