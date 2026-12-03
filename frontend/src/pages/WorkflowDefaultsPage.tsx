@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { Captions, Clapperboard, FileImage, History, Languages, RefreshCw, RotateCcw, Save, Search, Sparkles } from 'lucide-react'
+import { Captions, Clapperboard, FileImage, History, Languages, ListOrdered, RefreshCw, RotateCcw, Save, Search, Sparkles } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
 
 import { PageSectionLayout, sectionFromHash, type PageSectionItem } from '../components/PageSectionLayout'
@@ -22,6 +22,7 @@ const WORKFLOW_SECTIONS: PageSectionItem[] = [
   { id: 'web-resources', label: t('Web 视频资源'), icon: Clapperboard },
   { id: 'metadata', label: t('元数据'), icon: FileImage },
   { id: 'subtitles', label: t('字幕'), icon: Captions },
+  { id: 'rankings', label: t('排行榜'), icon: ListOrdered },
   { id: 'translation', label: t('翻译'), icon: Languages },
   { id: 'ai-translation', label: t('AI 翻译'), icon: Sparkles },
   { id: 'search-history', label: t('搜索记录'), icon: History },
@@ -257,6 +258,20 @@ export function WorkflowDefaultsPage() {
                 {EXISTING_POLICIES.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
               </select>
             </Field>
+            <Field
+              label={t('在线观看目录缓存（秒）')}
+              hint={t('浏览或搜索在线观看站点列表后，在有效期内直接复用结果，不再重复请求。填 0 关闭缓存。')}
+            >
+              <input
+                type="number"
+                min={0}
+                max={604800}
+                value={defaults.resource_search.catalog_cache_seconds}
+                onChange={(event) => updateResource({
+                  catalog_cache_seconds: Math.min(604800, Math.max(0, Number(event.target.value) || 0)),
+                })}
+              />
+            </Field>
           </div>
           <div className="workflow-defaults-toggles">
             <Toggle label={t('精确匹配')} checked={defaults.resource_search.exact_match} onChange={(event) => updateResource({ exact_match: event.target.checked })} />
@@ -328,6 +343,43 @@ export function WorkflowDefaultsPage() {
               onChange={(event) => update({ subtitles: { ...defaults.subtitles, allow_machine_translated: event.target.checked } })}
             />
             <span>{t('SubtitleCat 的字幕由机器翻译生成，质量不稳定；只在找不到人工字幕时才会使用。')}</span>
+          </div>
+        </section>
+
+        <section
+          className="settings-section"
+          id="rankings"
+          role="tabpanel"
+          aria-labelledby="page-section-tab-rankings"
+          hidden={activeSection !== 'rankings'}
+        >
+          <div className="settings-section-header">
+            <div>
+              <ListOrdered aria-hidden="true" />
+              <div>
+                <h2>{t('排行榜')}</h2>
+                <span>{t('排行榜列表请求的本地缓存')}</span>
+              </div>
+            </div>
+          </div>
+          <div className="settings-form-grid">
+            <Field
+              label={t('排行榜缓存（秒）')}
+              hint={t('同一榜单在有效期内复用上次结果，例如 3600 表示一小时内不再额外请求。填 0 关闭缓存。手动刷新仍会重新拉取。')}
+            >
+              <input
+                type="number"
+                min={0}
+                max={604800}
+                value={defaults.rankings.cache_seconds}
+                onChange={(event) => update({
+                  rankings: {
+                    ...defaults.rankings,
+                    cache_seconds: Math.min(604800, Math.max(0, Number(event.target.value) || 0)),
+                  },
+                })}
+              />
+            </Field>
           </div>
         </section>
 

@@ -213,6 +213,11 @@ export interface WorkflowResourceSearchDefaults {
   default_quality: 'highest' | number
   variant_priority: WebDownloadVariant[]
   existing_policy: WebDownloadExistingPolicy
+  catalog_cache_seconds: number
+}
+
+export interface WorkflowRankingsDefaults {
+  cache_seconds: number
 }
 
 export interface WorkflowTranslationDefaults {
@@ -269,6 +274,7 @@ export interface WorkflowDefaults {
   resource_search: WorkflowResourceSearchDefaults
   translation: WorkflowTranslationDefaults
   subtitles: WorkflowSubtitleDefaults
+  rankings: WorkflowRankingsDefaults
   search_history_limit: number
   metadata_auto_fallback: boolean
   metadata_auto_complete: boolean

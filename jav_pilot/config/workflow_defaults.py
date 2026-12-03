@@ -35,6 +35,8 @@ DEFAULT_WORKFLOW_DEFAULTS: dict[str, Any] = {
         "default_quality": "highest",
         "variant_priority": list(WEB_DOWNLOAD_VARIANTS),
         "existing_policy": "higher_quality",
+        # Seconds to reuse an online-watch catalog page before fetching again.
+        "catalog_cache_seconds": 1800,
     },
     "translation": {
         "enabled": True,
@@ -44,6 +46,10 @@ DEFAULT_WORKFLOW_DEFAULTS: dict[str, Any] = {
         "auto_fetch": True,
         "script": "zh-CN",
         "allow_machine_translated": True,
+    },
+    "rankings": {
+        # Seconds to reuse a fetched ranking list before requesting again.
+        "cache_seconds": 1800,
     },
     "search_history_limit": 100,
     "metadata_auto_fallback": True,
@@ -99,6 +105,12 @@ def normalize_workflow_defaults(value: object, site_ids: set[str]) -> dict[str, 
     resource["existing_policy"] = _choice(
         resource["existing_policy"], EXISTING_POLICIES, "已有作品处理方式"
     )
+    resource["catalog_cache_seconds"] = _int(
+        resource["catalog_cache_seconds"],
+        0,
+        604800,
+        "在线观看目录缓存秒数",
+    )
 
     translation = _section(value, "translation", defaults)
     translation["enabled"] = _bool(translation["enabled"], "默认翻译")
@@ -111,11 +123,20 @@ def normalize_workflow_defaults(value: object, site_ids: set[str]) -> dict[str, 
         subtitles["allow_machine_translated"], "允许机器翻译字幕"
     )
 
+    rankings = _section(value, "rankings", defaults)
+    rankings["cache_seconds"] = _int(
+        rankings["cache_seconds"],
+        0,
+        604800,
+        "排行榜缓存秒数",
+    )
+
     return {
         "search": search,
         "resource_search": resource,
         "translation": translation,
         "subtitles": subtitles,
+        "rankings": rankings,
         "search_history_limit": _int(
             value.get("search_history_limit", defaults["search_history_limit"]),
             10,

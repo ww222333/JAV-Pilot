@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.75
+ARG PT_VERSION=0.3.16-pt.76
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -48,6 +48,7 @@ COPY jav_pilot/config/qb_libraries.py /app/jav_pilot/config/qb_libraries.py
 COPY jav_pilot/config/library_browse.py /app/jav_pilot/config/library_browse.py
 COPY jav_pilot/config/paths.py /app/jav_pilot/config/paths.py
 COPY jav_pilot/config/content_types.py /app/jav_pilot/config/content_types.py
+COPY jav_pilot/config/workflow_defaults.py /app/jav_pilot/config/workflow_defaults.py
 COPY jav_pilot/core/models.py /app/jav_pilot/core/models.py
 COPY jav_pilot/api/routes/media_metadata.py /app/jav_pilot/api/routes/media_metadata.py
 COPY jav_pilot/media_metadata/manager.py /app/jav_pilot/media_metadata/manager.py

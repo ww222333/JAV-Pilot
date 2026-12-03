@@ -1,8 +1,9 @@
 ﻿"""Ranking boards from JavDB, FANZA, FC2, MGStage, uncensored studios, JavMenu, Netflav and JAVDAY.
 
 Every board is a fixed first-party list fetched through the app's proxy.
-Lists are cached for 30 minutes and dynamic category lists (FANZA genres)
-for 12 hours; ``refresh`` bypasses the list cache.
+List TTL comes from workflow_defaults.rankings.cache_seconds (default 30 minutes).
+Dynamic category lists (FANZA genres) stay at 12 hours; ``refresh`` bypasses
+the list cache.
 """
 
 from __future__ import annotations
@@ -19,11 +20,22 @@ __all__ = ["RankingError", "RankingRequest", "fetch_ranking", "ranking_boards"]
 
 LOGGER = logging.getLogger(__name__)
 
-_CACHE_SECONDS = 30 * 60
+_DEFAULT_CACHE_SECONDS = 30 * 60
 _CATEGORY_CACHE_SECONDS = 12 * 60 * 60
 _CACHE: dict[tuple[str, str, str, str], tuple[float, dict[str, Any]]] = {}
 _CATEGORY_CACHE: dict[str, tuple[float, tuple[Option, ...]]] = {}
 _CACHE_LOCK = threading.Lock()
+
+
+def _list_cache_seconds() -> int:
+    try:
+        from ...config.settings import load_settings
+
+        value = load_settings()["workflow_defaults"]["rankings"]["cache_seconds"]
+        seconds = int(value)
+    except Exception:  # noqa: BLE001 - settings may be unavailable during import
+        return _DEFAULT_CACHE_SECONDS
+    return max(0, min(seconds, 604800))
 
 _DAILY = Option("daily", "日榜")
 _WEEKLY = Option("weekly", "周榜")
@@ -177,9 +189,15 @@ def fetch_ranking(request: RankingRequest, *, refresh: bool = False) -> dict[str
     request = RankingRequest(board.id, request.period, category)
     key = (board.id, request.period, category, board.scope() if board.scope else "")
     now = time.time()
+    ttl = _list_cache_seconds()
     with _CACHE_LOCK:
         cached = _CACHE.get(key)
-        if cached is not None and not refresh and now - cached[0] < _CACHE_SECONDS:
+        if (
+            cached is not None
+            and not refresh
+            and ttl > 0
+            and now - cached[0] < ttl
+        ):
             return cached[1]
     try:
         items = board.fetch(request)
@@ -198,10 +216,12 @@ def fetch_ranking(request: RankingRequest, *, refresh: bool = False) -> dict[str
     }
     if board.load_categories is not None:
         payload["categories"] = [{"value": option.value, "label": option.label} for option in categories]
-    with _CACHE_LOCK:
-        _CACHE[key] = (now, payload)
-        for stale in [item for item, (at, _) in _CACHE.items() if now - at > _CACHE_SECONDS * 4]:
-            _CACHE.pop(stale, None)
+    if ttl > 0:
+        with _CACHE_LOCK:
+            _CACHE[key] = (now, payload)
+            retention = max(ttl * 4, _DEFAULT_CACHE_SECONDS * 4)
+            for stale in [item for item, (at, _) in _CACHE.items() if now - at > retention]:
+                _CACHE.pop(stale, None)
     return payload
 
 

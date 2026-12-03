@@ -1,11 +1,13 @@
 """Read site catalogs while retaining each edition's actual destination."""
 from __future__ import annotations
 
-import re
 import hashlib
 import hmac
+import re
+import threading
 import time
 import uuid
+from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
@@ -22,6 +24,20 @@ PROVIDERS = BUILTIN_WEB_DOWNLOAD_SITE_IDS
 _RECOMMENDATION_VISITOR = str(uuid.uuid4())
 _CODE = re.compile(r"(?<![a-z0-9])(?:fc2[-_ ]*(?:ppv[-_ ]*)?\d{2,9}|[a-z]{2,12}[-_]\d{2,8})(?![a-z0-9])", re.I)
 _EDITION_SUFFIX = re.compile(r"(?:-(?:chinese-subtitle|english-subtitle|uncensored(?:-leak(?:ed)?)?|leak))+$", re.I)
+_BROWSE_CACHE: dict[tuple[str, str, int, str, str], tuple[float, dict[str, Any]]] = {}
+_BROWSE_CACHE_LOCK = threading.Lock()
+_DEFAULT_BROWSE_CACHE_SECONDS = 1800
+
+
+def _browse_cache_seconds() -> int:
+    try:
+        value = load_settings()["workflow_defaults"]["resource_search"][
+            "catalog_cache_seconds"
+        ]
+        seconds = int(value)
+    except Exception:  # noqa: BLE001 - settings may be partial during startup
+        return _DEFAULT_BROWSE_CACHE_SECONDS
+    return max(0, min(seconds, 604800))
 
 
 def sites() -> list[dict]:
@@ -194,48 +210,68 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
     encoded = quote(query, safe="")
     from .manju import MANJU_WEB_SITE_ID_SET
 
+    ttl = _browse_cache_seconds()
+    cache_key = (source, str(query or ""), int(page or 1), str(section or ""), origin)
+    now = time.time()
+    if ttl > 0:
+        with _BROWSE_CACHE_LOCK:
+            cached = _BROWSE_CACHE.get(cache_key)
+            if cached is not None and now - cached[0] < ttl:
+                return cached[1]
+
     if source in MANJU_WEB_SITE_ID_SET:
         from .manju import catalog_url, empty_catalog, parse_search
 
         # Huangdou home has no page cursor beyond the first HTML shell.
         if not query.strip() and source == "aihuangdou" and page > 1:
-            return {**empty_catalog(page=page), "source": source}
-        target = catalog_url(source, origin, query=query, page=page)
-        document = _bounded_page(
-            _session(), target, 40, allowed_hosts={urlsplit(origin).hostname}
-        )
-        match = "contains" if query.strip() else "any"
-        return {
-            **parse_search(
-                source,
-                origin,
-                document,
-                query=query,
-                page=page,
-                match=match,
-            ),
-            "source": source,
-            "page": page,
-        }
-    if source == "jable":
-        path = (f"/search/{encoded}/" if query else "/latest-updates/") + (f"{page}/" if page > 1 else "")
-    elif source == "javday":
-        if query:
-            path = f"/search/?wd={encoded}" + (f"&page={page}" if page > 1 else "")
+            result = {**empty_catalog(page=page), "source": source}
         else:
-            from .javday import browse_path, normalize_section
-
-            path = browse_path(normalize_section(section), page)
-    elif source == "av123":
-        path = (f"/cn/search?keyword={encoded}&sort=relevant&" if query else "/cn/recent?") + f"page={page}"
+            target = catalog_url(source, origin, query=query, page=page)
+            document = _bounded_page(
+                _session(), target, 40, allowed_hosts={urlsplit(origin).hostname}
+            )
+            match = "contains" if query.strip() else "any"
+            result = {
+                **parse_search(
+                    source,
+                    origin,
+                    document,
+                    query=query,
+                    page=page,
+                    match=match,
+                ),
+                "source": source,
+                "page": page,
+            }
     else:
-        path = (f"/cn/search/{encoded}" if query else "/cn/new") + f"?page={page}"
-    document = _bounded_page(_session(), origin + path, 40, allowed_hosts={urlsplit(origin).hostname})
-    result = {**parse_catalog(source, origin, document, query, page), "page": page}
-    if source == "javday" and not query:
-        from .javday import normalize_section
+        if source == "jable":
+            path = (f"/search/{encoded}/" if query else "/latest-updates/") + (f"{page}/" if page > 1 else "")
+        elif source == "javday":
+            if query:
+                path = f"/search/?wd={encoded}" + (f"&page={page}" if page > 1 else "")
+            else:
+                from .javday import browse_path, normalize_section
 
-        result["section"] = normalize_section(section)
+                path = browse_path(normalize_section(section), page)
+        elif source == "av123":
+            path = (f"/cn/search?keyword={encoded}&sort=relevant&" if query else "/cn/recent?") + f"page={page}"
+        else:
+            path = (f"/cn/search/{encoded}" if query else "/cn/new") + f"?page={page}"
+        document = _bounded_page(_session(), origin + path, 40, allowed_hosts={urlsplit(origin).hostname})
+        result = {**parse_catalog(source, origin, document, query, page), "page": page}
+        if source == "javday" and not query:
+            from .javday import normalize_section
+
+            result["section"] = normalize_section(section)
+
+    if ttl > 0:
+        with _BROWSE_CACHE_LOCK:
+            _BROWSE_CACHE[cache_key] = (now, result)
+            retention = max(ttl * 4, _DEFAULT_BROWSE_CACHE_SECONDS * 4)
+            for stale in [
+                key for key, (at, _) in _BROWSE_CACHE.items() if now - at > retention
+            ]:
+                _BROWSE_CACHE.pop(stale, None)
     return result
 
 
