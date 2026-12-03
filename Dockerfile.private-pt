@@ -11,13 +11,14 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.67
+ARG PT_VERSION=0.3.16-pt.68
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
 COPY jav_pilot/__init__.py /app/jav_pilot/__init__.py
 COPY jav_pilot/cli.py /app/jav_pilot/cli.py
 COPY jav_pilot/net/http_client.py /app/jav_pilot/net/http_client.py
+COPY jav_pilot/net/network_guard.py /app/jav_pilot/net/network_guard.py
 COPY jav_pilot/core/diagnostic_log.py /app/jav_pilot/core/diagnostic_log.py
 COPY jav_pilot/api/handler.py /app/jav_pilot/api/handler.py
 COPY jav_pilot/api/routes/diagnostics.py /app/jav_pilot/api/routes/diagnostics.py
@@ -55,6 +56,7 @@ COPY jav_pilot/indexers/torznab.py /app/jav_pilot/indexers/torznab.py
 COPY jav_pilot/indexers/torznab_private.py /app/jav_pilot/indexers/torznab_private.py
 COPY jav_pilot/indexers/metadata_catalog.py /app/jav_pilot/indexers/metadata_catalog.py
 COPY jav_pilot/indexers/manju_common.py /app/jav_pilot/indexers/manju_common.py
+COPY jav_pilot/indexers/manju_cover_crypto.py /app/jav_pilot/indexers/manju_cover_crypto.py
 COPY jav_pilot/indexers/huangguoai.py /app/jav_pilot/indexers/huangguoai.py
 COPY jav_pilot/indexers/huangguodrama.py /app/jav_pilot/indexers/huangguodrama.py
 COPY jav_pilot/indexers/crdj91.py /app/jav_pilot/indexers/crdj91.py
