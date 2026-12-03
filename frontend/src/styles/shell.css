@@ -51,13 +51,14 @@
 
 .brand strong {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
   gap: 6px;
   color: var(--ink);
   font-size: 15px;
   font-weight: 750;
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 .brand span {
@@ -66,17 +67,16 @@
 }
 
 .brand-version {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--primary-soft);
-  color: var(--primary);
+  display: inline;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--sidebar-muted);
   font-size: 11px;
-  font-weight: 700;
-  line-height: 1.3;
+  font-weight: 500;
+  line-height: 1;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .primary-nav {
