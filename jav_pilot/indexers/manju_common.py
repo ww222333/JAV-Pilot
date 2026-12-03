@@ -110,9 +110,19 @@ def absolute_url(base: str, url: object) -> str:
 
 
 _MANJU_CDN_COVER_RE = re.compile(
-    r"https://pic\.qnlycc\.cn/upload_01/upload/\d{8}/[^\"'\\\s<>]+\.(?:jpe?g|png|webp)(?:\?[^\"'\\\s<>]*)?",
+    r"https://pic\.qnlycc\.cn/upload_01/(?:upload|xiao)/\d{8}/[^\"'\\\s<>]+\.(?:jpe?g|png|webp)(?:\?[^\"'\\\s<>]*)?",
     re.I,
 )
+_CARD_DATA_SRC_RE = re.compile(
+    r'data-src="(https://pic\.qnlycc\.cn/upload_01/[^"]+\.(?:jpe?g|png|webp)(?:\?[^"]*)?)"',
+    re.I,
+)
+
+
+def card_lazy_cover(html_chunk: object) -> str:
+    """Cover URL from search-card lazy-load data-src."""
+    match = _CARD_DATA_SRC_RE.search(str(html_chunk or ""))
+    return match.group(1) if match else ""
 
 
 def pick_manju_cover(*candidates: object, html: str = "") -> str:
@@ -122,6 +132,9 @@ def pick_manju_cover(*candidates: object, html: str = "") -> str:
         value = str(candidate or "").strip().replace("&#34;", "").replace("&quot;", "")
         if value:
             ordered.append(value)
+    lazy = card_lazy_cover(html)
+    if lazy:
+        ordered.insert(0, lazy)
     ordered.extend(_MANJU_CDN_COVER_RE.findall(html or ""))
     preferred = ""
     fallback = ""
@@ -135,6 +148,7 @@ def pick_manju_cover(*candidates: object, html: str = "") -> str:
 
 __all__ = [
     "absolute_url",
+    "card_lazy_cover",
     "clean_drama_title",
     "cjk_title_key",
     "has_cjk",

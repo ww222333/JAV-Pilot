@@ -9,7 +9,14 @@ from urllib.parse import quote, urlsplit
 from jav_pilot.core.models import SearchBounds, SearchResult, SourceDetails
 from jav_pilot.net.http_client import FetchError
 
-from .manju_common import absolute_url, pick_exact_title, pick_manju_cover, query_titles, titles_match
+from .manju_common import (
+    absolute_url,
+    card_lazy_cover,
+    pick_exact_title,
+    pick_manju_cover,
+    query_titles,
+    titles_match,
+)
 from .metadata_catalog import (
     MetadataCatalogIndexer,
     document,
@@ -48,7 +55,7 @@ class AihuangdouIndexer(MetadataCatalogIndexer):
             picked = pick_exact_title(hits, query, title_of=lambda item: item[1])
             if picked is None:
                 continue
-            drama_id, title = picked
+            drama_id, title, cover = picked
             target = f"{self.base_url}/drama/{drama_id}/"
             result = metadata_result(
                 source_id=self.source_id,
@@ -57,10 +64,11 @@ class AihuangdouIndexer(MetadataCatalogIndexer):
                 code=title,
                 title=title,
                 resolved=False,
+                images=[("cover", cover)] if cover else (),
                 extra={"external_id": drama_id},
             )
-            # Detail page carries the signed CDN cover; always resolve one hit.
-            return self.enrich_results((result,), bounds)
+            results = (result,)
+            return self.enrich_results(results, bounds) if bounds.fetch_magnets else results
         return ()
 
     def resolve(self, result: SearchResult, bounds: SearchBounds) -> SearchResult:
@@ -80,6 +88,7 @@ class AihuangdouIndexer(MetadataCatalogIndexer):
         if not title or not titles_match(title, preferred or title):
             raise FetchError("aihuangdou detail identity does not match")
         cover = pick_manju_cover(
+            result.metadata.get("cover"),
             absolute_url(self.base_url, meta(soup, "og:image")),
             html=html,
         )
@@ -116,8 +125,8 @@ class AihuangdouIndexer(MetadataCatalogIndexer):
             extra={"external_id": drama_id} if drama_id else None,
         )
 
-    def _parse_hits(self, html: str) -> list[tuple[str, str]]:
-        hits: list[tuple[str, str]] = []
+    def _parse_hits(self, html: str) -> list[tuple[str, str, str]]:
+        hits: list[tuple[str, str, str]] = []
         seen: set[str] = set()
         for match in _POSTER_LINK_RE.finditer(html or ""):
             tag = match.group(0)
@@ -130,16 +139,16 @@ class AihuangdouIndexer(MetadataCatalogIndexer):
             drama_id = drama.group("id")
             if drama_id in seen:
                 continue
+            body = (html or "")[match.end() : match.end() + 1200]
             name_m = re.search(r'data-track-item-name="([^"]*)"', tag)
             title = name_m.group(1).strip() if name_m else ""
             if not title:
-                body = (html or "")[match.end() : match.end() + 900]
                 h3 = re.search(r"<h3[^>]*>([^<]+)</h3>", body)
                 title = h3.group(1).strip() if h3 else ""
             if not title:
                 continue
             seen.add(drama_id)
-            hits.append((drama_id, title))
+            hits.append((drama_id, title, card_lazy_cover(body)))
         if hits:
             return hits
         for match in re.finditer(r'<a[^>]+href="([^"]*/drama/\d+/?)"[^>]*>', html or ""):
@@ -149,13 +158,13 @@ class AihuangdouIndexer(MetadataCatalogIndexer):
             drama_id = drama.group("id")
             if drama_id in seen:
                 continue
-            body = (html or "")[match.end() : match.end() + 400]
+            body = (html or "")[match.end() : match.end() + 800]
             h3 = re.search(r"<h3[^>]*>([^<]+)</h3>", body)
             title = h3.group(1).strip() if h3 else ""
             if not title:
                 continue
             seen.add(drama_id)
-            hits.append((drama_id, title))
+            hits.append((drama_id, title, card_lazy_cover(body)))
         return hits
 
     @staticmethod

@@ -376,7 +376,9 @@ def image_url_allowed(profile: str, url: str, base_url: str) -> bool:
         return path.startswith("/upload/") or host == base_host
     # Shared short-drama CDN used by huangguoai / 91 / aihuangdou covers.
     if profile in {"huangguoai", "crdj91", "aihuangdou"} and host == "pic.qnlycc.cn":
-        return bool(re.match(r"^/upload_01/upload/\d{8}/[^/]+\.(?:jpe?g|png|webp)$", path, re.I))
+        return bool(
+            re.match(r"^/upload_01/(?:upload|xiao)/\d{8}/[^/]+\.(?:jpe?g|png|webp)$", path, re.I)
+        )
     return bool(
         profile in {"avbase", "fc2db"}
         and host == base_host

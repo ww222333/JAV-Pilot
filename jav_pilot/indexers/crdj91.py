@@ -9,7 +9,14 @@ from urllib.parse import quote, urlsplit
 from jav_pilot.core.models import SearchBounds, SearchResult, SourceDetails
 from jav_pilot.net.http_client import FetchError
 
-from .manju_common import absolute_url, pick_exact_title, pick_manju_cover, query_titles, titles_match
+from .manju_common import (
+    absolute_url,
+    card_lazy_cover,
+    pick_exact_title,
+    pick_manju_cover,
+    query_titles,
+    titles_match,
+)
 from .metadata_catalog import (
     MetadataCatalogIndexer,
     document,
@@ -53,7 +60,7 @@ class Crdj91Indexer(MetadataCatalogIndexer):
             )
             if picked is None:
                 continue
-            kind, slug, title = picked
+            kind, slug, title, cover = picked
             target = f"{self.base_url}/{kind}/{slug}/"
             result = metadata_result(
                 source_id=self.source_id,
@@ -62,10 +69,11 @@ class Crdj91Indexer(MetadataCatalogIndexer):
                 code=title,
                 title=title,
                 resolved=False,
+                images=[("cover", cover)] if cover else (),
                 extra={"external_id": slug, "kind": kind},
             )
-            # Detail page carries the signed CDN cover; always resolve one hit.
-            return self.enrich_results((result,), bounds)
+            results = (result,)
+            return self.enrich_results(results, bounds) if bounds.fetch_magnets else results
         return ()
 
     def resolve(self, result: SearchResult, bounds: SearchBounds) -> SearchResult:
@@ -95,6 +103,7 @@ class Crdj91Indexer(MetadataCatalogIndexer):
             meta(soup, "og:description"), 12000
         )
         cover = pick_manju_cover(
+            result.metadata.get("cover"),
             text(ld.get("image")),
             absolute_url(self.base_url, meta(soup, "og:image")),
             self._cover_from_image_object(html),
@@ -127,8 +136,8 @@ class Crdj91Indexer(MetadataCatalogIndexer):
             extra={"external_id": slug, "kind": kind},
         )
 
-    def _parse_hits(self, html: str) -> list[tuple[str, str, str]]:
-        hits: list[tuple[str, str, str]] = []
+    def _parse_hits(self, html: str) -> list[tuple[str, str, str, str]]:
+        hits: list[tuple[str, str, str, str]] = []
         seen: set[str] = set()
         for match in _CARD_OPEN_RE.finditer(html or ""):
             tag = match.group(0)
@@ -142,16 +151,16 @@ class Crdj91Indexer(MetadataCatalogIndexer):
             slug = drama.group("slug")
             if slug in seen:
                 continue
+            body = (html or "")[match.end() : match.end() + 1200]
             name = re.search(r'data-track-item-name="([^"]*)"', tag)
             title = name.group(1).strip() if name else ""
             if not title:
-                body = (html or "")[match.end() : match.end() + 800]
                 h3 = re.search(r"<h3>([^<]+)</h3>", body)
                 title = h3.group(1).strip() if h3 else ""
             if not title:
                 continue
             seen.add(slug)
-            hits.append((kind, slug, title))
+            hits.append((kind, slug, title, card_lazy_cover(body)))
         return hits
 
     @staticmethod
