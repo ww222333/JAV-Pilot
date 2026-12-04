@@ -4,7 +4,6 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from jav_pilot.core.catalog_code import TITLE_DOWNLOAD_CATEGORY
 from jav_pilot.library.archive import archive_category, plan_archive_layout
 
 
@@ -15,9 +14,9 @@ from jav_pilot.library.archive import archive_category, plan_archive_layout
         ("HGAI117-E2", "HGAI117"),
         ("ABP-123", "ABP"),
         ("FC2-PPV-1234567", "FC2-PPV"),
-        ("高三爱情故事", TITLE_DOWNLOAD_CATEGORY),
-        ("高三爱情故事-E1", TITLE_DOWNLOAD_CATEGORY),
-        ("高三爱情故事-E48", TITLE_DOWNLOAD_CATEGORY),
+        ("高三爱情故事", "高三爱情故事"),
+        ("高三爱情故事-E1", "高三爱情故事"),
+        ("高三爱情故事-E48", "高三爱情故事"),
     ],
 )
 def test_archive_category_accepts_jav_and_manju_title_codes(
@@ -52,7 +51,7 @@ def test_archive_category_rejects_unsafe_codes(code: str) -> None:
         ("高三爱情故事", "高三爱情故事", "高三爱情故事.mp4"),
     ],
 )
-def test_title_episodes_share_series_folder_without_original_label(
+def test_title_episodes_share_series_folder_without_manju_root(
     code: str, folder: str, filename: str
 ) -> None:
     layout = plan_archive_layout(
@@ -62,12 +61,11 @@ def test_title_episodes_share_series_folder_without_original_label(
         suffix=".mp4",
         variant="original",
     )
-    assert layout.relative_directory == PurePosixPath(TITLE_DOWNLOAD_CATEGORY, folder)
+    assert layout.relative_directory == PurePosixPath(folder)
     assert layout.filename == filename
-    assert layout.relative_media_path == PurePosixPath(
-        TITLE_DOWNLOAD_CATEGORY, folder, filename
-    )
+    assert layout.relative_media_path == PurePosixPath(folder, filename)
     assert "原片" not in layout.filename
+    assert "MANJU" not in layout.relative_media_path.parts
 
 
 def test_non_original_variant_keeps_label_in_filename() -> None:
@@ -78,9 +76,7 @@ def test_non_original_variant_keeps_label_in_filename() -> None:
         suffix=".mp4",
         variant="chinese_subtitle",
     )
-    assert layout.relative_directory == PurePosixPath(
-        TITLE_DOWNLOAD_CATEGORY, "高三爱情故事"
-    )
+    assert layout.relative_directory == PurePosixPath("高三爱情故事")
     assert layout.filename == "高三爱情故事-E1_中文字幕.mp4"
 
 

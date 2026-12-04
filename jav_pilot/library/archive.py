@@ -6,7 +6,6 @@ import re
 import unicodedata
 
 from ..core.catalog_code import (
-    TITLE_DOWNLOAD_CATEGORY,
     normalize_catalog_code,
     normalize_download_code,
     normalize_title_download_code,
@@ -71,11 +70,12 @@ def plan_archive_layout(
     variant: object | None = None,
     max_filename_bytes: int = MAX_ARCHIVE_FILENAME_BYTES,
 ) -> ArchiveLayout:
-    """Plan a portable ``category/work/code_title_year_variant.ext`` media path.
+    """Plan a portable media path under the library root.
 
-    Title-download episodes (``剧名-E1``) share one series folder under
-    ``MANJU``. The default ``original`` / 原片 variant is omitted from the
-    filename; other variants keep their label.
+    JAV catalog codes use ``category/work/filename``. Title-download episodes
+    (``剧名-E1``) share one series folder at the library root
+    (``剧名/剧名-E1….mp4``) with no ``MANJU`` prefix. The default ``original`` /
+    原片 variant is omitted from the filename; other variants keep their label.
 
     A missing title or year produces a deterministic provisional path and is
     reported through ``ready``/``missing_fields``. This function only plans a
@@ -130,7 +130,12 @@ def plan_archive_layout(
         raise ValueError("catalog code and suffix exceed the filename byte limit")
 
     work_folder = _archive_work_folder(display_code)
-    relative_media_path = PurePosixPath(category, work_folder, filename)
+    # Title downloads already use the series name as category; keep one folder
+    # at the library root. JAV codes keep category/work nesting.
+    if normalize_catalog_code(display_code, max_length=40) is None:
+        relative_media_path = PurePosixPath(work_folder, filename)
+    else:
+        relative_media_path = PurePosixPath(category, work_folder, filename)
     return ArchiveLayout(
         display_code=display_code,
         code_key=code_key,
@@ -148,13 +153,18 @@ def plan_archive_layout(
 
 
 def archive_category(code: object) -> str:
-    """Return the stable series directory for a normalized catalog code."""
+    """Return the top-level archive folder for a normalized catalog code."""
 
     normalized = normalize_catalog_code(code, max_length=40)
     if normalized is None:
-        if normalize_title_download_code(code) is not None:
-            return TITLE_DOWNLOAD_CATEGORY
-        raise ValueError("code must be a valid catalog code")
+        title = normalize_title_download_code(code)
+        if title is None:
+            raise ValueError("code must be a valid catalog code")
+        series_name = title_download_series_name(title[0]) or title[0]
+        folder = _safe_filename_component(series_name)
+        if not folder:
+            raise ValueError("title download code has no safe archive category")
+        return folder
     display_code = normalized[0]
     match = _NUMERIC_SERIAL_RE.fullmatch(display_code)
     if match is None:
@@ -168,7 +178,7 @@ def archive_category(code: object) -> str:
 
 
 def _archive_work_folder(display_code: str) -> str:
-    """Per-work directory under the category; title episodes share one folder."""
+    """Per-work directory; title episodes share one series folder at library root."""
 
     series_name = title_download_series_name(display_code)
     if series_name is not None:
