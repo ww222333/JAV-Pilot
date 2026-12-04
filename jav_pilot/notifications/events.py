@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from typing import Literal
 
-from ..core.catalog_code import normalize_catalog_code
+from ..core.catalog_code import normalize_download_code
 from .errors import NotificationError, NotificationStoreError
 
 __all__ = [
@@ -315,7 +315,13 @@ def _event_id(*parts: str) -> str:
 
 
 def event_catalog_code(value: object) -> str:
-    normalized = normalize_catalog_code(value, max_length=64)
+    # Web / manju jobs use drama titles (``高三爱情故事-E1``) as codes; JAV
+    # maker codes still go through the same helper.
+    normalized = normalize_download_code(
+        value,
+        catalog_max_length=64,
+        title_max_length=80,
+    )
     if normalized is None:
         raise NotificationError("notification catalog code is invalid")
     return normalized[0]

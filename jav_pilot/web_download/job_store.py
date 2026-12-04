@@ -18,6 +18,7 @@ from ..core.migrations import (
     SQLiteMigration,
     migrate_sqlite,
 )
+from ..notifications.errors import NotificationError
 from ..notifications.events import NotificationEvent, completed_event, failed_event
 from ..notifications.outbox import (
     enqueue_notification_event,
@@ -323,6 +324,38 @@ class WebDownloadStore:
                 )
             )
         return created
+
+    def _enqueue_terminal_notification(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        job_id: str,
+        code: str,
+        status: str,
+    ) -> None:
+        """Best-effort terminal notification; never blocks job status updates."""
+
+        try:
+            event = (
+                completed_event(
+                    source="web_download",
+                    entity_id=job_id,
+                    code=code,
+                )
+                if status == "completed"
+                else failed_event(
+                    source="web_download",
+                    entity_id=job_id,
+                    code=code,
+                    error_code="download_failed",
+                )
+            )
+            enqueue_notification_event(connection, event, clock=self._clock)
+        except NotificationError:
+            # Manju title codes and other non-JAV identities must not leave a
+            # finished worker stuck in archiving because notification refused
+            # the catalog code.
+            return
 
     def list(
         self,
@@ -1132,21 +1165,12 @@ class WebDownloadStore:
                 next_status in {"completed", "failed"}
                 and str(previous["status"]) != next_status
             ):
-                event = (
-                    completed_event(
-                        source="web_download",
-                        entity_id=str(job_id),
-                        code=str(previous["code"]),
-                    )
-                    if next_status == "completed"
-                    else failed_event(
-                        source="web_download",
-                        entity_id=str(job_id),
-                        code=str(previous["code"]),
-                        error_code="download_failed",
-                    )
+                self._enqueue_terminal_notification(
+                    connection,
+                    job_id=str(job_id),
+                    code=str(previous["code"]),
+                    status=next_status,
                 )
-                enqueue_notification_event(connection, event, clock=self._clock)
             if clean_disk_low_keys:
                 self._enqueue_disk_low_locked(
                     connection,
@@ -1321,15 +1345,11 @@ class WebDownloadStore:
                     ),
                 ).rowcount
                 if changed == 1:
-                    enqueue_notification_event(
+                    self._enqueue_terminal_notification(
                         connection,
-                        failed_event(
-                            source="web_download",
-                            entity_id=str(job_id),
-                            code=str(row["code"]),
-                            error_code="download_failed",
-                        ),
-                        clock=self._clock,
+                        job_id=str(job_id),
+                        code=str(row["code"]),
+                        status="failed",
                     )
             if changed != 1:
                 connection.rollback()
