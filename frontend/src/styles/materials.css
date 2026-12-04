@@ -85,4 +85,6 @@
   }
   .library-cover-dialog { background: var(--surface); backdrop-filter: none; }
   .library-cover-dialog::backdrop { backdrop-filter: none; }
+  .download-confirm-dialog { background: var(--surface); backdrop-filter: none; }
+  .download-confirm-dialog::backdrop { backdrop-filter: none; }
 }

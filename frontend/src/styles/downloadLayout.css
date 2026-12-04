@@ -1084,18 +1084,57 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
+}
 
 .quick-web-download {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
-.quick-web-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.download-confirm-dialog {
+  width: min(440px, calc(100vw - 24px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--glass-dialog);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(24px);
+  padding: 20px;
 }
+
+.download-confirm-dialog::backdrop {
+  background: rgb(6 12 24 / 55%);
+  backdrop-filter: blur(6px);
+}
+
+.download-confirm-dialog header,
+.download-confirm-dialog footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.download-confirm-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.download-confirm-summary {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.download-confirm-dialog .download-target-select {
+  margin: 16px 0;
+}
+
+.download-confirm-dialog footer {
+  margin-top: 8px;
+  justify-content: flex-end;
 }

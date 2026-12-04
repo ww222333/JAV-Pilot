@@ -4,7 +4,8 @@ import { Check, Download, LoaderCircle } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { DownloadTargetSelect, useDownloadTarget } from '../components/DownloadTargetSelect'
+import { DownloadConfirmDialog } from '../components/DownloadConfirmDialog'
+import { useDownloadTarget } from '../components/DownloadTargetSelect'
 import { useToast } from '../components/ToastProvider'
 import { Button } from '../components/ui'
 import { api } from '../lib/api'
@@ -13,7 +14,7 @@ import { createWebDownloadIntentKey, WEB_DOWNLOAD_HISTORY_QUERY_ROOT } from '../
 import { t } from '../lib/i18n'
 
 type QuickState =
-  | { phase: 'idle' | 'checking' | 'adding' | 'added' }
+  | { phase: 'idle' | 'checking' | 'adding' | 'added' | 'target' }
   | { phase: 'confirm'; summary: string }
 
 /**
@@ -47,7 +48,7 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
     }
   }
 
-  async function start() {
+  async function startAfterTarget() {
     setState({ phase: 'checking' })
     try {
       const lookup = await api.downloadHistoryLookup([code])
@@ -74,12 +75,6 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
     return (
       <div className="quick-web-confirm" role="group" aria-label={t('{code} 下载确认', { code })}>
         <span>{t('{summary}，仍要下载？', { summary: state.summary })}</span>
-        <DownloadTargetSelect
-          libraryId={libraryId}
-          contentType={contentType}
-          onLibraryIdChange={setLibraryId}
-          onContentTypeChange={setContentType}
-        />
         <Button type="button" size="small" variant="primary" onClick={() => void add()}>{t('仍要下载')}</Button>
         <Button type="button" size="small" variant="ghost" onClick={() => setState({ phase: 'idle' })}>{t('取消')}</Button>
       </div>
@@ -87,17 +82,31 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
   }
   const busy = state.phase === 'checking' || state.phase === 'adding'
   return (
-    <div className="quick-web-download">
-      <DownloadTargetSelect
-        libraryId={libraryId}
-        contentType={contentType}
-        onLibraryIdChange={setLibraryId}
-        onContentTypeChange={setContentType}
-      />
-      <Button type="button" size="small" variant="secondary" disabled={disabled || busy} onClick={() => void start()} aria-busy={busy}>
+    <>
+      <Button
+        type="button"
+        size="small"
+        variant="secondary"
+        disabled={disabled || busy}
+        onClick={() => setState({ phase: 'target' })}
+        aria-busy={busy}
+      >
         {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
         {state.phase === 'checking' ? t('检查记录') : state.phase === 'adding' ? t('正在添加') : t('从 Web 下载')}
       </Button>
-    </div>
+      <DownloadConfirmDialog
+        open={state.phase === 'target'}
+        title={t('下载确认')}
+        summary={code}
+        libraryId={libraryId}
+        contentType={contentType}
+        confirming={false}
+        confirmLabel={t('开始 Web 下载')}
+        onLibraryIdChange={setLibraryId}
+        onContentTypeChange={setContentType}
+        onConfirm={() => void startAfterTarget()}
+        onClose={() => setState({ phase: 'idle' })}
+      />
+    </>
   )
 }

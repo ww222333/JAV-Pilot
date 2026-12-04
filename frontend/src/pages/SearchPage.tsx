@@ -3,7 +3,8 @@ import { ChevronDown, Clapperboard, Database, ExternalLink, History, Languages, 
 import { type FormEvent, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
-import { DownloadTargetSelect, useDownloadTarget } from '../components/DownloadTargetSelect'
+import { DownloadConfirmDialog } from '../components/DownloadConfirmDialog'
+import { useDownloadTarget } from '../components/DownloadTargetSelect'
 import { useToast } from '../components/ToastProvider'
 import { BackToTopButton } from '../components/BackToTopButton'
 import { ResultPagination } from '../components/ResultPagination'
@@ -415,6 +416,11 @@ export function SearchPage() {
   const [resultSort, setResultSort] = useState<ResultSort>(() => routeResultSort(initialParams))
   const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
   const { libraryId, setLibraryId, contentType, setContentType } = useDownloadTarget()
+  const [pendingDownload, setPendingDownload] = useState<{
+    result: WorkResult
+    magnet: WorkMagnet
+  } | null>(null)
+  const [confirmingDownload, setConfirmingDownload] = useState(false)
   const [match, setMatch] = useState<SearchMatch>(() => (
     isResultsRoute ? routeMatch(initialParams) : storedPreferences.exactMatch ? 'exact' : 'auto'
   ))
@@ -766,18 +772,31 @@ export function SearchPage() {
     sessions.continueSession(sessionKey, session.progress.resultLimit)
   }
 
-  async function addDownload(result: WorkResult, magnet: WorkMagnet) {
+  function requestDownload(result: WorkResult, magnet: WorkMagnet) {
+    setPendingDownload({ result, magnet })
+  }
+
+  async function confirmPendingDownload() {
+    if (!pendingDownload || confirmingDownload) return
+    const { result, magnet } = pendingDownload
     const request = magnetDownloadRequest(result, magnet, libraryId, libraryId ? '' : contentType)
-    if (!request) return
+    if (!request) {
+      setPendingDownload(null)
+      return
+    }
+    setConfirmingDownload(true)
     setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'adding' }))
     try {
       const added = await api.addDownload(request)
       setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'added' }))
       const message = magnetDownloadAddedMessage(added, result)
       toast.push(message.text, message.tone)
+      setPendingDownload(null)
     } catch (error) {
       setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'error' }))
       toast.push((error as Error).message, 'error')
+    } finally {
+      setConfirmingDownload(false)
     }
   }
 
@@ -1433,12 +1452,6 @@ export function SearchPage() {
                 <Field label={t('种子排序')} className="result-magnet-sort-filter">
                   <MagnetSortSelect value={magnetSort} onChange={setMagnetSort} showLabel={false} />
                 </Field>
-                <DownloadTargetSelect
-                  libraryId={libraryId}
-                  contentType={contentType}
-                  onLibraryIdChange={setLibraryId}
-                  onContentTypeChange={setContentType}
-                />
                 <div className="result-translation-controls">
                   <Button
                     type="button"
@@ -1556,7 +1569,7 @@ export function SearchPage() {
                       rating={fivePointRating(result, javDbSourceIds)}
                       downloadStates={downloadStates}
                       magnetSort={magnetSort}
-                      onDownload={(magnet) => void addDownload(result, magnet)}
+                      onDownload={(magnet) => requestDownload(result, magnet)}
                       onOpenDownloads={() => navigate('/downloads')}
                     />
                   )
@@ -1575,6 +1588,30 @@ export function SearchPage() {
           </section>
         </div>
       </div>}
+      <DownloadConfirmDialog
+        open={pendingDownload !== null}
+        title={t('下载确认')}
+        summary={
+          pendingDownload
+            ? (
+              pendingDownload.magnet.display_name
+              || pendingDownload.result.title
+              || pendingDownload.result.code
+              || pendingDownload.result.canonical_code
+              || ''
+            )
+            : undefined
+        }
+        libraryId={libraryId}
+        contentType={contentType}
+        confirming={confirmingDownload}
+        onLibraryIdChange={setLibraryId}
+        onContentTypeChange={setContentType}
+        onConfirm={() => void confirmPendingDownload()}
+        onClose={() => {
+          if (!confirmingDownload) setPendingDownload(null)
+        }}
+      />
       <BackToTopButton />
     </div>
   )

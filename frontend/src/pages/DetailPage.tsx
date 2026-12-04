@@ -5,7 +5,8 @@ import { BackLink } from '../components/BackLink'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
-import { DownloadTargetSelect, useDownloadTarget } from '../components/DownloadTargetSelect'
+import { DownloadConfirmDialog } from '../components/DownloadConfirmDialog'
+import { useDownloadTarget } from '../components/DownloadTargetSelect'
 import { useToast } from '../components/ToastProvider'
 import { BookmarkButton, WatchLink } from '../components/WatchActions'
 import { WorkProgress, InventoryStatus } from '../components/WorkStatus'
@@ -545,6 +546,9 @@ export function DetailPage() {
   const [downloadStates, setDownloadStates] = useState<Record<string, DownloadState>>({})
   const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
   const { libraryId, setLibraryId, contentType, setContentType } = useDownloadTarget()
+  const [pendingMagnet, setPendingMagnet] = useState<WorkMagnet | null>(null)
+  const [confirmingMagnet, setConfirmingMagnet] = useState(false)
+  const [pendingWebDownload, setPendingWebDownload] = useState(false)
   const [probeId, setProbeId] = useState('')
   const [probeOwnerWorkId, setProbeOwnerWorkId] = useState(workId)
   const [probeSeed, setProbeSeed] = useState<MagnetProbePayload | null>(null)
@@ -896,21 +900,37 @@ export function DetailPage() {
     return { kind, label, url: null }
   }
 
-  async function addDownload(magnet: WorkMagnet) {
-    const request = work
-      ? magnetDownloadRequest(work, magnet, libraryId, libraryId ? '' : contentType)
-      : null
-    if (!work || !request) return
+  function requestMagnetDownload(magnet: WorkMagnet) {
+    setPendingMagnet(magnet)
+  }
+
+  async function confirmPendingMagnet() {
+    if (!work || !pendingMagnet || confirmingMagnet) return
+    const magnet = pendingMagnet
+    const request = magnetDownloadRequest(work, magnet, libraryId, libraryId ? '' : contentType)
+    if (!request) {
+      setPendingMagnet(null)
+      return
+    }
+    setConfirmingMagnet(true)
     setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'adding' }))
     try {
       const added = await api.addDownload(request)
       setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'added' }))
       const message = magnetDownloadAddedMessage(added, work)
       toast.push(message.text, message.tone)
+      setPendingMagnet(null)
     } catch (error) {
       setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'error' }))
       toast.push((error as Error).message, 'error')
+    } finally {
+      setConfirmingMagnet(false)
     }
+  }
+
+  function confirmPendingWebDownload() {
+    setPendingWebDownload(false)
+    void requestWebDownload()
   }
 
 
@@ -1241,18 +1261,12 @@ export function DetailPage() {
                   <Button type="button" size="small" variant="ghost" onClick={() => setWebDownloadConfirm('')}>{t('取消')}</Button>
                 </div>
               ) : null}
-              <DownloadTargetSelect
-                libraryId={libraryId}
-                contentType={contentType}
-                onLibraryIdChange={setLibraryId}
-                onContentTypeChange={setContentType}
-              />
               <div className="work-web-download-actions">
                 <Button
                   type="button"
                   size="small"
                   variant="primary"
-                  onClick={() => void requestWebDownload()}
+                  onClick={() => setPendingWebDownload(true)}
                   disabled={!webDownloadReady || webDownloadsQuery.isError || webDownloadIntentActive || startWebDownload.isPending || checkingWebHistory}
                 >
                   {startWebDownload.isPending || checkingWebHistory ? <LoaderCircle className="spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
@@ -1408,12 +1422,6 @@ export function DetailPage() {
             <span>{t('{count} 条去重资源', { count: work.magnets.length })}</span>
           </div>
           <div className="detail-section-actions">
-            <DownloadTargetSelect
-              libraryId={libraryId}
-              contentType={contentType}
-              onLibraryIdChange={setLibraryId}
-              onContentTypeChange={setContentType}
-            />
             {work.magnets.length > 1 ? (
               <MagnetSortSelect value={magnetSort} onChange={setMagnetSort} />
             ) : null}
@@ -1460,7 +1468,7 @@ export function DetailPage() {
           workCode={work.canonical_code || work.code}
           probeItems={probeItems}
           selectionItems={selectionItems}
-          onDownload={(magnet) => void addDownload(magnet)}
+          onDownload={(magnet) => requestMagnetDownload(magnet)}
           onOpenDownloads={() => navigate('/downloads')}
           onPtListingResolved={(magnet, listing) => {
             queryClient.setQueryData<WorkResult>(detailKey, (previous) => {
@@ -1480,6 +1488,39 @@ export function DetailPage() {
         />}
         {!workQuery.isFetching && work.code && !work.magnets.length && hasWebDownloadCode && <a className="button button-secondary button-small" href="#work-web-download">{t('改用 Web 下载')}</a>}
       </section>
+      <DownloadConfirmDialog
+        open={pendingMagnet !== null}
+        title={t('下载确认')}
+        summary={
+          pendingMagnet
+            ? (pendingMagnet.display_name || work.title || displayCode)
+            : undefined
+        }
+        libraryId={libraryId}
+        contentType={contentType}
+        confirming={confirmingMagnet}
+        onLibraryIdChange={setLibraryId}
+        onContentTypeChange={setContentType}
+        onConfirm={() => void confirmPendingMagnet()}
+        onClose={() => {
+          if (!confirmingMagnet) setPendingMagnet(null)
+        }}
+      />
+      <DownloadConfirmDialog
+        open={pendingWebDownload}
+        title={t('下载确认')}
+        summary={canonicalCode || displayCode}
+        libraryId={libraryId}
+        contentType={contentType}
+        confirming={startWebDownload.isPending || checkingWebHistory}
+        confirmLabel={t('开始 Web 下载')}
+        onLibraryIdChange={setLibraryId}
+        onContentTypeChange={setContentType}
+        onConfirm={confirmPendingWebDownload}
+        onClose={() => {
+          if (!startWebDownload.isPending && !checkingWebHistory) setPendingWebDownload(false)
+        }}
+      />
     </div>
   )
 }

@@ -2423,6 +2423,8 @@ const messages: Record<string, string> = {
   "国产": "國產",
   "JAV": "JAV",
   "目标媒体库": "目標媒體庫",
+  "下载确认": "下載確認",
+  "确认下载": "確認下載",
 }
 
 export default messages

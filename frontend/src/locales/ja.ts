@@ -2379,6 +2379,8 @@ const messages: Record<string, string> = {
   "国产": "国内AV",
   "JAV": "JAV",
   "目标媒体库": "対象ライブラリ",
+  "下载确认": "ダウンロード確認",
+  "确认下载": "ダウンロードを確定",
 }
 
 export default messages
