@@ -375,7 +375,10 @@ def image_url_allowed(profile: str, url: str, base_url: str) -> bool:
     if profile == "javday-manju" and host in {base_host, "img.javday.app"}:
         return path.startswith("/upload/") or host == base_host
     # Shared short-drama CDN used by huangguoai / 91 / aihuangdou covers.
-    if profile in {"huangguoai", "crdj91", "aihuangdou"} and host == "pic.qnlycc.cn":
+    if profile in {"huangguoai", "crdj91", "aihuangdou"} and host in {
+        "pic.qnlycc.cn",
+        "pic.elcvgx.com",
+    }:
         return bool(
             re.match(r"^/upload_01/(?:upload|xiao)/\d{8}/[^/]+\.(?:jpe?g|png|webp)$", path, re.I)
         )

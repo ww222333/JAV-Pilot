@@ -188,7 +188,7 @@ class _CoverPolicy:
     referer: str
     path_prefixes: tuple[str, ...] = ()
     path_pattern: re.Pattern[str] | None = None
-    # pic.qnlycc.cn serves AES-CBC ciphertext with octet-stream MIME.
+    # pic.qnlycc.cn / pic.elcvgx.com serve AES-CBC ciphertext as octet-stream.
     decrypt_cdn: bool = False
 
 
@@ -719,7 +719,7 @@ def _policy_for_source(
             origin=_origin(target),
             referer=f"{page.scheme}://{page.netloc}/",
             path_pattern=re.compile(re.escape(target.path)),
-            # Manju boards reuse pic.qnlycc.cn ciphertext; decrypt like watch cards.
+            # Manju boards reuse encrypted pic CDN ciphertext; decrypt like watch cards.
             decrypt_cdn=is_manju_cdn_host(target.hostname),
         )
     sites = settings.get("sites", []) if isinstance(settings, dict) else []

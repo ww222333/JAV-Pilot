@@ -109,12 +109,13 @@ def absolute_url(base: str, url: object) -> str:
     return urljoin(base.rstrip("/") + "/", value.lstrip("/"))
 
 
+_MANJU_CDN_COVER_HOSTS = ("pic.elcvgx.com", "pic.qnlycc.cn")
 _MANJU_CDN_COVER_RE = re.compile(
-    r"https://pic\.qnlycc\.cn/upload_01/(?:upload|xiao)/\d{8}/[^\"'\\\s<>]+\.(?:jpe?g|png|webp)(?:\?[^\"'\\\s<>]*)?",
+    r"https://pic\.(?:elcvgx\.com|qnlycc\.cn)/upload_01/(?:upload|xiao)/\d{8}/[^\"'\\\s<>]+\.(?:jpe?g|png|webp)(?:\?[^\"'\\\s<>]*)?",
     re.I,
 )
 _CARD_DATA_SRC_RE = re.compile(
-    r'data-src="(https://pic\.qnlycc\.cn/upload_01/[^"]+\.(?:jpe?g|png|webp)(?:\?[^"]*)?)"',
+    r'data-src="(https://pic\.(?:elcvgx\.com|qnlycc\.cn)/upload_01/[^"]+\.(?:jpe?g|png|webp)(?:\?[^"]*)?)"',
     re.I,
 )
 
@@ -126,7 +127,7 @@ def card_lazy_cover(html_chunk: object) -> str:
 
 
 def pick_manju_cover(*candidates: object, html: str = "") -> str:
-    """Prefer the signed pic.qnlycc.cn cover; og:image on expose.* is often empty."""
+    """Prefer the signed manju CDN cover; og:image on expose.* is often empty."""
     ordered: list[str] = []
     for candidate in candidates:
         value = str(candidate or "").strip().replace("&#34;", "").replace("&quot;", "")
@@ -139,7 +140,7 @@ def pick_manju_cover(*candidates: object, html: str = "") -> str:
     preferred = ""
     fallback = ""
     for value in ordered:
-        if "pic.qnlycc.cn" in value and not preferred:
+        if any(host in value for host in _MANJU_CDN_COVER_HOSTS) and not preferred:
             preferred = value
         elif value.startswith("http") and not fallback:
             fallback = value

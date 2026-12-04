@@ -35,7 +35,7 @@ _RCON = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
 _MEDIA_KEY = b"f5d965df75336270"
 _MEDIA_IV = b"97b60394abc2fbe1"
 
-_MANJU_CDN_HOSTS = frozenset({"pic.qnlycc.cn"})
+_MANJU_CDN_HOSTS = frozenset({"pic.qnlycc.cn", "pic.elcvgx.com"})
 
 
 def is_manju_cdn_host(host: object) -> bool:
