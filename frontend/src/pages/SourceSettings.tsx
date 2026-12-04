@@ -46,8 +46,8 @@ export function SourceSettings() {
             save.mutate({ url: String(form.get('url')), fields: String(form.get('fields')) })
           }}
         >
-          <Field className="field-span-2" label={t('公开 HTTPS 接口，番号用 {code} 表示')}>
-            <input name="url" type="url" spellCheck={false} defaultValue={q.data.url} />
+          <Field className="field-span-2" label={t('资料接口地址，番号用 {code}；公网须 HTTPS，局域网可用 http://内网IP:端口')}>
+            <input name="url" type="url" spellCheck={false} defaultValue={q.data.url} placeholder="http://192.168.1.4:8787/amane/{code}.json" />
           </Field>
           <Field className="field-span-2" label={t('字段与 JSON 路径')}>
             <textarea name="fields" spellCheck={false} rows={5} defaultValue={JSON.stringify(q.data.fields, null, 2)} />

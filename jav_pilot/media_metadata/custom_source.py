@@ -1,13 +1,106 @@
-"""User-defined public JSON metadata, imported only through review."""
+"""User-defined JSON metadata, imported only through review.
 
+Public sources stay on HTTPS:443. Private LAN literals may use HTTP/HTTPS on
+any port so a local Amane (or similar) export can be consumed without a domain.
+"""
+
+from __future__ import annotations
+
+import ipaddress
 import json
 import re
+import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
+from urllib.request import ProxyHandler, Request, build_opener
 
 from ..core.catalog_code import normalize_catalog_code
-from ..net.http_client import fetch_bytes
+from ..net.http_client import FetchError, fetch_bytes
 from ..watching.store import connection
 from .review.models import METADATA_FIELDS
+
+_FIELD_PATH_RE = re.compile(r"[\w-]+(?:\.[\w-]+){0,12}")
+_PRIVATE_FETCH_TIMEOUT = 12.0
+_PRIVATE_FETCH_MAX_BYTES = 1024 * 1024
+
+
+def _is_private_literal_host(hostname: object) -> bool:
+    try:
+        address = ipaddress.ip_address(str(hostname or ""))
+    except ValueError:
+        return False
+    return bool(
+        address.is_private or address.is_loopback or address.is_link_local
+    )
+
+
+def _validate_source_url(url: str) -> None:
+    if url.count("{code}") != 1:
+        raise ValueError("请输入含 {code} 的资料接口地址")
+    parts = urlsplit(url)
+    if (
+        not parts.hostname
+        or parts.username
+        or parts.password
+        or parts.fragment
+        or "{" in parts.netloc
+    ):
+        raise ValueError("资料接口地址无效")
+    if _is_private_literal_host(parts.hostname):
+        if parts.scheme not in {"http", "https"}:
+            raise ValueError("局域网资料源仅支持 http 或 https")
+        port = parts.port
+        if port is not None and not (1 <= int(port) <= 65535):
+            raise ValueError("资料接口端口无效")
+        return
+    if (
+        parts.scheme != "https"
+        or parts.port not in (None, 443)
+    ):
+        raise ValueError("公网资料源请使用 HTTPS（443）；局域网可用 http://内网IP:端口/…/{code}.json")
+    return
+
+
+def _fetch_private_json(url: str) -> bytes:
+    """Fetch from an explicitly configured private literal host (LAN SSRF-safe)."""
+    origin = urlsplit(url)
+    if not _is_private_literal_host(origin.hostname):
+        raise FetchError("request host must be a private literal address")
+    request = Request(
+        url,
+        headers={
+            "User-Agent": "jav-pilot-custom-metadata",
+            "Accept": "application/json,text/plain,*/*;q=0.8",
+        },
+    )
+    opener = build_opener(ProxyHandler({}))
+    deadline = time.monotonic() + _PRIVATE_FETCH_TIMEOUT
+    try:
+        with opener.open(request, timeout=_PRIVATE_FETCH_TIMEOUT) as response:
+            final = urlsplit(response.geturl() or url)
+            if (
+                final.scheme != origin.scheme
+                or final.hostname != origin.hostname
+                or final.port != origin.port
+            ):
+                raise FetchError("cross-origin redirect was rejected")
+            if not _is_private_literal_host(final.hostname):
+                raise FetchError("redirect left the private host")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise FetchError("request timed out")
+            raw = response.read(_PRIVATE_FETCH_MAX_BYTES + 1)
+            if len(raw) > _PRIVATE_FETCH_MAX_BYTES:
+                raise FetchError(f"response exceeded {_PRIVATE_FETCH_MAX_BYTES} bytes")
+            return raw
+    except HTTPError as exc:
+        status = exc.code
+        exc.close()
+        raise FetchError(f"HTTP {status}") from exc
+    except URLError as exc:
+        raise FetchError("request failed") from exc
+    except TimeoutError as exc:
+        raise FetchError("request timed out") from exc
 
 
 def settings(value=None):
@@ -19,18 +112,8 @@ def settings(value=None):
             url, fields = value.get("url"), value.get("fields")
             if not isinstance(url, str) or len(url) > 1000:
                 raise ValueError("资料接口地址无效")
-            parts = urlsplit(url)
-            if url and (
-                url.count("{code}") != 1
-                or parts.scheme != "https"
-                or not parts.hostname
-                or parts.port not in (None, 443)
-                or parts.username
-                or parts.password
-                or parts.fragment
-                or "{" in parts.netloc
-            ):
-                raise ValueError("请输入含 {code} 的公开 HTTPS 地址")
+            if url:
+                _validate_source_url(url)
             if (
                 not isinstance(fields, dict)
                 or (url and "code" not in fields)
@@ -40,7 +123,7 @@ def settings(value=None):
             for path in fields.values():
                 if (
                     not isinstance(path, str)
-                    or not re.fullmatch(r"[\w-]+(?:\.[\w-]+){0,12}", path)
+                    or not _FIELD_PATH_RE.fullmatch(path)
                     or len(path) > 160
                 ):
                     raise ValueError("字段路径无效")
@@ -64,8 +147,19 @@ def fetch_fields(code):
     if not identity:
         raise ValueError("番号无效")
     url = config["url"].replace("{code}", quote(identity[0], safe=""))
-    raw = fetch_bytes(url, timeout=12, max_bytes=1024 * 1024, allowed_origins=(url,))
-    data = json.loads(raw)
+    host = urlsplit(url).hostname
+    try:
+        if _is_private_literal_host(host):
+            raw = _fetch_private_json(url)
+        else:
+            raw = fetch_bytes(
+                url, timeout=12, max_bytes=1024 * 1024, allowed_origins=(url,)
+            )
+        data = json.loads(raw)
+    except (FetchError, TimeoutError, OSError, ValueError, TypeError) as exc:
+        raise ValueError("自定义资料源读取失败，请检查接口与字段映射") from exc
+    if not isinstance(data, dict):
+        raise ValueError("资料源返回无效")
     result = {}
     for name, path in config["fields"].items():
         value = data
