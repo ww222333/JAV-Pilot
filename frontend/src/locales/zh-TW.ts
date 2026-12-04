@@ -295,6 +295,7 @@ const messages: Record<string, string> = {
   "跳转页码，当前第 {safePage} 页，共 {safePageCount} 页": "跳轉頁碼，目前第 {safePage} 頁，共 {safePageCount} 頁",
   "批次历史": "批次歷史",
   "下载所选": "下載所選",
+  "已选 {count} 部作品": "已選 {count} 部作品",
   "获取字幕": "取得字幕",
   "补全所选番号": "補全所選番號",
   "已处理 {settledImageCount} / {count}": "已處理 {settledImageCount} / {count}",

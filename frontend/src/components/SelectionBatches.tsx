@@ -7,17 +7,35 @@ import { createWebDownloadIntentKey } from '../lib/webDownloads'
 type Action = 'download' | 'subtitles' | 'metadata'
 type Batch = { id: string; action: Action; total: number; done: number; failed: number; skipped: number }
 type Selection =
-  | { action: 'download'; items: { code: string; variant: string }[] }
+  | {
+      action: 'download'
+      items: { code: string; variant: string }[]
+      libraryId?: string
+      contentType?: string
+    }
   | { action: 'subtitles' | 'metadata'; grouped: boolean; items: string[]; filters: object }
 
 export function useSubmitSelection(scope: string) {
   const pending = useRef({ body: '', id: '' })
   const client = useQueryClient()
   return async (selection: Selection) => {
-    const body = JSON.stringify({ scope, ...selection })
+    const requestBody = selection.action === 'download'
+      ? {
+          scope,
+          action: 'download' as const,
+          items: selection.items,
+          ...(selection.libraryId ? { library_id: selection.libraryId } : {}),
+          ...(selection.contentType && !selection.libraryId
+            ? { content_type: selection.contentType }
+            : {}),
+        }
+      : { scope, ...selection }
+    const body = JSON.stringify(requestBody)
     if (pending.current.body !== body) pending.current = { body, id: createWebDownloadIntentKey() }
     const result = await requestJson<{ id: string }>('/api/selection-batches', {
-      method: 'POST', body: JSON.stringify({ scope, ...selection, id: pending.current.id }), timeoutMs: 120_000,
+      method: 'POST',
+      body: JSON.stringify({ ...requestBody, id: pending.current.id }),
+      timeoutMs: 120_000,
     })
     pending.current = { body: '', id: '' }
     void client.invalidateQueries({ queryKey: ['selection-batches', scope] })

@@ -48,8 +48,21 @@ def _connection():
             db.execute("""CREATE TABLE IF NOT EXISTS batches (
                 id TEXT PRIMARY KEY, scope TEXT NOT NULL, action TEXT NOT NULL,
                 digest TEXT NOT NULL, skipped INTEGER NOT NULL, created INTEGER NOT NULL,
-                total INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0)""")
+                total INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
+                library_id TEXT NOT NULL DEFAULT '', library_path TEXT NOT NULL DEFAULT '')""")
             db.execute("PRAGMA foreign_keys=ON")
+            columns = {
+                str(row["name"])
+                for row in db.execute("PRAGMA table_info(batches)").fetchall()
+            }
+            if "library_id" not in columns:
+                db.execute(
+                    "ALTER TABLE batches ADD COLUMN library_id TEXT NOT NULL DEFAULT ''"
+                )
+            if "library_path" not in columns:
+                db.execute(
+                    "ALTER TABLE batches ADD COLUMN library_path TEXT NOT NULL DEFAULT ''"
+                )
             db.execute("""CREATE TABLE IF NOT EXISTS items (
                 batch TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE, seq INTEGER NOT NULL, payload TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'pending', PRIMARY KEY(batch,seq))""")
@@ -139,8 +152,20 @@ def submit(payload):
     with _connection() as db:
         if _existing(db, batch, digest):
             return batch
+    library_id = ""
+    library_path = ""
     if action == "download":
         chosen, skipped = _catalog_items(scope, items)
+        from ...web_download.library_target import resolve_web_archive_target
+
+        content_type = payload.get("content_type", payload.get("kind"))
+        try:
+            library_id, library_path = resolve_web_archive_target(
+                library_id=payload.get("library_id"),
+                content_type=content_type,
+            )
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
     elif action in ("metadata", "subtitles") and scope == "library":
         chosen, skipped = _library_items(
             action, items, payload.get("grouped"), payload.get("filters")
@@ -151,9 +176,18 @@ def submit(payload):
         db.execute("BEGIN IMMEDIATE")
         if not _existing(db, batch, digest):
             db.execute(
-                """INSERT INTO batches(id,scope,action,digest,skipped,total,created)
-                   VALUES (?,?,?,?,?,?,strftime('%s','now'))""",
-                (batch, scope, action, digest, skipped, len(chosen)),
+                """INSERT INTO batches(id,scope,action,digest,skipped,total,created,library_id,library_path)
+                   VALUES (?,?,?,?,?,?,strftime('%s','now'),?,?)""",
+                (
+                    batch,
+                    scope,
+                    action,
+                    digest,
+                    skipped,
+                    len(chosen),
+                    library_id,
+                    library_path,
+                ),
             )
             db.executemany(
                 "INSERT INTO items(batch,seq,payload) VALUES (?,?,?)",
@@ -186,7 +220,22 @@ def _dispatch(row):
         if not site or not site.get("enabled"):
             raise ValueError("Download source unavailable")
         key = hashlib.sha256(f"{row['batch']}:{row['seq']}".encode()).hexdigest()[:32]
-        web_download_manager().start(item[0], key, variant=item[1], provider=provider)
+        library_id = ""
+        library_path = ""
+        try:
+            library_id = str(row["library_id"] or "")
+            library_path = str(row["library_path"] or "")
+        except (KeyError, IndexError, TypeError):
+            library_id = ""
+            library_path = ""
+        web_download_manager().start(
+            item[0],
+            key,
+            variant=item[1],
+            provider=provider,
+            library_id=library_id,
+            library_path=library_path,
+        )
         return
     index = media_library_manager().index
     root, key = item
@@ -210,8 +259,11 @@ def _dispatch(row):
 def _next():
     with _connection() as db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("""SELECT i.*,b.action,b.scope FROM items i JOIN batches b ON b.id=i.batch
-                            WHERE i.status='pending' ORDER BY i.rowid LIMIT 1""").fetchone()
+        row = db.execute(
+            """SELECT i.*, b.action, b.scope, b.library_id, b.library_path
+               FROM items i JOIN batches b ON b.id=i.batch
+               WHERE i.status='pending' ORDER BY i.rowid LIMIT 1"""
+        ).fetchone()
         if row:
             db.execute(
                 "UPDATE items SET status='sending' WHERE batch=? AND seq=?",

@@ -1,4 +1,6 @@
 import { SelectionBatches, useSubmitSelection } from '../components/SelectionBatches'
+import { DownloadConfirmDialog } from '../components/DownloadConfirmDialog'
+import { useDownloadTarget } from '../components/DownloadTargetSelect'
 import '../styles/webCatalog.css'
 import { api, coverImageUrl } from '../lib/api'
 import { createWebDownloadIntentKey } from '../lib/webDownloads'
@@ -68,11 +70,14 @@ function downloadCodesForEpisodes(entry: WatchEntry, episodeIndexes: number[]): 
 
 function DownloadWork({ entry }: { entry: WatchEntry }) {
   const toast = useToast()
+  const { libraryId, setLibraryId, contentType, setContentType, primaryId, targetReady } = useDownloadTarget()
   const episodes = entry.episodes?.length ? entry.episodes : null
   const multiEpisode = Boolean(
     isManjuWatchSource(entry.source) && episodes && episodes.length > 1,
   )
   const [open, setOpen] = useState(false)
+  const [pendingTarget, setPendingTarget] = useState(false)
+  const [pendingIndexes, setPendingIndexes] = useState<number[] | null>(null)
   const [selected, setSelected] = useState<number[]>(() => (
     episodes ? episodes.map((_, index) => index) : [0]
   ))
@@ -80,102 +85,146 @@ function DownloadWork({ entry }: { entry: WatchEntry }) {
     mutationFn: async (episodeIndexes: number[]) => {
       const codes = downloadCodesForEpisodes(entry, episodeIndexes)
       if (!codes.length) throw new Error(t('没有可下载的分集'))
+      const effectiveLibraryId = libraryId || (contentType ? '' : primaryId)
       for (const code of codes) {
         await api.addWebDownload(code, createWebDownloadIntentKey(), {
           provider: entry.source,
           variant: downloadVariant(entry),
+          ...(effectiveLibraryId ? { libraryId: effectiveLibraryId } : {}),
+          ...(contentType && !libraryId ? { contentType } : {}),
         })
       }
       return codes.length
     },
     onSuccess: (count) => {
       setOpen(false)
+      setPendingTarget(false)
+      setPendingIndexes(null)
       toast.push(count > 1 ? t('已加入 {count} 个下载任务', { count }) : t('已加入下载队列'), 'success')
     },
     onError: (error: Error) => toast.push(error.message, 'error'),
   })
   const canDownload = Boolean(entry.code.trim())
+  const confirming = download.isPending
+
+  function requestDownload(indexes: number[]) {
+    setPendingIndexes(indexes)
+    setPendingTarget(true)
+  }
+
+  const dialog = (
+    <DownloadConfirmDialog
+      open={pendingTarget}
+      title={t('下载确认')}
+      summary={entry.code}
+      libraryId={libraryId}
+      contentType={contentType}
+      pathMode="web"
+      confirming={confirming}
+      confirmReady={targetReady}
+      confirmLabel={t('开始 Web 下载')}
+      onLibraryIdChange={setLibraryId}
+      onContentTypeChange={setContentType}
+      onConfirm={() => {
+        if (!pendingIndexes?.length || !targetReady) return
+        download.mutate(pendingIndexes)
+      }}
+      onClose={() => {
+        if (!confirming) {
+          setPendingTarget(false)
+          setPendingIndexes(null)
+        }
+      }}
+    />
+  )
+
   if (!multiEpisode) {
     return (
-      <Button
-        type="button"
-        size="small"
-        disabled={!canDownload || download.isPending}
-        onClick={() => download.mutate([0])}
-      >
-        <Download aria-hidden="true" />
-        {download.isPending ? t('正在提交') : t('下载')}
-      </Button>
+      <>
+        <Button
+          type="button"
+          size="small"
+          disabled={!canDownload || confirming}
+          onClick={() => requestDownload([0])}
+        >
+          <Download aria-hidden="true" />
+          {confirming ? t('正在提交') : t('下载')}
+        </Button>
+        {dialog}
+      </>
     )
   }
   const allSelected = selected.length === episodes!.length
   return (
-    <div className="watch-download-episode">
-      {!open ? (
-        <Button type="button" size="small" disabled={!canDownload || download.isPending} onClick={() => {
-          setSelected(episodes!.map((_, index) => index))
-          setOpen(true)
-        }}>
-          <Download aria-hidden="true" />
-          {t('选集下载')}
-        </Button>
-      ) : (
-        <div className="watch-episode-panel" role="group" aria-label={t('选集下载')}>
-          <div className="watch-episode-heading">
-            <strong>{t('选集下载')}</strong>
-            <span>{t('已选 {count} / {total} 集', { count: selected.length, total: episodes!.length })}</span>
+    <>
+      <div className="watch-download-episode">
+        {!open ? (
+          <Button type="button" size="small" disabled={!canDownload || confirming} onClick={() => {
+            setSelected(episodes!.map((_, index) => index))
+            setOpen(true)
+          }}>
+            <Download aria-hidden="true" />
+            {t('选集下载')}
+          </Button>
+        ) : (
+          <div className="watch-episode-panel" role="group" aria-label={t('选集下载')}>
+            <div className="watch-episode-heading">
+              <strong>{t('选集下载')}</strong>
+              <span>{t('已选 {count} / {total} 集', { count: selected.length, total: episodes!.length })}</span>
+            </div>
+            <div className="watch-episode-list" role="listbox" aria-multiselectable="true" aria-label={t('分集')}>
+              {episodes!.map((item, index) => {
+                const active = selected.includes(index)
+                const label = item.name?.trim() || t('第 {n} 集', { n: index + 1 })
+                return (
+                  <button
+                    key={`${item.id}:${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    title={label}
+                    className={active ? 'watch-episode-btn is-active' : 'watch-episode-btn'}
+                    disabled={confirming}
+                    onClick={() => setSelected((current) => (
+                      current.includes(index)
+                        ? current.filter((value) => value !== index)
+                        : [...current, index].sort((left, right) => left - right)
+                    ))}
+                  >
+                    {index + 1}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="watch-inline-actions">
+              <Button
+                type="button"
+                size="small"
+                variant="ghost"
+                disabled={confirming}
+                onClick={() => setSelected(allSelected ? [] : episodes!.map((_, index) => index))}
+              >
+                {allSelected ? t('取消全选') : t('全选')}
+              </Button>
+              <Button type="button" size="small" variant="ghost" disabled={confirming} onClick={() => setOpen(false)}>
+                {t('取消')}
+              </Button>
+              <Button
+                type="button"
+                size="small"
+                variant="primary"
+                disabled={!selected.length || confirming}
+                onClick={() => requestDownload(selected)}
+              >
+                <Download aria-hidden="true" />
+                {confirming ? t('正在提交') : t('下载所选')}
+              </Button>
+            </div>
           </div>
-          <div className="watch-episode-list" role="listbox" aria-multiselectable="true" aria-label={t('分集')}>
-            {episodes!.map((item, index) => {
-              const active = selected.includes(index)
-              const label = item.name?.trim() || t('第 {n} 集', { n: index + 1 })
-              return (
-                <button
-                  key={`${item.id}:${index}`}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  title={label}
-                  className={active ? 'watch-episode-btn is-active' : 'watch-episode-btn'}
-                  disabled={download.isPending}
-                  onClick={() => setSelected((current) => (
-                    current.includes(index)
-                      ? current.filter((value) => value !== index)
-                      : [...current, index].sort((left, right) => left - right)
-                  ))}
-                >
-                  {index + 1}
-                </button>
-              )
-            })}
-          </div>
-          <div className="watch-inline-actions">
-            <Button
-              type="button"
-              size="small"
-              variant="ghost"
-              disabled={download.isPending}
-              onClick={() => setSelected(allSelected ? [] : episodes!.map((_, index) => index))}
-            >
-              {allSelected ? t('取消全选') : t('全选')}
-            </Button>
-            <Button type="button" size="small" variant="ghost" disabled={download.isPending} onClick={() => setOpen(false)}>
-              {t('取消')}
-            </Button>
-            <Button
-              type="button"
-              size="small"
-              variant="primary"
-              disabled={!selected.length || download.isPending}
-              onClick={() => download.mutate(selected)}
-            >
-              <Download aria-hidden="true" />
-              {download.isPending ? t('正在提交') : t('下载所选')}
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+      {dialog}
+    </>
   )
 }
 
@@ -246,13 +295,27 @@ function SiteResults({ site, query }: { site: WatchSite; query: string }) {
   if (order) entries.sort((a, b) => (order === 'desc' ? -1 : 1) * a.code.localeCompare(b.code, undefined, { numeric: true }))
   const selectableIds = entries.filter(entry => entry.code).map(entry => entry.url)
   const submit = useSubmitSelection(site.id)
+  const { libraryId, setLibraryId, contentType, setContentType, primaryId, targetReady } = useDownloadTarget()
+  const [pendingBulk, setPendingBulk] = useState(false)
   const bulk = useMutation({
-    mutationFn: () => submit({ action: 'download', items: allEntries.filter(entry => selection.selected.has(entry.url))
-      .map(entry => ({ code: entry.code, variant: downloadVariant(entry) })) }),
-    onSuccess: id => { selection.finish(); toast.push(`${t('已提交')} · ${id.slice(0, 8)}`, 'success') },
+    mutationFn: () => {
+      const effectiveLibraryId = libraryId || (contentType ? '' : primaryId)
+      return submit({
+        action: 'download',
+        items: allEntries.filter(entry => selection.selected.has(entry.url))
+          .map(entry => ({ code: entry.code, variant: downloadVariant(entry) })),
+        ...(effectiveLibraryId ? { libraryId: effectiveLibraryId } : {}),
+        ...(contentType && !libraryId ? { contentType } : {}),
+      })
+    },
+    onSuccess: id => {
+      setPendingBulk(false)
+      selection.finish()
+      toast.push(`${t('已提交')} · ${id.slice(0, 8)}`, 'success')
+    },
     onError: (error: Error) => toast.push(error.message, 'error'),
   })
-  return <section className="watch-site-results" aria-label={site.name}>
+  return <section className="watch-site-results" aria-label={site.name}> aria-label={site.name}>
     <header className="watch-section-heading"><h2>{site.name}</h2><div className="watch-inline-actions"><span className="watch-help">{t('已加载 {count} 个作品', { count: allEntries.length })}</span><Button type="button" size="small" disabled={result.isFetching} onClick={() => void result.refetch()}><RefreshCw aria-hidden="true" />{t('刷新')}</Button></div></header>
     <fieldset className="web-site-filters"><legend>{t('筛选当前站点已加载作品')}</legend>
       {sections.length && !query ? (
@@ -262,10 +325,30 @@ function SiteResults({ site, query }: { site: WatchSite; query: string }) {
       <label>{t('版本')}<select aria-label={t('版本')} value={edition} onChange={event => filter('edition', event.target.value)}><option value="">{t('全部')}</option>{['原片', '中文字幕', '无码', '无码流出', '英文字幕'].map(value => <option key={value} value={value}>{editionLabel(value)}</option>)}</select></label>
       <label>{t('排序')}<select aria-label={t('排序')} value={order} onChange={event => filter('order', event.target.value)}><option value="">{t('站点默认')}</option><option value="asc">{t('番号升序')}</option><option value="desc">{t('番号降序')}</option></select></label>
     </fieldset>
-    <SelectionTools selection={selection} ids={selectableIds} busy={bulk.isPending} exitAction="cancel">
-      <Button type="button" size="small" disabled={!selection.selected.size || bulk.isPending} onClick={() => bulk.mutate()}><Download aria-hidden="true" />{t('下载所选')}</Button>
+        <SelectionTools selection={selection} ids={selectableIds} busy={bulk.isPending} exitAction="cancel">
+      <Button type="button" size="small" disabled={!selection.selected.size || bulk.isPending} onClick={() => setPendingBulk(true)}><Download aria-hidden="true" />{t('下载所选')}</Button>
     </SelectionTools>
     <SelectionBatches scope={site.id} />
+    <DownloadConfirmDialog
+      open={pendingBulk}
+      title={t('下载确认')}
+      summary={t('已选 {count} 部作品', { count: selection.selected.size })}
+      libraryId={libraryId}
+      contentType={contentType}
+      pathMode="web"
+      confirming={bulk.isPending}
+      confirmReady={targetReady}
+      confirmLabel={t('开始 Web 下载')}
+      onLibraryIdChange={setLibraryId}
+      onContentTypeChange={setContentType}
+      onConfirm={() => {
+        if (!targetReady || !selection.selected.size) return
+        bulk.mutate()
+      }}
+      onClose={() => {
+        if (!bulk.isPending) setPendingBulk(false)
+      }}
+    />
     {result.isPending ? <SkeletonRows count={2} /> : entries.length ? <div className="watch-grid">{entries.map(entry => <div key={entry.url} className="selection-poster"><SelectionCheck selection={selection} id={entry.url} name={entry.title} disabled={!entry.code || bulk.isPending} /><EntryCard entry={entry} sourceName={site.name} query={query} /></div>)}</div> : <p className="watch-empty-line">{t('没有符合条件的作品，可调整筛选或继续加载。')}</p>}
     {result.isError ? <InlineNotice tone="warning">{result.error.message} <Button type="button" onClick={() => void (result.isFetchNextPageError ? result.fetchNextPage() : result.refetch())}>{t('重试此站点')}</Button></InlineNotice> : null}
     {result.hasNextPage ? <AutoLoad enabled={!result.isError} loading={result.isFetching} onLoad={() => void result.fetchNextPage()} /> : null}
