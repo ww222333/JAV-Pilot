@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.95
+ARG PT_VERSION=0.3.16-pt.96
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -20,6 +20,7 @@ COPY jav_pilot/cli.py /app/jav_pilot/cli.py
 COPY jav_pilot/net/http_client.py /app/jav_pilot/net/http_client.py
 COPY jav_pilot/net/network_guard.py /app/jav_pilot/net/network_guard.py
 COPY jav_pilot/core/diagnostic_log.py /app/jav_pilot/core/diagnostic_log.py
+COPY jav_pilot/core/catalog_code.py /app/jav_pilot/core/catalog_code.py
 COPY jav_pilot/api/handler.py /app/jav_pilot/api/handler.py
 COPY jav_pilot/api/static_files.py /app/jav_pilot/api/static_files.py
 COPY jav_pilot/api/routes/meta_catalog.py /app/jav_pilot/api/routes/meta_catalog.py
@@ -86,16 +87,23 @@ COPY jav_pilot/torrent/pt_import.py /app/jav_pilot/torrent/pt_import.py
 COPY jav_pilot/watching/catalog.py /app/jav_pilot/watching/catalog.py
 COPY jav_pilot/watching/javday.py /app/jav_pilot/watching/javday.py
 COPY jav_pilot/watching/manju.py /app/jav_pilot/watching/manju.py
+COPY jav_pilot/watching/playback.py /app/jav_pilot/watching/playback.py
 COPY jav_pilot/watching/previews.py /app/jav_pilot/watching/previews.py
+COPY jav_pilot/library/archive.py /app/jav_pilot/library/archive.py
 COPY jav_pilot/library/worker.py /app/jav_pilot/library/worker.py
+COPY jav_pilot/web_download/cleanup.py /app/jav_pilot/web_download/cleanup.py
 COPY jav_pilot/web_download/config.py /app/jav_pilot/web_download/config.py
+COPY jav_pilot/web_download/hls.py /app/jav_pilot/web_download/hls.py
 COPY jav_pilot/web_download/job_schema.py /app/jav_pilot/web_download/job_schema.py
 COPY jav_pilot/web_download/job_store.py /app/jav_pilot/web_download/job_store.py
 COPY jav_pilot/web_download/jobs.py /app/jav_pilot/web_download/jobs.py
 COPY jav_pilot/web_download/manager.py /app/jav_pilot/web_download/manager.py
 COPY jav_pilot/web_download/media.py /app/jav_pilot/web_download/media.py
+COPY jav_pilot/web_download/progressive.py /app/jav_pilot/web_download/progressive.py
 COPY jav_pilot/web_download/providers.py /app/jav_pilot/web_download/providers.py
+COPY jav_pilot/web_download/resume.py /app/jav_pilot/web_download/resume.py
 COPY jav_pilot/web_download/runner.py /app/jav_pilot/web_download/runner.py
+COPY jav_pilot/web_download/worker_files.py /app/jav_pilot/web_download/worker_files.py
 COPY jav_pilot/web_download/worker_task.py /app/jav_pilot/web_download/worker_task.py
 COPY jav_pilot/maintenance/archive_migration.py /app/jav_pilot/maintenance/archive_migration.py
 
