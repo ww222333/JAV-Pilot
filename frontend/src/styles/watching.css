@@ -57,11 +57,12 @@
 .watch-episode-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .watch-episode-heading strong { font-size: 14px; }
 .watch-episode-heading span { color: var(--muted); font-size: 13px; }
-.watch-episode-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.watch-episode-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 8px; }
 .watch-episode-btn {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 34px; max-width: 100%;
-  padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-control);
-  background: var(--control, var(--bg)); color: var(--ink); font-size: 13px; line-height: 1.2; cursor: pointer; text-align: center;
+  display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 34px;
+  padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-control);
+  background: var(--control, var(--bg)); color: var(--ink); font-size: 13px; line-height: 1.2; cursor: pointer;
+  text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .watch-episode-btn:hover { border-color: var(--primary); color: var(--primary); }
 .watch-episode-btn.is-active { border-color: var(--primary); background: var(--primary); color: var(--primary-ink, #fff); }

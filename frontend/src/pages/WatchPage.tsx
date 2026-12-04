@@ -152,7 +152,7 @@ function DownloadWork({ entry }: { entry: WatchEntry }) {
                       : [...current, index].sort((left, right) => left - right)
                   ))}
                 >
-                  {episodes!.length > 24 ? String(index + 1) : label}
+                  {index + 1}
                 </button>
               )
             })}

@@ -28,7 +28,8 @@ export function WatchPlayer({ entry }: { entry: WatchEntry }) {
   const [saveError, setSaveError] = useState(false)
   const episodes = entry.episodes?.length ? entry.episodes : null
   const episodeIndex = episodes ? Math.min(Math.max(episode, 0), episodes.length - 1) : 0
-  const episodeLabel = episodes?.[episodeIndex]?.name || ''
+  const episodeTitle = episodes?.[episodeIndex]?.name?.trim() || ''
+  const episodeLabel = episodes ? t('第 {n} 集', { n: episodeIndex + 1 }) : ''
 
   useEffect(() => {
     setEpisode(0)
@@ -165,27 +166,31 @@ export function WatchPlayer({ entry }: { entry: WatchEntry }) {
       <div className="watch-episode-panel" aria-label={t('选集')}>
         <div className="watch-episode-heading">
           <strong>{t('选集')}</strong>
-          <span>{episodeLabel}</span>
+          <span title={episodeTitle || undefined}>{episodeLabel}</span>
         </div>
         <div className="watch-episode-list" role="listbox" aria-label={t('选集')}>
-          {episodes.map((item, index) => (
-            <button
-              key={`${item.id}:${item.name}`}
-              type="button"
-              role="option"
-              aria-selected={index === episodeIndex}
-              className={index === episodeIndex ? 'watch-episode-btn is-active' : 'watch-episode-btn'}
-              disabled={status !== '' && index === episodeIndex}
-              onClick={() => {
-                if (index === episodeIndex) return
-                resume.current = 0
-                setEpisode(index)
-                setAttempt((value) => value + 1)
-              }}
-            >
-              {item.name}
-            </button>
-          ))}
+          {episodes.map((item, index) => {
+            const title = item.name?.trim() || t('第 {n} 集', { n: index + 1 })
+            return (
+              <button
+                key={`${item.id}:${index}`}
+                type="button"
+                role="option"
+                aria-selected={index === episodeIndex}
+                title={title}
+                className={index === episodeIndex ? 'watch-episode-btn is-active' : 'watch-episode-btn'}
+                disabled={status !== '' && index === episodeIndex}
+                onClick={() => {
+                  if (index === episodeIndex) return
+                  resume.current = 0
+                  setEpisode(index)
+                  setAttempt((value) => value + 1)
+                }}
+              >
+                {index + 1}
+              </button>
+            )
+          })}
         </div>
       </div>
     ) : null}
