@@ -121,6 +121,8 @@ const SERVICE_MESSAGE_LABELS: Array<[RegExp, string]> = [
   [/^web downloads are unavailable in maintenance mode$/i, t('维护模式下暂停 Web 下载')],
   [/^web download storage is unavailable$/i, t('Web 下载存储暂不可用，请检查下载目录')],
   [/^web download staging path is unsafe$/i, t('Web 下载暂存目录不安全，请检查配置')],
+  [/^web download artifacts could not be cleaned; retry removal$/i, t('无法清理该任务的检查点或残留文件，请稍后重试删除')],
+  [/^web download checkpoint could not be discarded$/i, t('无法清理旧检查点，请稍后重试从头开始')],
   [/^resource search storage is unavailable$/i, t('资源搜索记录暂时无法读取')],
   [/^resource search (?:source|site configuration) is (?:unavailable|invalid)$/i, t('资源站点未启用或配置无效')],
   [/^resource search revision changed$/i, t('搜索结果已更新，请重新选择后再提交')],

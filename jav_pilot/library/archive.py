@@ -21,7 +21,8 @@ _NUMERIC_SERIAL_RE = re.compile(
     r"^(?P<category>[A-Z0-9]+(?:[-._][A-Z0-9]+)*?)(?:[-._]\d{2,9})+$"
 )
 _PREFIXED_SERIAL_RE = re.compile(
-    r"^(?P<category>[A-Z0-9]+(?:[-._][A-Z0-9]+)*)[-._][A-Z]{1,4}\d{2,9}$"
+    # Trailing letter+digits covers manju episode codes such as HGAI117-E2.
+    r"^(?P<category>[A-Z0-9]+(?:[-._][A-Z0-9]+)*)[-._][A-Z]{1,4}\d{1,9}$"
 )
 _CATEGORY_RE = re.compile(r"^[A-Z0-9]+(?:-[A-Z0-9]+)*$")
 _COMPONENT_SEPARATOR_RE = re.compile(r"[\s_]+")

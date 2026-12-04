@@ -248,6 +248,10 @@ def _cleanup_job_paths(
     if staging is None or library is None:
         return False
 
+    concrete_archive_paths = tuple(
+        value for value in archive_paths if value not in (None, "")
+    )
+    layout = None
     try:
         layout = plan_archive_layout(
             code=display_code,
@@ -257,8 +261,11 @@ def _cleanup_job_paths(
             suffix=".mp4",
         )
     except ValueError:
-        return False
-    planned_path = library.joinpath(*layout.relative_directory.parts)
+        # Failed jobs may use episode codes that never published an archive.
+        # Still remove the staging directory so the queue record can be deleted.
+        if concrete_archive_paths:
+            return False
+
     cleanup_targets: dict[str, tuple[Path, set[str]]] = {}
 
     def add_cleanup_target(directory: Path, target_name: str) -> None:
@@ -269,17 +276,17 @@ def _cleanup_job_paths(
         else:
             current[1].add(target_name)
 
-    # The worker publishes to the provisional layout name, or to its
-    # job-scoped collision name when that file already exists.
-    planned_name = PurePosixPath(layout.filename)
-    add_cleanup_target(planned_path, layout.filename)
-    add_cleanup_target(
-        planned_path,
-        f"{planned_name.stem}-{clean_job_id[:8]}{planned_name.suffix}",
-    )
-    for value in archive_paths:
-        if value in (None, ""):
-            continue
+    if layout is not None:
+        planned_path = library.joinpath(*layout.relative_directory.parts)
+        # The worker publishes to the provisional layout name, or to its
+        # job-scoped collision name when that file already exists.
+        planned_name = PurePosixPath(layout.filename)
+        add_cleanup_target(planned_path, layout.filename)
+        add_cleanup_target(
+            planned_path,
+            f"{planned_name.stem}-{clean_job_id[:8]}{planned_name.suffix}",
+        )
+    for value in concrete_archive_paths:
         try:
             relative_path = PurePosixPath(validate_relative_output_path(value))
             relative = relative_path.parent
@@ -331,6 +338,8 @@ def _cleanup_job_paths(
     if job_path.exists() or path_is_linklike(job_path):
         return False
 
+    if not cleanup_targets:
+        return True
     return all(
         _cleanup_archive_directory(
             path,
