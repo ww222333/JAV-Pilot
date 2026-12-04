@@ -15,6 +15,18 @@ import { moveOrganizerRule, summarizeRule } from '../lib/organizer'
 import type { AppSettings, OrganizerRule } from '../types'
 import { t } from '../lib/i18n'
 
+type TransferMode = AppSettings['organizer']['transfer']['qb']
+
+const TRANSFER_MODE_OPTIONS: ReadonlyArray<{ value: TransferMode; label: string }> = [
+  { value: 'hardlink', label: '硬链接（保留源文件做种）' },
+  { value: 'move', label: '移动' },
+  { value: 'copy', label: '复制' },
+]
+
+function transferMode(value: string | undefined, fallback: TransferMode): TransferMode {
+  return value === 'hardlink' || value === 'move' || value === 'copy' ? value : fallback
+}
+
 function newRule(index: number): OrganizerRule {
   return {
     id: `rule-${Date.now().toString(36)}-${index}`,
@@ -222,7 +234,7 @@ export function OrganizerPage() {
       <InlineNotice tone="info">
         <strong>{t('整理做什么')}</strong>
         <span>
-          {t('通过搜索页加入 qBittorrent 的作品会先下载到 JAV 暂存目录，完成后自动移入媒体库并补全元数据。 大多数情况下只需打开“启用自动整理”；只有想把不同作品放进不同子文件夹或加上不同标签时，才需要添加规则。 规则从上到下依次匹配，第一条命中的生效，都不命中时使用暂存根目录。')}
+          {t('通过搜索页加入 qBittorrent 的作品会先下载到 JAV 暂存目录，完成后按所选入库方式写入媒体库并补全元数据。默认硬链接可继续做种。大多数情况下只需打开“启用自动整理”；只有想把不同作品放进不同子文件夹或加上不同标签时，才需要添加规则。规则从上到下依次匹配，第一条命中的生效，都不命中时使用暂存根目录。')}
         </span>
       </InlineNotice>
       </AdaptiveDisclosure>
@@ -257,6 +269,60 @@ export function OrganizerPage() {
             <Plus aria-hidden="true" />
             {t('添加规则')}
           </Button>
+        </div>
+
+        <div className="organizer-transfer" aria-label={t('入库方式')}>
+          <Field label={t('qBittorrent 入库')}>
+            <select
+              value={transferMode(draft.organizer.transfer?.qb, 'hardlink')}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  organizer: {
+                    ...draft.organizer,
+                    transfer: {
+                      qb: transferMode(event.target.value, 'hardlink'),
+                      web: transferMode(draft.organizer.transfer?.web, 'move'),
+                    },
+                  },
+                })
+              }
+            >
+              {TRANSFER_MODE_OPTIONS.map((option) => (
+                <option value={option.value} key={`qb-${option.value}`}>
+                  {t(option.label)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t('Web 下载入库')}>
+            <select
+              value={transferMode(draft.organizer.transfer?.web, 'move')}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  organizer: {
+                    ...draft.organizer,
+                    transfer: {
+                      qb: transferMode(draft.organizer.transfer?.qb, 'hardlink'),
+                      web: transferMode(event.target.value, 'move'),
+                    },
+                  },
+                })
+              }
+            >
+              {TRANSFER_MODE_OPTIONS.map((option) => (
+                <option value={option.value} key={`web-${option.value}`}>
+                  {t(option.label)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <InlineNotice tone="info">
+            <span>
+              {t('硬链接要求暂存目录与媒体库在同一文件系统，并可继续做种；跨盘请改用移动或复制。Web 下载默认移动以回收下载缓存。')}
+            </span>
+          </InlineNotice>
         </div>
 
         {draft._config_error ? <InlineNotice tone="danger">{draft._config_error}</InlineNotice> : null}

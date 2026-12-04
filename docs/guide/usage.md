@@ -34,7 +34,9 @@
 - **Web API 地址**：qBittorrent 与 JAV Pilot 在同一台主机时填 `http://host.docker.internal:<WebUI 端口>`。不要填 `localhost`，在容器里它指向 JAV Pilot 自己。
 - **账号、密码**：qBittorrent WebUI 的登录信息。
 - **JAV 下载分类**：新任务都放进这个分类（默认 `jav`），自动整理也只处理这个分类。
-- **JAV 下载暂存目录、完成整理目录**：填 **qBittorrent 看到的路径**，不是宿主机路径。完成整理目录留空时不自动移动。
+- **JAV 下载暂存目录、完成整理目录**：填 **qBittorrent 看到的路径**，不是宿主机路径。完成整理目录留空时不自动入库。
+
+入库方式在「整理规则」页配置：qBittorrent 默认硬链接（同盘可继续做种），Web 下载默认移动。跨盘无法硬链接时改选移动或复制；细节见[配置说明](configuration.md#整理与命名)。
 
 同一个宿主机目录必须同时挂载给 qBittorrent 和 JAV Pilot。例如 qBittorrent 容器把宿主机的 `/volume1/downloads` 挂载为 `/downloads`、`/volume1/media` 挂载为 `/media`：
 
@@ -43,7 +45,7 @@
 | 下载暂存 | `/volume1/downloads/jav` | 暂存目录 `/downloads/jav` | `JAV_PILOT_QB_STAGING_HOST_PATH=/volume1/downloads/jav` |
 | 媒体库 | `/volume1/media/JAV` | 整理目录 `/media/JAV` | `JAV_PILOT_LIBRARY_HOST_PATH=/volume1/media/JAV` |
 
-qBittorrent 直接安装在宿主机上时，“设置”中填写的就是宿主机目录本身；“应用内媒体库挂载”保持 `/media/JAV`。修改 `.env` 后执行 `docker compose up -d` 生效。
+硬链接要求暂存与媒体库落在同一文件系统（同一宿主机卷或同一挂载）。qBittorrent 直接安装在宿主机上时，“设置”中填写的就是宿主机目录本身；“应用内媒体库挂载”保持 `/media/JAV`。修改 `.env` 后执行 `docker compose up -d` 生效。
 
 ## 3. 搜索并下载
 

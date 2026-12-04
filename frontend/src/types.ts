@@ -303,6 +303,10 @@ export interface AppSettings {
   organizer: {
     enabled: boolean
     mode: 'qbittorrent'
+    transfer: {
+      qb: 'hardlink' | 'move' | 'copy'
+      web: 'hardlink' | 'move' | 'copy'
+    }
     rules: OrganizerRule[]
   }
   _config_error?: string

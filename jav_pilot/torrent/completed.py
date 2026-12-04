@@ -25,6 +25,14 @@ from .qbittorrent import (
 )
 from ..library.archive import archive_category
 from ..library.models import VIDEO_SUFFIXES
+from ..library.transfer import (
+    DEFAULT_QB_TRANSFER_MODE,
+    TransferError,
+    TransferMode,
+    normalize_transfer_mode,
+    transfer_file,
+    transfer_tree,
+)
 from ..config.qb_paths import (
     QbPathError,
     is_at_or_below,
@@ -159,10 +167,12 @@ def organize_completed_downloads(
     duration_probe: DurationProbe | None = None,
     file_remover: FileRemover | None = None,
     reviewed_hashes: set[str] | None = None,
+    transfer_mode: TransferMode | None = None,
 ) -> RelocationResult:
     from dataclasses import replace
 
     profiles = list(config.libraries) if config.libraries else [config.primary()]
+    mode = transfer_mode or _qb_transfer_mode()
     moved: list[str] = []
     failed: dict[str, str] = {}
     renamed: list[str] = []
@@ -190,6 +200,7 @@ def organize_completed_downloads(
             duration_probe=duration_probe,
             file_remover=file_remover,
             reviewed_hashes=reviewed_hashes,
+            transfer_mode=mode,
         )
         moved.extend(result.moved)
         failed.update(result.failed)
@@ -216,6 +227,7 @@ def _organize_completed_downloads_one(
     duration_probe: DurationProbe | None = None,
     file_remover: FileRemover | None = None,
     reviewed_hashes: set[str] | None = None,
+    transfer_mode: TransferMode = DEFAULT_QB_TRANSFER_MODE,
 ) -> RelocationResult:
     category = str(config.category or "").strip()
     if not category:
@@ -288,6 +300,7 @@ def _organize_completed_downloads_one(
                 continue
             if (
                 in_library
+                and transfer_mode == "move"
                 and reviewed_hashes is not None
                 and info_hash in reviewed_hashes
                 and _snapshot_has_canonical_archive_location(snapshot, library)
@@ -311,16 +324,42 @@ def _organize_completed_downloads_one(
                     or "qBittorrent file organization state has not settled"
                 )
             target_location = _archive_qb_location(library, prepared)
-            if in_library and current == target_location:
-                if reviewed_hashes is not None and prepared.reviewed:
-                    reviewed_hashes.add(info_hash)
-                skipped += 1
-                continue
-            guard = _refresh_task_guard(client, info_hash, prepared.guard)
-            _require_free_archive_targets(guard, target_location, resolve_path)
-            client.set_location((info_hash,), target_location.as_posix())
+            if transfer_mode == "move":
+                if in_library and current == target_location:
+                    if reviewed_hashes is not None and prepared.reviewed:
+                        reviewed_hashes.add(info_hash)
+                    skipped += 1
+                    continue
+                guard = _refresh_task_guard(client, info_hash, prepared.guard)
+                _require_free_archive_targets(guard, target_location, resolve_path)
+                client.set_location((info_hash,), target_location.as_posix())
+            else:
+                if _library_materialized(
+                    prepared,
+                    target_location,
+                    resolve_path,
+                    transfer_mode,
+                ):
+                    if reviewed_hashes is not None and prepared.reviewed:
+                        reviewed_hashes.add(info_hash)
+                    skipped += 1
+                    continue
+                guard = _refresh_task_guard(client, info_hash, prepared.guard)
+                _materialize_archive(
+                    guard,
+                    prepared,
+                    target_location,
+                    resolve_path,
+                    transfer_mode,
+                )
             moved.append(info_hash)
-        except (DownloaderError, CompletedDownloadError, QbPathError, OSError) as exc:
+        except (
+            DownloaderError,
+            CompletedDownloadError,
+            QbPathError,
+            TransferError,
+            OSError,
+        ) as exc:
             failed[info_hash or "<missing-hash>"] = _safe_organizer_error(exc)
 
     return RelocationResult(
@@ -843,6 +882,108 @@ def _archive_qb_location(
             "qBittorrent content directory does not match the catalog code"
         )
     return category_root
+
+
+def _qb_transfer_mode() -> TransferMode:
+    from ..config.settings import load_settings
+
+    settings = load_settings()
+    organizer = settings.get("organizer", {})
+    transfer = organizer.get("transfer", {}) if isinstance(organizer, dict) else {}
+    raw = transfer.get("qb") if isinstance(transfer, dict) else None
+    try:
+        return normalize_transfer_mode(raw, default=DEFAULT_QB_TRANSFER_MODE)
+    except TransferError as exc:
+        raise CompletedDownloadError(str(exc)) from exc
+
+
+def _archive_destination(
+    prepared: _PreparationResult,
+    target_location: PurePosixPath,
+    resolve_path: PathResolver,
+) -> Path:
+    guard = prepared.guard
+    code = prepared.archive_code
+    if guard is None or code is None:
+        raise CompletedDownloadError(
+            "qBittorrent task has no trusted catalog code for archival"
+        )
+    source = resolve_path(PurePosixPath(guard.content_path))
+    if prepared.content_is_file:
+        return resolve_path(target_location) / source.name
+    return resolve_path(target_location / code)
+
+
+def _library_materialized(
+    prepared: _PreparationResult,
+    target_location: PurePosixPath,
+    resolve_path: PathResolver,
+    mode: TransferMode,
+) -> bool:
+    guard = prepared.guard
+    if guard is None:
+        return False
+    source = resolve_path(PurePosixPath(guard.content_path))
+    destination = _archive_destination(prepared, target_location, resolve_path)
+    if not destination.exists() or destination.is_symlink():
+        return False
+    if prepared.content_is_file:
+        if not destination.is_file() or not source.is_file():
+            return False
+        if mode == "hardlink":
+            source_stat = source.stat()
+            dest_stat = destination.stat()
+            return (
+                source_stat.st_dev == dest_stat.st_dev
+                and source_stat.st_ino == dest_stat.st_ino
+            )
+        return destination.stat().st_size == source.stat().st_size
+    if not destination.is_dir() or not source.is_dir():
+        return False
+    if mode != "hardlink":
+        return True
+    for root, _dirnames, filenames in os.walk(source, followlinks=False):
+        root_path = Path(root)
+        relative = root_path.relative_to(source)
+        target_root = (
+            destination.joinpath(*relative.parts) if relative.parts else destination
+        )
+        for name in filenames:
+            left = root_path / name
+            right = target_root / name
+            if not right.is_file() or right.is_symlink():
+                return False
+            left_stat = left.stat()
+            right_stat = right.stat()
+            if (
+                left_stat.st_dev != right_stat.st_dev
+                or left_stat.st_ino != right_stat.st_ino
+            ):
+                return False
+    return True
+
+
+def _materialize_archive(
+    guard: _TaskGuard,
+    prepared: _PreparationResult,
+    target_location: PurePosixPath,
+    resolve_path: PathResolver,
+    mode: TransferMode,
+) -> None:
+    source = resolve_path(PurePosixPath(guard.content_path))
+    destination = _archive_destination(prepared, target_location, resolve_path)
+    if destination.exists() or destination.is_symlink():
+        if _library_materialized(prepared, target_location, resolve_path, mode):
+            return
+        raise CompletedDownloadError("archive target is already occupied")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if prepared.content_is_file:
+            transfer_file(source, destination, mode)
+        else:
+            transfer_tree(source, destination, mode)
+    except TransferError as exc:
+        raise CompletedDownloadError(str(exc)) from exc
 
 
 def _snapshot_has_canonical_archive_location(

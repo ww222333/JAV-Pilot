@@ -10,6 +10,14 @@ from pathlib import Path, PurePosixPath
 from typing import Callable
 
 from ..library.archive import ArchiveLayout, plan_archive_layout
+from ..library.transfer import (
+    DEFAULT_WEB_TRANSFER_MODE,
+    TransferError,
+    TransferMode,
+    normalize_transfer_mode,
+    same_filesystem,
+    transfer_file,
+)
 from .artifacts import replacement_artifact_name
 from .variant import DEFAULT_WEB_DOWNLOAD_VARIANT, normalize_web_download_variant
 from ..core.storage import fsync_directory
@@ -155,14 +163,16 @@ def archive_video(
     replace_target: _ArchiveTarget | None = None,
     variant: object = DEFAULT_WEB_DOWNLOAD_VARIANT,
     on_publish: Callable[[], None] | None = None,
+    transfer_mode: TransferMode | None = None,
 ) -> Path:
-    """Copy ``source`` into the library and atomically publish it.
+    """Place ``source`` into the library and atomically publish it.
 
-    ``on_publish`` runs once the staged copy is durable and immediately before
+    ``on_publish`` runs once the staged payload is durable and immediately before
     the first library rename; from then on the caller must let the
     publication and its rollback run to completion instead of cancelling.
     """
 
+    mode = transfer_mode or _web_transfer_mode()
     suffix = (
         source.suffix.lower() if source.suffix.lower() in VIDEO_SUFFIXES else ".mp4"
     )
@@ -193,7 +203,6 @@ def archive_video(
     _recover_archive_replacement(target, library_root, job_id)
 
     total = source.stat().st_size
-    copied = 0
     published = False
     old_backed_up = False
     emitter.progress(
@@ -204,24 +213,18 @@ def archive_video(
         force=True,
     )
     try:
-        with source.open("rb") as reader, temporary.open("xb") as writer:
-            while True:
-                raise_if_cancelled(cancel_event)
-                chunk = reader.read(COPY_CHUNK_BYTES)
-                if not chunk:
-                    break
-                writer.write(chunk)
-                copied += len(chunk)
-                fraction = copied / total if total else 1.0
-                emitter.progress(
-                    status="archiving",
-                    progress=96.0 + (3.0 * min(fraction, 1.0)),
-                    downloaded_bytes=copied,
-                    total_bytes=total,
-                )
-            writer.flush()
-            os.fsync(writer.fileno())
-        if copied != total:
+        raise_if_cancelled(cancel_event)
+        _stage_archive_payload(
+            source,
+            temporary,
+            mode,
+            emitter=emitter,
+            cancel_event=cancel_event,
+            total_bytes=total,
+        )
+        if not temporary.is_file() or temporary.is_symlink():
+            raise WebDownloadWorkerError("archived media staging failed")
+        if temporary.stat().st_size != total:
             raise WebDownloadWorkerError("archived media size did not match source")
         os.chmod(temporary, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH)
         if on_publish is not None:
@@ -242,6 +245,14 @@ def archive_video(
         os.replace(temporary, target)
         published = True
         fsync_directory(target_dir)
+        if mode == "move" and source.exists() and source.is_file():
+            # Cross-device move stages via copy; remove the download once published.
+            try:
+                source.unlink()
+            except OSError as exc:
+                raise WebDownloadWorkerError(
+                    "archived media but could not remove the download source"
+                ) from exc
         if old_backed_up:
             try:
                 backup.unlink()
@@ -287,6 +298,83 @@ def archive_video(
             except OSError:
                 pass
         raise
+
+
+def _web_transfer_mode() -> TransferMode:
+    from ..config.settings import load_settings
+
+    settings = load_settings()
+    organizer = settings.get("organizer", {})
+    transfer = organizer.get("transfer", {}) if isinstance(organizer, dict) else {}
+    raw = transfer.get("web") if isinstance(transfer, dict) else None
+    try:
+        return normalize_transfer_mode(raw, default=DEFAULT_WEB_TRANSFER_MODE)
+    except TransferError as exc:
+        raise WebDownloadWorkerError(str(exc)) from exc
+
+
+def _stage_archive_payload(
+    source: Path,
+    temporary: Path,
+    mode: TransferMode,
+    *,
+    emitter: JsonEventEmitter,
+    cancel_event: threading.Event,
+    total_bytes: int,
+) -> None:
+    """Stage bytes at ``temporary`` according to ``mode`` before atomic publish."""
+
+    try:
+        if mode == "hardlink":
+            transfer_file(source, temporary, "hardlink")
+            emitter.progress(
+                status="archiving",
+                progress=99.0,
+                downloaded_bytes=total_bytes,
+                total_bytes=total_bytes,
+                force=True,
+            )
+            return
+        if mode == "move" and same_filesystem(source, temporary.parent):
+            transfer_file(source, temporary, "move")
+            emitter.progress(
+                status="archiving",
+                progress=99.0,
+                downloaded_bytes=total_bytes,
+                total_bytes=total_bytes,
+                force=True,
+            )
+            return
+    except TransferError as exc:
+        raise WebDownloadWorkerError(str(exc)) from exc
+
+    copied = 0
+    try:
+        with source.open("rb") as reader, temporary.open("xb") as writer:
+            while True:
+                raise_if_cancelled(cancel_event)
+                chunk = reader.read(COPY_CHUNK_BYTES)
+                if not chunk:
+                    break
+                writer.write(chunk)
+                copied += len(chunk)
+                fraction = copied / total_bytes if total_bytes else 1.0
+                emitter.progress(
+                    status="archiving",
+                    progress=96.0 + (3.0 * min(fraction, 1.0)),
+                    downloaded_bytes=copied,
+                    total_bytes=total_bytes,
+                )
+            writer.flush()
+            os.fsync(writer.fileno())
+    except Exception:
+        if temporary.exists() and temporary.is_file() and not temporary.is_symlink():
+            temporary.unlink()
+        raise
+    if copied != total_bytes:
+        if temporary.exists() and temporary.is_file() and not temporary.is_symlink():
+            temporary.unlink()
+        raise WebDownloadWorkerError("archived media size did not match source")
 
 
 def _provisional_archive_layout(

@@ -34,7 +34,6 @@ class QbLibraryProfile:
     library_path: str
     app_library_path: str
     kind: str = DEFAULT_CONTENT_TYPE
-    web_download_path: str = ""
 
     def public_dict(self) -> dict[str, str]:
         return {
@@ -46,12 +45,7 @@ class QbLibraryProfile:
             "library_path": self.library_path,
             "app_library_path": self.app_library_path,
             "kind": self.kind,
-            "web_download_path": self.web_download_path,
         }
-
-    def effective_web_download_path(self) -> str:
-        """Archive root for Web jobs: dedicated path, else the in-app library."""
-        return (self.web_download_path or self.app_library_path or "").strip()
 
 
 def library_mount_root() -> str:
@@ -160,20 +154,6 @@ def normalize_library_profiles(
                     "app library path must be inside JAV_PILOT_LIBRARY_MOUNT_ROOT "
                     f"({mount}); use e.g. {mount.rstrip('/')}/日本"
                 )
-            if profile.web_download_path:
-                web = PurePosixPath(profile.web_download_path)
-                if not is_at_or_below(web, root):
-                    raise QbPathError(
-                        "web download path must be inside JAV_PILOT_LIBRARY_MOUNT_ROOT "
-                        f"({mount})"
-                    )
-        if profile.web_download_path:
-            validate_qb_library_mapping(
-                "",
-                profile.web_download_path,
-                expected_app_root=mount or None,
-                require_accessible=require_accessible,
-            )
     return profiles
 
 
@@ -200,8 +180,6 @@ def _normalize_one_profile(raw: object, index: int) -> QbLibraryProfile:
     app_library_path = normalize_qb_path(
         str(raw.get("app_library_path") or "").strip() or DEFAULT_QB_APP_LIBRARY_PATH
     )
-    web_raw = str(raw.get("web_download_path") or "").strip()
-    web_download_path = normalize_qb_path(web_raw) if web_raw else ""
     kind = normalize_content_type(raw.get("kind"))
     return QbLibraryProfile(
         id=library_id,
@@ -212,7 +190,6 @@ def _normalize_one_profile(raw: object, index: int) -> QbLibraryProfile:
         library_path=library_path,
         app_library_path=app_library_path,
         kind=kind,
-        web_download_path=web_download_path,
     )
 
 

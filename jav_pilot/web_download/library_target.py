@@ -42,9 +42,9 @@ def resolve_web_archive_target(
             profile = resolve_library(profiles, library_id=clean_id)
         except QbPathError as exc:
             raise ValueError(str(exc)) from exc
-        path = profile.effective_web_download_path()
+        path = str(profile.app_library_path or "").strip()
         if not path:
-            raise ValueError("web download path is not configured")
+            raise ValueError("media library path is not configured")
         return profile.id, path
 
     if not profiles:
@@ -53,7 +53,7 @@ def resolve_web_archive_target(
     matched = resolve_library_by_kind(profiles, clean_type)
     if matched is None:
         return "", ""
-    path = matched.effective_web_download_path()
+    path = str(matched.app_library_path or "").strip()
     if not path:
         return "", ""
     return matched.id, path

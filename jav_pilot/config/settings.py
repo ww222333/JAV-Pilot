@@ -46,6 +46,12 @@ from .workflow_defaults import (
     WorkflowDefaultsError,
     normalize_workflow_defaults,
 )
+from ..library.transfer import (
+    DEFAULT_QB_TRANSFER_MODE,
+    DEFAULT_WEB_TRANSFER_MODE,
+    TransferError,
+    normalize_transfer_mode,
+)
 
 _SETTINGS_LOCK = threading.RLock()
 SUPPORTED_SEARCH_PROFILES = SEARCH_PROFILES
@@ -226,6 +232,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "organizer": {
         "enabled": True,
         "mode": "qbittorrent",
+        "transfer": {
+            "qb": "hardlink",
+            "web": "move",
+        },
         "rules": [
             {
                 "id": "default-movie",
@@ -1795,11 +1805,31 @@ def _normalize_organizer(
     return {
         "enabled": bool(organizer.get("enabled", True)),
         "mode": _safe_choice(organizer.get("mode"), {"qbittorrent"}, "qbittorrent"),
+        "transfer": _normalize_organizer_transfer(organizer.get("transfer")),
         "rules": _migrate_builtin_organizer_rules(
             normalized_rules,
             migrate_builtin_destination=migrate_builtin_destination,
         ),
     }
+
+
+def _normalize_organizer_transfer(transfer: Any) -> dict[str, str]:
+    if transfer is None:
+        transfer = {}
+    if not isinstance(transfer, dict):
+        raise SettingsError("organizer.transfer must be an object")
+    try:
+        qb = normalize_transfer_mode(
+            transfer.get("qb"),
+            default=DEFAULT_QB_TRANSFER_MODE,
+        )
+        web = normalize_transfer_mode(
+            transfer.get("web"),
+            default=DEFAULT_WEB_TRANSFER_MODE,
+        )
+    except TransferError as exc:
+        raise SettingsError(str(exc)) from exc
+    return {"qb": qb, "web": web}
 
 
 def _normalize_organizer_rule(rule: Any) -> dict[str, Any]:

@@ -1,4 +1,4 @@
-﻿"""Ranking boards from JavDB, FANZA, FC2, MGStage, uncensored studios, JavMenu, Netflav and JAVDAY.
+"""Ranking boards from JavDB, FANZA, FC2, MGStage, uncensored studios, JavMenu, Netflav and JAVDAY.
 
 Every board is a fixed first-party list fetched through the app's proxy.
 List TTL comes from workflow_defaults.rankings.cache_seconds (default 30 minutes).
