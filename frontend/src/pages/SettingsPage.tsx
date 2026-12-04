@@ -24,6 +24,7 @@ interface QbLibraryForm {
   save_path: string
   library_path: string
   app_library_path: string
+  web_download_path: string
   kind: 'jav' | 'domestic' | 'tv'
 }
 
@@ -53,6 +54,7 @@ function emptyLibrary(index = 0, mountRoot = ''): QbLibraryForm {
       save_path: '/downloads/jav/日本',
       library_path: '',
       app_library_path: defaultAppLibraryPath(0, mountRoot),
+      web_download_path: '',
       kind: 'jav',
     }
   }
@@ -61,9 +63,10 @@ function emptyLibrary(index = 0, mountRoot = ''): QbLibraryForm {
     name: t('新媒体库'),
     category: `lib${index + 1}`,
     tags: 'jav-pilot',
-    save_path: `/downloads/jav/库${index + 1}`,
+    save_path: `/downloads/jav/${index + 1}`,
     library_path: '',
     app_library_path: defaultAppLibraryPath(index, mountRoot),
+    web_download_path: '',
     kind: 'jav',
   }
 }
@@ -121,6 +124,7 @@ export function SettingsPage() {
           save_path: item.save_path || `/downloads/jav/${item.name || '日本'}`,
           library_path: item.library_path || '',
           app_library_path: item.app_library_path || defaultAppLibraryPath(index, mountRoot),
+          web_download_path: item.web_download_path || '',
           kind: (item.kind === 'domestic' || item.kind === 'tv' ? item.kind : 'jav') as 'jav' | 'domestic' | 'tv',
         }))
       : [{
@@ -131,6 +135,7 @@ export function SettingsPage() {
           save_path: qb.save_path || '/downloads/jav/日本',
           library_path: qb.library_path || '',
           app_library_path: qb.app_library_path || fallbackApp,
+          web_download_path: '',
           kind: 'jav' as const,
         }]
     setQbForm((current) => ({
@@ -166,6 +171,7 @@ export function SettingsPage() {
           save_path: item.save_path.trim(),
           library_path: item.library_path.trim(),
           app_library_path: item.app_library_path.trim(),
+          web_download_path: item.web_download_path.trim(),
           kind: item.kind || 'jav',
         })),
       }),
@@ -437,6 +443,40 @@ export function SettingsPage() {
                             onPick={(path) => {
                               const libraries = qbForm.libraries.map((item, itemIndex) =>
                                 itemIndex === index ? { ...item, app_library_path: path } : item,
+                              )
+                              updateQbForm({ ...qbForm, libraries })
+                            }}
+                          />
+                        </div>
+                      </Field>
+                      <Field
+                        label={t('Web 下载目录')}
+                        hint={t('留空则用「应用内媒体库路径」；Web 下载会写入此目录')}
+                        className="field-span-2"
+                      >
+                        <div className="library-path-field">
+                          <input
+                            value={library.web_download_path}
+                            onChange={(event) => {
+                              const libraries = qbForm.libraries.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, web_download_path: event.target.value } : item,
+                              )
+                              updateQbForm({ ...qbForm, libraries })
+                            }}
+                            placeholder={
+                              library.app_library_path || (
+                                runtime.data?.config.qbittorrent?.library_mount_root
+                                  ? `${runtime.data.config.qbittorrent.library_mount_root}/...`
+                                  : '/media/JAV'
+                              )
+                            }
+                          />
+                          <LibraryPathPickerButton
+                            mountRoot={runtime.data?.config.qbittorrent?.library_mount_root || ''}
+                            value={library.web_download_path || library.app_library_path}
+                            onPick={(path) => {
+                              const libraries = qbForm.libraries.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, web_download_path: path } : item,
                               )
                               updateQbForm({ ...qbForm, libraries })
                             }}

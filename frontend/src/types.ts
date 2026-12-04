@@ -338,6 +338,8 @@ export interface QbLibraryProfile {
   save_path: string
   library_path: string
   app_library_path: string
+  /** Optional Web-download archive root; empty falls back to app_library_path. */
+  web_download_path?: string
   /** Content type routed for scrape/search defaults: jav / domestic / tv. */
   kind?: 'jav' | 'domestic' | 'tv'
 }

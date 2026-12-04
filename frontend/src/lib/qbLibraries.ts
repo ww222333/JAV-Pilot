@@ -19,6 +19,7 @@ export function useQbLibraries() {
           save_path: qb.save_path || '',
           library_path: qb.library_path || '',
           app_library_path: qb.app_library_path || '/media/JAV',
+          web_download_path: '',
           kind: 'jav',
         }]
       : []

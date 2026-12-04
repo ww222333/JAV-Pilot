@@ -162,6 +162,8 @@ const SERVICE_MESSAGE_LABELS: Array<[RegExp, string]> = [
   [/^qBittorrent did not accept the magnet$/i, t('qBittorrent 拒绝了该磁链')],
   [/^no media libraries are configured$/i, t('尚未配置媒体库')],
   [/^request failed$/i, t('请求失败')],
+  [/^web download path is not configured$/i, t('所选媒体库未配置 Web 下载目录')],
+  [/^web download path must be inside JAV_PILOT_LIBRARY_MOUNT_ROOT/i, t('Web 下载目录必须位于挂载根下')],
 ]
 
 

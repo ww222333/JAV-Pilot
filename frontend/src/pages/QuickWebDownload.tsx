@@ -26,7 +26,7 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
   const toast = useToast()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { libraryId, setLibraryId, contentType, setContentType, targetReady } = useDownloadTarget()
+  const { libraryId, setLibraryId, contentType, setContentType, primaryId, targetReady } = useDownloadTarget()
   const [state, setState] = useState<QuickState>({ phase: 'idle' })
   const idempotencyKey = useRef('')
 
@@ -34,8 +34,9 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
     setState({ phase: 'adding' })
     idempotencyKey.current ||= createWebDownloadIntentKey()
     try {
+      const effectiveLibraryId = libraryId || (contentType ? '' : primaryId)
       await api.addWebDownload(code, idempotencyKey.current, {
-        ...(libraryId ? { libraryId } : {}),
+        ...(effectiveLibraryId ? { libraryId: effectiveLibraryId } : {}),
         ...(contentType && !libraryId ? { contentType } : {}),
       })
       setState({ phase: 'added' })
@@ -101,6 +102,7 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
         summary={code}
         libraryId={libraryId}
         contentType={contentType}
+        pathMode="web"
         confirming={busy}
         confirmReady={targetReady}
         confirmLabel={t('开始 Web 下载')}

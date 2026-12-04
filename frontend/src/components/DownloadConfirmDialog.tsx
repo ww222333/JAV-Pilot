@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   DownloadTargetSelect,
   type DownloadContentType,
+  type DownloadPathMode,
 } from './DownloadTargetSelect'
 import { Button, IconButton } from './ui'
 import { t } from '../lib/i18n'
@@ -21,6 +22,7 @@ export function DownloadConfirmDialog({
   confirming = false,
   confirmReady = true,
   confirmLabel,
+  pathMode = 'bt',
   onLibraryIdChange,
   onContentTypeChange,
   onConfirm,
@@ -35,6 +37,7 @@ export function DownloadConfirmDialog({
   /** False while target libraries are still loading or otherwise unsafe to submit. */
   confirmReady?: boolean
   confirmLabel?: string
+  pathMode?: DownloadPathMode
   onLibraryIdChange: (libraryId: string) => void
   onContentTypeChange: (contentType: DownloadContentType) => void
   onConfirm: () => void
@@ -82,6 +85,7 @@ export function DownloadConfirmDialog({
       <DownloadTargetSelect
         libraryId={libraryId}
         contentType={contentType}
+        pathMode={pathMode}
         onLibraryIdChange={onLibraryIdChange}
         onContentTypeChange={onContentTypeChange}
       />

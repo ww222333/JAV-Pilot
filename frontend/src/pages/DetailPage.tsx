@@ -632,7 +632,7 @@ export function DetailPage() {
   const startWebDownload = useMutation({
     mutationFn: ({ code, idempotencyKey }: { code: string; idempotencyKey: string }) => (
       api.addWebDownload(code, idempotencyKey, {
-        ...(libraryId ? { libraryId } : {}),
+        ...((libraryId || (contentType ? '' : primaryId)) ? { libraryId: libraryId || primaryId } : {}),
         ...(contentType && !libraryId ? { contentType } : {}),
       })
     ),
@@ -1514,6 +1514,7 @@ export function DetailPage() {
         summary={canonicalCode || displayCode}
         libraryId={libraryId}
         contentType={contentType}
+        pathMode="web"
         confirming={startWebDownload.isPending || checkingWebHistory}
         confirmReady={targetReady}
         confirmLabel={t('开始 Web 下载')}

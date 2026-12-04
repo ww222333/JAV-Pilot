@@ -17,6 +17,7 @@ def _profile(
     *,
     kind: str,
     app_library_path: str,
+    web_download_path: str = "",
 ) -> QbLibraryProfile:
     return QbLibraryProfile(
         id=profile_id,
@@ -27,6 +28,7 @@ def _profile(
         library_path="",
         app_library_path=app_library_path,
         kind=kind,
+        web_download_path=web_download_path,
     )
 
 
@@ -104,3 +106,20 @@ def test_effective_job_library_root(
 ) -> None:
     root = effective_job_library_root({"library_path": job_path}, default)
     assert root == Path(expected)
+
+
+def test_resolve_web_archive_target_prefers_web_download_path() -> None:
+    profiles = [
+        _profile(
+            "jav",
+            kind="jav",
+            app_library_path="/media/JAV",
+            web_download_path="/media/WEB-JAV",
+        ),
+        _profile("cn", kind="domestic", app_library_path="/media/CN"),
+    ]
+    with _patch_libraries(profiles):
+        assert resolve_web_archive_target(library_id="jav") == ("jav", "/media/WEB-JAV")
+        assert resolve_web_archive_target(content_type="jav") == ("jav", "/media/WEB-JAV")
+        # empty web path falls back to app library path
+        assert resolve_web_archive_target(library_id="cn") == ("cn", "/media/CN")

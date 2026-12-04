@@ -9,6 +9,7 @@ const LIBRARY_STORAGE_KEY = 'jav-pilot-download-target-library-id'
 const TYPE_STORAGE_KEY = 'jav-pilot-download-target-content-type'
 
 export type DownloadContentType = '' | 'jav' | 'domestic' | 'tv'
+export type DownloadPathMode = 'bt' | 'web'
 
 function readStored(key: string): string {
   try {
@@ -42,7 +43,7 @@ function resolveDownloadLibrary(
   return libraries[0] || null
 }
 
-function libraryDirectoryLabel(library: QbLibraryProfile | null): string {
+function mediaLibraryDirectory(library: QbLibraryProfile | null): string {
   if (!library) return ''
   return (
     library.app_library_path.trim()
@@ -50,6 +51,13 @@ function libraryDirectoryLabel(library: QbLibraryProfile | null): string {
     || library.save_path.trim()
     || ''
   )
+}
+
+function webDownloadDirectory(library: QbLibraryProfile | null): string {
+  if (!library) return ''
+  const dedicated = (library.web_download_path || '').trim()
+  if (dedicated) return dedicated
+  return mediaLibraryDirectory(library)
 }
 
 export function useDownloadTarget() {
@@ -80,7 +88,6 @@ export function useDownloadTarget() {
     setContentTypeState(next)
   }
 
-  // Stored library ids are only safe to submit after the runtime library list loads.
   const targetReady = !loading && (!libraryId || libraries.some((item) => item.id === libraryId))
 
   return {
@@ -100,18 +107,22 @@ export function DownloadTargetSelect({
   contentType,
   onLibraryIdChange,
   onContentTypeChange,
+  pathMode = 'bt',
   className,
 }: {
   libraryId: string
   contentType: DownloadContentType
   onLibraryIdChange: (libraryId: string) => void
   onContentTypeChange: (contentType: DownloadContentType) => void
+  pathMode?: DownloadPathMode
   className?: string
 }) {
   const { libraries } = useQbLibraries()
   const resolved = resolveDownloadLibrary(libraries, libraryId, contentType)
-  const directory = libraryDirectoryLabel(resolved)
+  const mediaPath = mediaLibraryDirectory(resolved)
+  const webPath = webDownloadDirectory(resolved)
   const savePath = resolved?.save_path.trim() || ''
+  const primaryPath = pathMode === 'web' ? webPath : mediaPath
   const rootClass = className
     ? `download-target-select ${className}`
     : 'download-target-select'
@@ -127,7 +138,9 @@ export function DownloadTargetSelect({
           >
             <option value="">{t('自动')}</option>
             {libraries.map((library) => {
-              const path = libraryDirectoryLabel(library)
+              const path = pathMode === 'web'
+                ? webDownloadDirectory(library)
+                : mediaLibraryDirectory(library)
               return (
                 <option key={library.id} value={library.id}>
                   {path
@@ -153,14 +166,20 @@ export function DownloadTargetSelect({
         </label>
       </div>
       <div className="download-target-path" role="status">
-        <span>{t('下载目录')}</span>
-        <code title={directory || undefined}>
-          {directory || t('未配置媒体库路径')}
+        <span>{pathMode === 'web' ? t('Web 下载目录') : t('下载目录')}</span>
+        <code title={primaryPath || undefined}>
+          {primaryPath || (pathMode === 'web' ? t('未配置 Web 下载目录') : t('未配置媒体库路径'))}
         </code>
-        {savePath && savePath !== directory ? (
+        {pathMode === 'bt' && savePath && savePath !== primaryPath ? (
           <>
             <span>{t('下载暂存')}</span>
             <code title={savePath}>{savePath}</code>
+          </>
+        ) : null}
+        {pathMode === 'web' && mediaPath && mediaPath !== webPath ? (
+          <>
+            <span>{t('媒体库路径')}</span>
+            <code title={mediaPath}>{mediaPath}</code>
           </>
         ) : null}
       </div>
