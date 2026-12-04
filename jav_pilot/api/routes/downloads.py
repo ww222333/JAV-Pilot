@@ -59,6 +59,7 @@ from ..services.torrents import (
     delete_qb_with_metadata,
     enrich_import_batch_from_probe,
     import_download_request,
+    history_categories,
     invalidate_torrent_history_cache,
     preview_pt_url_imports,
     submit_pt_url_imports,
@@ -110,8 +111,9 @@ class DownloadRoutes(CommonErrorResponses):
                 }
             )
             return
-        category = config.qbittorrent.category.strip()
-        if not category:
+        categories = history_categories(config.qbittorrent)
+        category = config.qbittorrent.category.strip() or (categories[0] if categories else "")
+        if not categories:
             self._send_json(
                 {
                     "configured": True,
@@ -126,16 +128,17 @@ class DownloadRoutes(CommonErrorResponses):
                 HTTPStatus.BAD_REQUEST,
             )
             return
+        allowed = set(categories)
         requested_categories = params.get("category", [])
         if requested_categories and any(
-            value != category for value in requested_categories
+            value not in allowed for value in requested_categories
         ):
             self._send_json(
                 {
                     "configured": True,
                     "ok": False,
                     "tasks": [],
-                    "error": "requested category must match the configured qBittorrent category",
+                    "error": "requested category must match a configured media library category",
                 },
                 HTTPStatus.BAD_REQUEST,
             )

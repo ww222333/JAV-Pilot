@@ -38,9 +38,27 @@ from .. import state
 from .media import media_metadata_manager
 
 
+def history_categories(config: QbittorrentConfig) -> tuple[str, ...]:
+    """Categories Pilot owns: every media-library profile, falling back to primary."""
+    profiles = list(config.libraries) if config.libraries else [config.primary()]
+    categories: list[str] = []
+    seen: set[str] = set()
+    for profile in profiles:
+        category = str(profile.category or "").strip()
+        if not category or category in seen:
+            continue
+        seen.add(category)
+        categories.append(category)
+    if not categories:
+        primary = str(config.category or "").strip()
+        if primary:
+            categories.append(primary)
+    return tuple(categories)
+
+
 def _torrent_history_cache_key(
     config: QbittorrentConfig,
-) -> tuple[str, str, str, str, str]:
+) -> tuple[str, ...]:
     public = config.public_dict()
     credential_fingerprint = hmac.digest(
         state.TORRENT_HISTORY_CACHE_CREDENTIAL_SALT,
@@ -51,7 +69,7 @@ def _torrent_history_cache_key(
         "qb-history",
         str(public.get("url") or ""),
         str(public.get("username") or ""),
-        str(public.get("category") or ""),
+        ",".join(history_categories(config)),
         credential_fingerprint,
     )
 
@@ -67,12 +85,28 @@ def torrent_history_snapshot(
         cached = state.TORRENT_HISTORY_CACHE.get(key)
         if cached is not None:
             return cached
-        tasks = tuple(
-            QbittorrentClient(config).list_torrent_history(
-                category=config.category,
-                max_tasks=TORRENT_HISTORY_MAX_TASKS,
+        categories = history_categories(config)
+        if not categories:
+            raise DownloaderError(
+                "qBittorrent category must be configured before listing downloads"
             )
-        )
+        client = QbittorrentClient(config)
+        # Cap each category so multi-library installs stay within the global budget.
+        per_category = max(1, TORRENT_HISTORY_MAX_TASKS // len(categories))
+        merged: list[dict[str, object]] = []
+        seen_hashes: set[str] = set()
+        for category in categories:
+            page = client.list_torrent_history(
+                category=category,
+                max_tasks=per_category,
+            )
+            for task in page:
+                info_hash = str(task.get("hash") or "").strip().lower()
+                if not info_hash or info_hash in seen_hashes:
+                    continue
+                seen_hashes.add(info_hash)
+                merged.append(task)
+        tasks = tuple(merged)
         state.TORRENT_HISTORY_CACHE.set(key, tasks)
         return tasks
 
