@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Database, Puzzle } from 'lucide-react'
 import { requestJson } from '../lib/api'
@@ -7,6 +8,23 @@ import { t } from '../lib/i18n'
 import { useToast } from '../components/ToastProvider'
 import { Button, Field, InlineNotice, SkeletonRows } from '../components/ui'
 
+const AMANE_FIELDS = `{
+  "code": "code",
+  "title": "title",
+  "release_date": "release",
+  "duration_minutes": "runtime",
+  "rating": "scores.dmm",
+  "makers": "studio",
+  "publishers": "publisher",
+  "series": "series",
+  "actors": "actors",
+  "directors": "directors",
+  "tags": "tags",
+  "description": "plot"
+}`
+
+const AMANE_URL = 'http://192.168.1.4:8787/amane/{code}.json'
+
 export function SourceSettings() {
   const q = useQuery({
     queryKey: ['custom-source'],
@@ -14,6 +32,13 @@ export function SourceSettings() {
       requestJson<{ url: string; fields: Record<string, string> }>('/api/metadata/custom-source'),
   })
   const toast = useToast()
+  const [url, setUrl] = useState('')
+  const [fieldsText, setFieldsText] = useState(AMANE_FIELDS)
+  useEffect(() => {
+    if (!q.data) return
+    setUrl(q.data.url)
+    setFieldsText(JSON.stringify(q.data.fields, null, 2))
+  }, [q.data])
   const save = useMutation({
     mutationFn: (value: { url: string; fields: string }) => {
       let fields: Record<string, string>
@@ -44,6 +69,11 @@ export function SourceSettings() {
     const contents = browserImportScript(location.origin)
     saveBlob(new Blob([contents], { type: 'text/javascript' }), 'jav-pilot.user.js')
   }
+  function applyAmanePreset() {
+    setUrl(AMANE_URL)
+    setFieldsText(AMANE_FIELDS)
+    toast.push(t('已填入 Amane 推荐配置，请确认 IP 后保存'), 'success')
+  }
   return (
     <>
       <div className="settings-section-header">
@@ -56,19 +86,19 @@ export function SourceSettings() {
           className="settings-form-grid"
           onSubmit={(event) => {
             event.preventDefault()
-            const form = new FormData(event.currentTarget)
-            save.mutate({ url: String(form.get('url')), fields: String(form.get('fields')) })
+            save.mutate({ url, fields: fieldsText })
           }}
         >
-          <Field className="field-span-2" label={t('资料接口地址，番号用 {code}；公网须 HTTPS，局域网可用 http://内网IP:端口')}>
+          <Field className="field-span-2" label={t('资料接口地址（须含英文 {code}；局域网用 http://内网IP:端口，公网须 HTTPS）')}>
             <input
               name="url"
               type="text"
               inputMode="url"
               autoComplete="off"
               spellCheck={false}
-              defaultValue={q.data.url}
-              placeholder="http://192.168.1.4:8787/amane/{code}.json"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder={AMANE_URL}
             />
           </Field>
           <Field className="field-span-2" label={t('字段映射（只填映射对象，不要粘贴整份资料 JSON；勿写 cover）')}>
@@ -76,11 +106,13 @@ export function SourceSettings() {
               name="fields"
               spellCheck={false}
               rows={12}
-              defaultValue={JSON.stringify(q.data.fields, null, 2)}
-              placeholder={'{\n  "code": "code",\n  "title": "title",\n  "release_date": "release",\n  "duration_minutes": "runtime",\n  "rating": "scores.dmm",\n  "makers": "studio",\n  "publishers": "publisher",\n  "series": "series",\n  "actors": "actors",\n  "directors": "directors",\n  "tags": "tags",\n  "description": "plot"\n}'}
+              value={fieldsText}
+              onChange={(event) => setFieldsText(event.target.value)}
+              placeholder={AMANE_FIELDS}
             />
           </Field>
           <div className="form-footer field-span-full">
+            <Button type="button" onClick={applyAmanePreset}>{t('填入 Amane 推荐配置')}</Button>
             <Button variant="primary" type="submit" disabled={save.isPending}>{t('保存')}</Button>
           </div>
         </form>

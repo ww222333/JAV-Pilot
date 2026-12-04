@@ -4,6 +4,7 @@ import pytest
 
 from jav_pilot.media_metadata.custom_source import (
     _coerce_mapped_value,
+    _normalize_source_url,
     _validate_source_url,
 )
 
@@ -18,6 +19,20 @@ from jav_pilot.media_metadata.custom_source import (
 )
 def test_validate_source_url_accepts_lan_http_and_public_https(url: str) -> None:
     _validate_source_url(url)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ('  http://192.168.1.4:8787/amane/{code}.json  ', 'http://192.168.1.4:8787/amane/{code}.json'),
+        ('"http://192.168.1.4:8787/amane/{code}.json"', 'http://192.168.1.4:8787/amane/{code}.json'),
+        ('http://192.168.1.4:8787/amane/｛code｝.json', 'http://192.168.1.4:8787/amane/{code}.json'),
+    ],
+)
+def test_normalize_source_url_strips_noise(raw: str, expected: str) -> None:
+    cleaned = _normalize_source_url(raw)
+    assert cleaned == expected
+    _validate_source_url(cleaned)
 
 
 @pytest.mark.parametrize(

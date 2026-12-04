@@ -60,7 +60,7 @@ class CollectionRoutes(BaseHandler):
 
     def _handle_custom_source_save(self):
         try:
-            self._send_json(settings(self._read_json_body(8192)))
+            self._send_json(settings(self._read_json_body(64 * 1024)))
         except ValueError as exc:
             self._send_json({"error": str(exc) or "请检查资料接口与字段映射"}, 400)
         except (OSError, sqlite3.Error):

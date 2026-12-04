@@ -23,11 +23,25 @@ from .review.models import LIST_FIELDS, METADATA_FIELDS
 _FIELD_PATH_RE = re.compile(r"[\w-]+(?:\.[\w-]+){0,12}")
 _PRIVATE_FETCH_TIMEOUT = 12.0
 _PRIVATE_FETCH_MAX_BYTES = 1024 * 1024
+_AMANE_DEFAULT_FIELDS: dict[str, str] = {
+    "code": "code",
+    "title": "title",
+    "release_date": "release",
+    "duration_minutes": "runtime",
+    "rating": "scores.dmm",
+    "makers": "studio",
+    "publishers": "publisher",
+    "series": "series",
+    "actors": "actors",
+    "directors": "directors",
+    "tags": "tags",
+    "description": "plot",
+}
 
 
 def _is_private_literal_host(hostname: object) -> bool:
     try:
-        address = ipaddress.ip_address(str(hostname or ""))
+        address = ipaddress.ip_address(str(hostname or "").strip())
     except ValueError:
         return False
     return bool(
@@ -35,9 +49,25 @@ def _is_private_literal_host(hostname: object) -> bool:
     )
 
 
+def _normalize_source_url(url: str) -> str:
+    text = (
+        url.strip()
+        .strip("\ufeff")
+        .replace("\u200b", "")
+        .replace("｛", "{")
+        .replace("｝", "}")
+    )
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "'", "`"}:
+        text = text[1:-1].strip()
+    return text
+
+
 def _validate_source_url(url: str) -> None:
     if url.count("{code}") != 1:
-        raise ValueError("请输入含 {code} 的资料接口地址")
+        raise ValueError(
+            "接口地址必须原样包含英文占位符 {code}，"
+            "例如 http://192.168.1.4:8787/amane/{code}.json"
+        )
     parts = urlsplit(url)
     if (
         not parts.hostname
@@ -57,7 +87,8 @@ def _validate_source_url(url: str) -> None:
     if parts.scheme != "https" or parts.port not in (None, 443):
         raise ValueError(
             "公网资料源请使用 HTTPS（443）；"
-            "局域网请写字面量内网 IP，例如 http://192.168.1.4:8787/amane/{code}.json"
+            "局域网请写字面量内网 IP（不要用域名），"
+            "例如 http://192.168.1.4:8787/amane/{code}.json"
         )
 
 
@@ -124,8 +155,11 @@ def settings(value=None):
             "CREATE TABLE IF NOT EXISTS custom_metadata (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)"
         )
         if value is not None:
-            url, fields = value.get("url"), value.get("fields")
-            if not isinstance(url, str) or len(url) > 1000:
+            raw_url, fields = value.get("url"), value.get("fields")
+            if not isinstance(raw_url, str) or len(raw_url) > 1000:
+                raise ValueError("资料接口地址无效")
+            url = _normalize_source_url(raw_url)
+            if len(url) > 1000:
                 raise ValueError("资料接口地址无效")
             if url:
                 _validate_source_url(url)
@@ -149,13 +183,13 @@ def settings(value=None):
                     raise ValueError(f"字段路径无效：{name} → {path!r}")
             db.execute(
                 "INSERT OR REPLACE INTO custom_metadata VALUES(1,?)",
-                (json.dumps({"url": url, "fields": fields}),),
+                (json.dumps({"url": url, "fields": fields}, ensure_ascii=False),),
             )
         row = db.execute("SELECT data FROM custom_metadata WHERE id=1").fetchone()
         return (
             json.loads(row[0])
             if row
-            else {"url": "", "fields": {"code": "code", "title": "title"}}
+            else {"url": "", "fields": dict(_AMANE_DEFAULT_FIELDS)}
         )
 
 
