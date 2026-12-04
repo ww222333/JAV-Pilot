@@ -61,5 +61,7 @@ class CollectionRoutes(BaseHandler):
     def _handle_custom_source_save(self):
         try:
             self._send_json(settings(self._read_json_body(8192)))
-        except (ValueError, OSError, sqlite3.Error):
-            self._send_json({"error": "请检查 HTTPS 接口与字段映射"}, 400)
+        except ValueError as exc:
+            self._send_json({"error": str(exc) or "请检查资料接口与字段映射"}, 400)
+        except (OSError, sqlite3.Error):
+            self._send_json({"error": "自定义资料源保存失败"}, 400)

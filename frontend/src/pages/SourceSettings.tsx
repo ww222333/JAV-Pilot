@@ -15,11 +15,25 @@ export function SourceSettings() {
   })
   const toast = useToast()
   const save = useMutation({
-    mutationFn: (value: { url: string; fields: string }) =>
-      requestJson('/api/metadata/custom-source', {
+    mutationFn: (value: { url: string; fields: string }) => {
+      let fields: Record<string, string>
+      try {
+        const parsed: unknown = JSON.parse(value.fields)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error(t('字段映射须为 JSON 对象'))
+        }
+        fields = parsed as Record<string, string>
+      } catch (error) {
+        if (error instanceof SyntaxError) {
+          throw new Error(t('字段映射 JSON 无效'))
+        }
+        throw error
+      }
+      return requestJson('/api/metadata/custom-source', {
         method: 'POST',
-        body: JSON.stringify({ url: value.url, fields: JSON.parse(value.fields) }),
-      }),
+        body: JSON.stringify({ url: value.url.trim(), fields }),
+      })
+    },
     onSuccess: () => {
       void q.refetch()
       toast.push(t('已保存'), 'success')
@@ -47,10 +61,24 @@ export function SourceSettings() {
           }}
         >
           <Field className="field-span-2" label={t('资料接口地址，番号用 {code}；公网须 HTTPS，局域网可用 http://内网IP:端口')}>
-            <input name="url" type="url" spellCheck={false} defaultValue={q.data.url} placeholder="http://192.168.1.4:8787/amane/{code}.json" />
+            <input
+              name="url"
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              defaultValue={q.data.url}
+              placeholder="http://192.168.1.4:8787/amane/{code}.json"
+            />
           </Field>
-          <Field className="field-span-2" label={t('字段与 JSON 路径')}>
-            <textarea name="fields" spellCheck={false} rows={5} defaultValue={JSON.stringify(q.data.fields, null, 2)} />
+          <Field className="field-span-2" label={t('字段与 JSON 路径（键限 title/actors 等审校字段，勿写 cover）')}>
+            <textarea
+              name="fields"
+              spellCheck={false}
+              rows={12}
+              defaultValue={JSON.stringify(q.data.fields, null, 2)}
+              placeholder={'{\n  "code": "code",\n  "title": "title",\n  "actors": "actors"\n}'}
+            />
           </Field>
           <div className="form-footer field-span-full">
             <Button variant="primary" type="submit" disabled={save.isPending}>{t('保存')}</Button>
