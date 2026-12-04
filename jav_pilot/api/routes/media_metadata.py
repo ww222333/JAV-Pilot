@@ -220,8 +220,17 @@ class MediaMetadataRoutes(BaseHandler):
         except (ValueError, MediaMetadataReviewError) as exc:
             self._send_media_metadata_review_error(exc)
             return
-        except (OSError, sqlite3.Error):
-            self._send_media_metadata_unavailable()
+        except MediaMetadataUnavailableError as exc:
+            self._send_json(
+                {"ok": False, "error": f"元数据路径不可用：{exc}"},
+                HTTPStatus.SERVICE_UNAVAILABLE,
+            )
+            return
+        except (OSError, sqlite3.Error) as exc:
+            self._send_json(
+                {"ok": False, "error": f"元数据审校存储不可用：{exc}"},
+                HTTPStatus.SERVICE_UNAVAILABLE,
+            )
             return
         self._send_json({"ok": True, "review": review})
 

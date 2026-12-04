@@ -522,7 +522,10 @@ class MediaMetadataReviewManager:
         try:
             root = _regular_root(self.library_root)
         except MetadataPublishError as exc:
-            raise MediaMetadataReviewError(str(exc)) from exc
+            raise MediaMetadataReviewError(
+                "媒体库路径不可访问，请在设置中确认「应用内媒体库路径」"
+                f"已挂载且存在（当前：{self.library_root}）"
+            ) from exc
         try:
             media = _regular_media_file(
                 root.joinpath(*PurePosixPath(relative).parts),

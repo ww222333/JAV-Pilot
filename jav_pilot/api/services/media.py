@@ -315,22 +315,34 @@ def media_metadata_review_manager() -> MediaMetadataReviewManager:
     with state.OPERATIONAL_MANAGER_LOCK:
         require_operational_mode(
             MediaMetadataReviewConflict(
-                "metadata review is unavailable in maintenance mode"
+                "历史维护模式下无法打开元数据审校，请先退出维护模式"
             )
         )
         with state.MEDIA_METADATA_REVIEW_LOCK:
             if state.SERVER_STOPPING.is_set():
-                raise MediaMetadataReviewConflict("server is shutting down")
+                raise MediaMetadataReviewConflict("服务正在关闭，请稍后重试")
             if state.MEDIA_METADATA_REVIEW is not None:
                 return state.MEDIA_METADATA_REVIEW
-            config = MediaMetadataConfig.from_env()
+            try:
+                config = MediaMetadataConfig.from_env()
+            except MediaMetadataUnavailableError as exc:
+                raise MediaMetadataReviewError(
+                    f"元数据路径不可用：{exc}"
+                ) from exc
             if not config.enabled:
-                raise MediaMetadataReviewValidationError("media metadata is disabled")
-            state.MEDIA_METADATA_REVIEW = MediaMetadataReviewManager(
-                database_path=config.database_path,
-                library_root=config.library_path,
-                backup_root=config.backup_path / "review",
-            )
+                raise MediaMetadataReviewValidationError(
+                    "元数据功能已关闭（JAV_PILOT_MEDIA_METADATA_ENABLED）"
+                )
+            try:
+                state.MEDIA_METADATA_REVIEW = MediaMetadataReviewManager(
+                    database_path=config.database_path,
+                    library_root=config.library_path,
+                    backup_root=config.backup_path / "review",
+                )
+            except OSError as exc:
+                raise MediaMetadataReviewError(
+                    f"元数据审校存储不可用：{exc}"
+                ) from exc
             return state.MEDIA_METADATA_REVIEW
 
 

@@ -134,10 +134,18 @@ function metadataActionErrorMessage(error: unknown, action: MetadataWriteAction)
 
 function metadataReviewOpenErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    const detail = error.message.trim()
     if (error.status === 404) return t('媒体文件不存在或已从归档中删除，请刷新媒体库后重试。')
-    if (error.status === 409) return t('媒体文件状态已变化，请刷新任务后重新打开。')
-    if (error.status === 422) return t('该任务的番号或媒体路径无法用于审校。')
-    if (error.status === 503) return t('元数据审校服务暂不可用，请稍后重试。')
+    if (error.status === 409) {
+      return detail || t('媒体文件状态已变化，请刷新任务后重新打开。')
+    }
+    if (error.status === 422) {
+      return detail || t('该任务的番号或媒体路径无法用于审校。')
+    }
+    if (error.status === 503) {
+      return detail || t('元数据审校服务暂不可用，请稍后重试。')
+    }
+    if (detail) return detail
   }
   return t('无法打开元数据审校，请稍后重试。')
 }

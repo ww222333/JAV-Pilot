@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.118
+ARG PT_VERSION=0.3.16-pt.119
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -61,6 +61,7 @@ COPY jav_pilot/media_metadata/manager.py /app/jav_pilot/media_metadata/manager.p
 COPY jav_pilot/media_metadata/store.py /app/jav_pilot/media_metadata/store.py
 COPY jav_pilot/media_metadata/sources.py /app/jav_pilot/media_metadata/sources.py
 COPY jav_pilot/media_metadata/custom_source.py /app/jav_pilot/media_metadata/custom_source.py
+COPY jav_pilot/media_metadata/review/manager.py /app/jav_pilot/media_metadata/review/manager.py
 COPY jav_pilot/subtitles/manager.py /app/jav_pilot/subtitles/manager.py
 COPY jav_pilot/indexers/torznab.py /app/jav_pilot/indexers/torznab.py
 COPY jav_pilot/indexers/torznab_private.py /app/jav_pilot/indexers/torznab_private.py
