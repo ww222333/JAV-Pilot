@@ -315,7 +315,7 @@ function SiteResults({ site, query }: { site: WatchSite; query: string }) {
     },
     onError: (error: Error) => toast.push(error.message, 'error'),
   })
-  return <section className="watch-site-results" aria-label={site.name}> aria-label={site.name}>
+  return <section className="watch-site-results" aria-label={site.name}>
     <header className="watch-section-heading"><h2>{site.name}</h2><div className="watch-inline-actions"><span className="watch-help">{t('已加载 {count} 个作品', { count: allEntries.length })}</span><Button type="button" size="small" disabled={result.isFetching} onClick={() => void result.refetch()}><RefreshCw aria-hidden="true" />{t('刷新')}</Button></div></header>
     <fieldset className="web-site-filters"><legend>{t('筛选当前站点已加载作品')}</legend>
       {sections.length && !query ? (
