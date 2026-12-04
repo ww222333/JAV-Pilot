@@ -122,7 +122,6 @@ export function DownloadTargetSelect({
   const mediaPath = mediaLibraryDirectory(resolved)
   const webPath = webDownloadDirectory(resolved)
   const savePath = resolved?.save_path.trim() || ''
-  const primaryPath = pathMode === 'web' ? webPath : mediaPath
   const rootClass = className
     ? `download-target-select ${className}`
     : 'download-target-select'
@@ -140,7 +139,7 @@ export function DownloadTargetSelect({
             {libraries.map((library) => {
               const path = pathMode === 'web'
                 ? webDownloadDirectory(library)
-                : mediaLibraryDirectory(library)
+                : (library.save_path.trim() || mediaLibraryDirectory(library))
               return (
                 <option key={library.id} value={library.id}>
                   {path
@@ -165,23 +164,32 @@ export function DownloadTargetSelect({
           </select>
         </label>
       </div>
-      <div className="download-target-path" role="status">
-        <span>{pathMode === 'web' ? t('Web 下载目录') : t('下载目录')}</span>
-        <code title={primaryPath || undefined}>
-          {primaryPath || (pathMode === 'web' ? t('未配置 Web 下载目录') : t('未配置媒体库路径'))}
-        </code>
-        {pathMode === 'bt' && savePath && savePath !== primaryPath ? (
+            <div className="download-target-path" role="status">
+        {pathMode === 'web' ? (
           <>
-            <span>{t('下载暂存')}</span>
-            <code title={savePath}>{savePath}</code>
+            <span>{t('Web 下载目录')}</span>
+            <code title={webPath || undefined}>
+              {webPath || t('未配置 Web 下载目录')}
+            </code>
+            {mediaPath && mediaPath !== webPath ? (
+              <>
+                <span>{t('媒体库目录')}</span>
+                <code title={mediaPath}>{mediaPath}</code>
+              </>
+            ) : null}
           </>
-        ) : null}
-        {pathMode === 'web' && mediaPath && mediaPath !== webPath ? (
+        ) : (
           <>
-            <span>{t('媒体库路径')}</span>
-            <code title={mediaPath}>{mediaPath}</code>
+            <span>{t('下载目录')}</span>
+            <code title={savePath || undefined}>
+              {savePath || t('未配置下载目录')}
+            </code>
+            <span>{t('媒体库目录')}</span>
+            <code title={mediaPath || undefined}>
+              {mediaPath || t('未配置媒体库目录')}
+            </code>
           </>
-        ) : null}
+        )}
       </div>
     </div>
   )
