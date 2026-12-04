@@ -292,8 +292,9 @@ def require_allowed_media_url(
     elif provider in _MANJU_MEDIA_PROVIDERS:
         session_hosts = _SESSION_MEDIA_HOSTS.get()
         allowed_host = (
-            hostname in {"tjyyjk.cn", "qnlycc.cn"}
+            hostname in {"tjyyjk.cn", "elcvgx.com", "qnlycc.cn"}
             or hostname.endswith(".tjyyjk.cn")
+            or hostname.endswith(".elcvgx.com")
             or hostname.endswith(".qnlycc.cn")
             or hostname in session_hosts
         )

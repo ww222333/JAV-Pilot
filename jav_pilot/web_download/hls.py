@@ -779,9 +779,13 @@ def _is_manju_cdn_host(hostname: object) -> bool:
     host = str(hostname or "").strip().lower()
     if not host:
         return False
-    if host in {"tjyyjk.cn", "qnlycc.cn"}:
+    if host in {"tjyyjk.cn", "elcvgx.com", "qnlycc.cn"}:
         return True
-    return host.endswith(".tjyyjk.cn") or host.endswith(".qnlycc.cn")
+    return (
+        host.endswith(".tjyyjk.cn")
+        or host.endswith(".elcvgx.com")
+        or host.endswith(".qnlycc.cn")
+    )
 
 
 class _CurlMediaRequest:

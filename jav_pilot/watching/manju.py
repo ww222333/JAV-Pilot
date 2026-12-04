@@ -2,7 +2,8 @@
 
 huangguoai / aihuangdou / crdj91 expose the same playback contract:
 ``POST /api/videos/{id}/episodes/{ep}/playback`` (empty JSON body) returns an
-HLS manifest under ``streams.main`` on rotating ``*.tjyyjk.cn`` CDNs.
+HLS manifest under ``streams.main`` on rotating CDNs (``*.tjyyjk.cn``,
+``*.elcvgx.com``, ``*.qnlycc.cn``).
 """
 
 from __future__ import annotations
@@ -31,7 +32,10 @@ _TITLE_KEY_RE = re.compile(
 
 MANJU_WEB_SITE_IDS = ("huangguoai", "aihuangdou", "crdj91")
 MANJU_WEB_SITE_ID_SET = frozenset(MANJU_WEB_SITE_IDS)
-MANJU_MEDIA_HOST_SUFFIXES = (".tjyyjk.cn", ".qnlycc.cn")
+MANJU_MEDIA_HOST_SUFFIXES = (".tjyyjk.cn", ".elcvgx.com", ".qnlycc.cn")
+MANJU_MEDIA_ROOT_HOSTS = frozenset(
+    suffix[1:] for suffix in MANJU_MEDIA_HOST_SUFFIXES
+)
 MAX_EPISODES = 120
 
 _DETAIL_PATH = {
@@ -63,7 +67,7 @@ def is_manju_media_host(hostname: object) -> bool:
     host = str(hostname or "").strip().lower()
     if not host:
         return False
-    if host in {"tjyyjk.cn", "qnlycc.cn"}:
+    if host in MANJU_MEDIA_ROOT_HOSTS:
         return True
     return any(host.endswith(suffix) for suffix in MANJU_MEDIA_HOST_SUFFIXES)
 
@@ -605,8 +609,13 @@ def _media_hosts_from_playlist(
     manifest_url: str, body: str, primary_host: str
 ) -> tuple[str, ...]:
     hosts = {primary_host}
-    for match in re.finditer(r'URI="(https://[^"]+)"', body or ""):
-        host = (urlsplit(match.group(1)).hostname or "").lower()
+    for match in re.finditer(
+        r'(?:URI="(https://[^"]+)"|^(https://\S+))',
+        body or "",
+        flags=re.M,
+    ):
+        raw = match.group(1) or match.group(2) or ""
+        host = (urlsplit(raw).hostname or "").lower()
         if is_manju_media_host(host):
             hosts.add(host)
     manifest_host = (urlsplit(manifest_url).hostname or "").lower()
