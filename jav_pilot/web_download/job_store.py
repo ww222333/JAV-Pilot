@@ -1605,7 +1605,9 @@ class WebDownloadStore:
             elif status == "pausing":
                 new_status = "cancelling"
             elif status == "cancelling":
-                new_status = status
+                # Worker may be blocked in capture I/O; a repeated cancel
+                # force-finishes so the UI cannot stay on 正在取消 forever.
+                new_status = "cancelled"
             else:
                 connection.rollback()
                 raise WebDownloadConflictError(

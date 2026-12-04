@@ -13,6 +13,7 @@ from urllib.parse import quote, urlsplit
 
 from bs4 import BeautifulSoup
 
+from ..indexers.manju_common import title_key as _title_key
 from ..net.network_guard import PublicHostResolver
 from ..web_download.media import media_provider_scope, require_allowed_media_url
 from ..web_download.providers import (
@@ -573,10 +574,6 @@ def _media_hosts_from_playlist(
     if is_manju_media_host(manifest_host):
         hosts.add(manifest_host)
     return tuple(sorted(hosts))
-
-
-def _title_key(value: object) -> str:
-    return re.sub(r"[\s\-_.·・]+", "", str(value or "").strip()).casefold()
 
 
 __all__ = [

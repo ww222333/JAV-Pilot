@@ -440,7 +440,15 @@ class SubprocessWebDownloadRunner:
                 elif kind == "done":
                     reader_done = True
 
-            return_code = process.wait(timeout=self.cancel_grace_seconds)
+            try:
+                return_code = process.wait(timeout=self.cancel_grace_seconds)
+            except subprocess.TimeoutExpired:
+                self._terminate_process_group(process)
+                if cancel_event.is_set():
+                    return None
+                raise WebDownloadRunnerError(
+                    "download worker did not exit after stop"
+                ) from None
             if cancel_event.is_set():
                 return None
             if terminal_delivered:

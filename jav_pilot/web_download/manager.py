@@ -756,7 +756,13 @@ class WebDownloadManager:
                 current = self.store.get(job_id)
                 if str(current["status"]) in ACTIVE_STATUSES:
                     if current["status"] == "cancelling":
-                        pass
+                        self.store.update(
+                            job_id,
+                            status="cancelled",
+                            speed=0,
+                            eta=None,
+                            error=None,
+                        )
                     elif current["status"] == "pausing":
                         pass
                     elif current["status"] in {
@@ -790,7 +796,13 @@ class WebDownloadManager:
                     current = self.store.get(job_id)
                     if str(current["status"]) not in TERMINAL_STATUSES:
                         if current["status"] == "cancelling":
-                            pass
+                            self.store.update(
+                                job_id,
+                                status="cancelled",
+                                speed=0,
+                                eta=None,
+                                error=None,
+                            )
                         elif current["status"] == "pausing":
                             pass
                         elif current["status"] in {
@@ -864,8 +876,6 @@ class WebDownloadManager:
                 and event_type != "completed"
                 and not checkpoint_convergence
             ):
-                return
-            if str(current["status"]) == "cancelling" and event_type == "cancelled":
                 return
             if str(current["status"]) == RETRY_WAIT_STATUS:
                 return
@@ -986,8 +996,6 @@ class WebDownloadManager:
             and event_type != "completed"
             and not checkpoint_convergence_event
         ):
-            return current
-        if current_status == "cancelling" and event_type == "cancelled":
             return current
         if (
             current_status == "cancelling"

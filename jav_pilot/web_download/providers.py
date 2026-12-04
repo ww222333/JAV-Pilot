@@ -1148,12 +1148,16 @@ def _capture_manju(
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise WebDownloadProviderError("Capture timed out", code="timeout")
+    if cancel_event is not None and cancel_event.is_set():
+        raise WebDownloadProviderError("Capture cancelled", code="interrupted")
     document = _bounded_page(
         session,
         search_url(provider_id, origin, base_code),
         remaining,
         allowed_hosts={urlsplit(origin).hostname or ""},
     )
+    if cancel_event is not None and cancel_event.is_set():
+        raise WebDownloadProviderError("Capture cancelled", code="interrupted")
     result = parse_search(provider_id, origin, document, query=base_code)
     for entry in result["items"]:
         if cancel_event is not None and cancel_event.is_set():
