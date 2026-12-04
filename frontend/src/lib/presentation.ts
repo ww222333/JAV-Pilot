@@ -152,7 +152,18 @@ const SERVICE_MESSAGE_LABELS: Array<[RegExp, string]> = [
   [/^Jackett returned a non-torrent response$/i, t('Jackett 返回的不是种子文件（可能是登录失效或错误页）')],
   [/^Jackett download is not a bencoded torrent$/i, t('Jackett 下载内容无法识别为种子文件')],
   [/^索引种子文件解析失败/i, t('索引种子文件解析失败')],
+  [/^media library was not found$/i, t('所选媒体库不存在，请重新选择保存目录')],
+  [/^media library path is not configured$/i, t('所选媒体库未配置应用内路径，请到设置中补全')],
+  [/^content type is invalid$/i, t('下载类型无效，请重新选择')],
+  [/^web download library path is required$/i, t('所选媒体库缺少归档路径，请重新选择或改用自动')],
+  [/^web download library target is invalid$/i, t('下载保存目标无效，请重新选择')],
+  [/^qBittorrent request failed with HTTP (\d+)$/i, t('qBittorrent 请求失败（HTTP $1），请检查下载器状态')],
+  [/^qBittorrent add request failed$/i, t('qBittorrent 未能添加任务，请检查下载器连接')],
+  [/^qBittorrent did not accept the magnet$/i, t('qBittorrent 拒绝了该磁链')],
+  [/^no media libraries are configured$/i, t('尚未配置媒体库')],
+  [/^request failed$/i, t('请求失败')],
 ]
+
 
 export function translateServiceMessage(message: string): string | null {
   const clean = message.trim()

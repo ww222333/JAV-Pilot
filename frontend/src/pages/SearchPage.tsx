@@ -415,7 +415,7 @@ export function SearchPage() {
   const [continuationLimit, setContinuationLimit] = useState(200)
   const [resultSort, setResultSort] = useState<ResultSort>(() => routeResultSort(initialParams))
   const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
-  const { libraryId, setLibraryId, contentType, setContentType } = useDownloadTarget()
+  const { libraryId, setLibraryId, contentType, setContentType, primaryId, targetReady } = useDownloadTarget()
   const [pendingDownload, setPendingDownload] = useState<{
     result: WorkResult
     magnet: WorkMagnet
@@ -779,7 +779,9 @@ export function SearchPage() {
   async function confirmPendingDownload() {
     if (!pendingDownload || confirmingDownload) return
     const { result, magnet } = pendingDownload
-    const request = magnetDownloadRequest(result, magnet, libraryId, libraryId ? '' : contentType)
+    if (!targetReady) return
+    const effectiveLibraryId = libraryId || (contentType ? '' : primaryId)
+    const request = magnetDownloadRequest(result, magnet, effectiveLibraryId, libraryId ? '' : contentType)
     if (!request) {
       setPendingDownload(null)
       return
@@ -1605,6 +1607,7 @@ export function SearchPage() {
         libraryId={libraryId}
         contentType={contentType}
         confirming={confirmingDownload}
+        confirmReady={targetReady}
         onLibraryIdChange={setLibraryId}
         onContentTypeChange={setContentType}
         onConfirm={() => void confirmPendingDownload()}

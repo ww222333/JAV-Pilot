@@ -18,7 +18,7 @@ type QuickState =
   | { phase: 'confirm'; summary: string }
 
 /**
- * 从 Web 下载 for one work, directly from a search result. The download
+ * One-tap Web download for one work, directly from a search result. The download
  * history is checked first so a work that already exists is not queued again
  * without an explicit confirmation.
  */
@@ -26,7 +26,7 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
   const toast = useToast()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { libraryId, setLibraryId, contentType, setContentType } = useDownloadTarget()
+  const { libraryId, setLibraryId, contentType, setContentType, targetReady } = useDownloadTarget()
   const [state, setState] = useState<QuickState>({ phase: 'idle' })
   const idempotencyKey = useRef('')
 
@@ -41,7 +41,7 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
       setState({ phase: 'added' })
       void queryClient.invalidateQueries({ queryKey: ['web-downloads'] })
       void queryClient.invalidateQueries({ queryKey: WEB_DOWNLOAD_HISTORY_QUERY_ROOT })
-      toast.push(t('{code} Web 下载已加入后台', { code }), 'success')
+      toast.push(t('{code} Web 下载已加入队列', { code }), 'success')
     } catch (error) {
       setState({ phase: 'idle' })
       toast.push((error as Error).message, 'error')
@@ -49,6 +49,7 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
   }
 
   async function startAfterTarget() {
+    if (!targetReady) return
     setState({ phase: 'checking' })
     try {
       const lookup = await api.downloadHistoryLookup([code])
@@ -92,7 +93,7 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
         aria-busy={busy}
       >
         {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
-        {state.phase === 'checking' ? t('检查记录') : state.phase === 'adding' ? t('正在添加') : t('从 Web 下载')}
+        {state.phase === 'checking' ? t('检查记录') : state.phase === 'adding' ? t('正在添加') : t('一键 Web 下载')}
       </Button>
       <DownloadConfirmDialog
         open={state.phase === 'target'}
@@ -100,12 +101,15 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
         summary={code}
         libraryId={libraryId}
         contentType={contentType}
-        confirming={false}
+        confirming={busy}
+        confirmReady={targetReady}
         confirmLabel={t('开始 Web 下载')}
         onLibraryIdChange={setLibraryId}
         onContentTypeChange={setContentType}
         onConfirm={() => void startAfterTarget()}
-        onClose={() => setState({ phase: 'idle' })}
+        onClose={() => {
+          if (!busy) setState({ phase: 'idle' })
+        }}
       />
     </>
   )

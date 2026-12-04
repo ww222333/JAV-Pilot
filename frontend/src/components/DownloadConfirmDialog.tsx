@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
   DownloadTargetSelect,
@@ -9,6 +9,9 @@ import { Button, IconButton } from './ui'
 import { t } from '../lib/i18n'
 import '../styles/downloadLayout.css'
 
+/** Ignore the opening click/touch so it cannot activate Confirm. */
+const CONFIRM_ARM_MS = 400
+
 export function DownloadConfirmDialog({
   open,
   title,
@@ -16,6 +19,7 @@ export function DownloadConfirmDialog({
   libraryId,
   contentType,
   confirming = false,
+  confirmReady = true,
   confirmLabel,
   onLibraryIdChange,
   onContentTypeChange,
@@ -28,6 +32,8 @@ export function DownloadConfirmDialog({
   libraryId: string
   contentType: DownloadContentType
   confirming?: boolean
+  /** False while target libraries are still loading or otherwise unsafe to submit. */
+  confirmReady?: boolean
   confirmLabel?: string
   onLibraryIdChange: (libraryId: string) => void
   onContentTypeChange: (contentType: DownloadContentType) => void
@@ -35,6 +41,7 @@ export function DownloadConfirmDialog({
   onClose: () => void
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const [confirmArmed, setConfirmArmed] = useState(false)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -43,7 +50,17 @@ export function DownloadConfirmDialog({
     if (!open && dialog.open) dialog.close()
   }, [open])
 
-  if (!open) return null
+  useEffect(() => {
+    if (!open) {
+      setConfirmArmed(false)
+      return
+    }
+    setConfirmArmed(false)
+    const timer = window.setTimeout(() => setConfirmArmed(true), CONFIRM_ARM_MS)
+    return () => window.clearTimeout(timer)
+  }, [open])
+
+  const canConfirm = open && confirmArmed && confirmReady && !confirming
 
   return (
     <dialog
@@ -75,8 +92,11 @@ export function DownloadConfirmDialog({
         <Button
           type="button"
           variant="primary"
-          disabled={confirming}
-          onClick={onConfirm}
+          disabled={!canConfirm}
+          onClick={() => {
+            if (!canConfirm) return
+            onConfirm()
+          }}
           aria-busy={confirming}
         >
           {confirming ? t('正在添加') : (confirmLabel || t('确认下载'))}

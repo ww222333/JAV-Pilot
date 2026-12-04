@@ -545,7 +545,7 @@ export function DetailPage() {
   const [imageRetry, setImageRetry] = useState(0)
   const [downloadStates, setDownloadStates] = useState<Record<string, DownloadState>>({})
   const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
-  const { libraryId, setLibraryId, contentType, setContentType } = useDownloadTarget()
+  const { libraryId, setLibraryId, contentType, setContentType, primaryId, targetReady } = useDownloadTarget()
   const [pendingMagnet, setPendingMagnet] = useState<WorkMagnet | null>(null)
   const [confirmingMagnet, setConfirmingMagnet] = useState(false)
   const [pendingWebDownload, setPendingWebDownload] = useState(false)
@@ -905,9 +905,10 @@ export function DetailPage() {
   }
 
   async function confirmPendingMagnet() {
-    if (!work || !pendingMagnet || confirmingMagnet) return
+    if (!work || !pendingMagnet || confirmingMagnet || !targetReady) return
     const magnet = pendingMagnet
-    const request = magnetDownloadRequest(work, magnet, libraryId, libraryId ? '' : contentType)
+    const effectiveLibraryId = libraryId || (contentType ? '' : primaryId)
+    const request = magnetDownloadRequest(work, magnet, effectiveLibraryId, libraryId ? '' : contentType)
     if (!request) {
       setPendingMagnet(null)
       return
@@ -1499,6 +1500,7 @@ export function DetailPage() {
         libraryId={libraryId}
         contentType={contentType}
         confirming={confirmingMagnet}
+        confirmReady={targetReady}
         onLibraryIdChange={setLibraryId}
         onContentTypeChange={setContentType}
         onConfirm={() => void confirmPendingMagnet()}
@@ -1506,13 +1508,14 @@ export function DetailPage() {
           if (!confirmingMagnet) setPendingMagnet(null)
         }}
       />
-      <DownloadConfirmDialog
+            <DownloadConfirmDialog
         open={pendingWebDownload}
         title={t('下载确认')}
         summary={canonicalCode || displayCode}
         libraryId={libraryId}
         contentType={contentType}
         confirming={startWebDownload.isPending || checkingWebHistory}
+        confirmReady={targetReady}
         confirmLabel={t('开始 Web 下载')}
         onLibraryIdChange={setLibraryId}
         onContentTypeChange={setContentType}
