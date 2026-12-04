@@ -58,9 +58,27 @@
 }
 
 .downloads-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-raised);
   padding: 8px 12px;
+}
+
+.web-download-filter-toolbar {
+  justify-content: flex-start;
+}
+
+.web-download-status-filter {
+  max-width: 100%;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+.web-download-status-filter > button {
+  flex: 0 0 auto;
 }
 
 .web-download-toolbar-actions {
@@ -80,7 +98,6 @@
   padding: 8px 12px;
 }
 
-.web-download-history-controls select,
 .web-download-history-controls input {
   min-height: 34px;
 }
@@ -773,8 +790,8 @@
     font-size: 14px;
   }
 
-  .web-download-history-controls select,
-.web-download-history-controls input,
+  .web-download-history-controls input,
+  .web-download-status-filter > button,
 .download-view-tabs button {
     min-height: 44px;
   }
@@ -818,9 +835,11 @@
     flex-wrap: wrap;
   }
 
-  .web-download-history-controls > label:first-child,
-.web-download-history-controls > label:first-child select {
-    flex: 1 1 130px;
+  .web-download-filter-toolbar {
+    padding-inline: 10px;
+  }
+
+  .web-download-status-filter {
     width: 100%;
   }
 

@@ -42,7 +42,7 @@ const activeWebDownloadIntentStatuses = new Set<WebDownloadBatchStatus>(['queued
 const WEB_DOWNLOAD_PAGE_SIZE = 50
 
 const webDownloadHistoryFilters = [
-  { value: 'all', label: t('全部状态') },
+  { value: 'all', label: t('全部') },
   { value: 'queued', label: t('排队中') },
   { value: 'retry_wait', label: t('等待恢复') },
   { value: 'downloading', label: t('下载中') },
@@ -345,6 +345,25 @@ export function WebDownloadsView() {
           </div>
         </div>
 
+        <div className="section-toolbar downloads-toolbar web-download-filter-toolbar">
+          <div className="segmented-control web-download-status-filter" role="group" aria-label={t('任务状态')}>
+            {webDownloadHistoryFilters.map((item) => (
+              <button
+                type="button"
+                key={item.value}
+                className={historyFilter === item.value ? 'active' : ''}
+                aria-pressed={historyFilter === item.value}
+                onClick={() => {
+                  setHistoryFilter(item.value)
+                  setHistoryPage(0)
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <form
           className="web-download-history-controls"
           aria-label={t('筛选 Web 下载历史')}
@@ -355,18 +374,6 @@ export function WebDownloadsView() {
             setHistoryQuery(historyQueryInput.trim())
           }}
         >
-          <label>
-            <span className="sr-only">{t('任务状态')}</span>
-            <select
-              value={historyFilter}
-              onChange={(event) => {
-                setHistoryFilter(event.target.value)
-                setHistoryPage(0)
-              }}
-            >
-              {webDownloadHistoryFilters.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
-            </select>
-          </label>
           <label className="web-download-history-search">
             <Search aria-hidden="true" />
             <span className="sr-only">{t('搜索番号')}</span>
