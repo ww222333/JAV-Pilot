@@ -17,7 +17,8 @@ from ..web_download.media import (
 from ..web_download.providers import ProviderManifest, WebDownloadProviderError
 
 _LOCK = threading.RLock()
-_SLOTS = threading.BoundedSemaphore(8)
+# HLS.js requests many segments in parallel; keep enough slots for one active player.
+_SLOTS = threading.BoundedSemaphore(24)
 _SESSIONS: dict[str, PlaybackSession] = {}
 MAX_BODY = 32 * 1024 * 1024
 TTL = 2 * 60 * 60
@@ -153,7 +154,7 @@ def media_resource(token: str, resource: str, range_header: str | None) -> tuple
         if url is None:
             raise ValueError("播放资源不存在，请重新解析")
         session.expires = time.monotonic() + TTL
-    if not _SLOTS.acquire(blocking=False):
+    if not _SLOTS.acquire(timeout=2.0):
         raise SafeMediaError("播放请求繁忙，请稍后重试")
     try:
         playlist = urlsplit(url).path.lower().endswith(".m3u8")

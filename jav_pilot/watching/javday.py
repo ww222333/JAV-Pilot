@@ -8,7 +8,12 @@ from bs4 import BeautifulSoup
 
 from ..net.network_guard import PublicHostResolver
 from ..web_download.media import media_provider_scope, require_allowed_media_url
-from ..web_download.providers import ProviderManifest, WebDownloadProviderError
+from ..web_download.providers import (
+    ProviderManifest,
+    WebDownloadProviderError,
+    _bounded_get,
+    _session,
+)
 
 SITE_ID = "javday"
 MEDIA_HOSTS = frozenset({"javday.homes"})
@@ -25,12 +30,13 @@ SECTIONS: tuple[tuple[str, str, str], ...] = (
 )
 DEFAULT_SECTION = "new"
 _SECTION_IDS = frozenset(item[0] for item in SECTIONS)
+# Playlists may sit on the apex host while TS segments use rotating CDN subdomains.
 _M3U8 = re.compile(
-    r"https://javday\.homes/[^\s\"'<>#]+\.m3u8(?:\?[^\s\"'<>#]*)?",
+    r"https://(?:[a-z0-9-]+\.)?javday\.homes/[^\s\"'<>#]+\.m3u8(?:\?[^\s\"'<>#]*)?",
     re.IGNORECASE,
 )
 _SOURCE_EPISODE = re.compile(
-    r"([^#$]{1,120}?)\$(https://javday\.homes/[^\s\"'<>#]+\.m3u8(?:\?[^\s\"'<>#]*)?)",
+    r"([^#$]{1,120}?)\$(https://(?:[a-z0-9-]+\.)?javday\.homes/[^\s\"'<>#]+\.m3u8(?:\?[^\s\"'<>#]*)?)",
     re.IGNORECASE,
 )
 _COVER = re.compile(
@@ -58,6 +64,11 @@ def browse_path(section: object, page: int) -> str:
     return f"{path.rstrip('/')}/page/{page}/"
 
 
+def is_javday_media_host(hostname: object) -> bool:
+    host = str(hostname or "").strip().lower()
+    return host == "javday.homes" or host.endswith(".javday.homes")
+
+
 def _clean_manifest(url: str) -> str | None:
     clean = str(url or "").strip()
     if not clean:
@@ -68,7 +79,7 @@ def _clean_manifest(url: str) -> str | None:
     if not _M3U8.fullmatch(clean):
         return None
     host = (urlsplit(clean).hostname or "").lower()
-    if host not in MEDIA_HOSTS:
+    if not is_javday_media_host(host):
         return None
     return clean
 
@@ -133,21 +144,50 @@ def extract_cover(style: str) -> str:
     return match.group(1) if match else ""
 
 
+def _media_hosts_from_playlist(manifest_url: str, body: str, primary_host: str) -> tuple[str, ...]:
+    hosts = {primary_host, "javday.homes"}
+    for match in re.finditer(r"https://([^/\"'\s]+)/", body or "", re.I):
+        host = match.group(1).lower()
+        if is_javday_media_host(host):
+            hosts.add(host)
+    manifest_host = (urlsplit(manifest_url).hostname or "").lower()
+    if is_javday_media_host(manifest_host):
+        hosts.add(manifest_host)
+    return tuple(sorted(hosts))
+
+
 def capture(
     document: str, page_url: str, *, episode_index: int = 0
 ) -> ProviderManifest:
     manifest = extract_manifest(document, episode_index=episode_index)
     host = (urlsplit(manifest).hostname or "").lower()
-    if host not in MEDIA_HOSTS:
+    if not is_javday_media_host(host):
         raise WebDownloadProviderError("JAVDAY media host was rejected", code="host_policy")
-    with media_provider_scope(SITE_ID):
-        require_allowed_media_url(manifest, resolver=PublicHostResolver(max_hosts=1))
     origin = f"{urlsplit(page_url).scheme}://{urlsplit(page_url).netloc}"
-    # CDN segments are on rotating *.javday.homes hosts and check site referer.
+    headers = {"Referer": f"{origin}/", "Origin": origin}
+    key_hosts: tuple[str, ...] = tuple(
+        sorted({host, "javday.homes"} - {""})
+    )
+    with media_provider_scope(SITE_ID, allowed_hosts=key_hosts):
+        require_allowed_media_url(manifest, resolver=PublicHostResolver(max_hosts=1))
+        # Prefetch so rotating CDN segment hosts are allowlisted before HLS.js starts.
+        try:
+            body = _bounded_get(
+                _session(),
+                manifest,
+                20,
+                allowed_hosts={host},
+                headers=headers,
+                max_bytes=1024 * 1024,
+            )
+            if str(body).lstrip().startswith("#EXTM3U"):
+                key_hosts = _media_hosts_from_playlist(manifest, str(body), host)
+        except WebDownloadProviderError:
+            key_hosts = tuple(sorted({host, "javday.homes"} - {""}))
     return ProviderManifest(
         SITE_ID,
         manifest,
-        {"Referer": f"{origin}/", "Origin": origin},
+        headers,
         page_url,
-        allowed_media_hosts=tuple(MEDIA_HOSTS),
+        allowed_media_hosts=key_hosts,
     )

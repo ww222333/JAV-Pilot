@@ -421,7 +421,11 @@ def validate_native_hls_manifest(
         playlist = parse_media_playlist(
             manifest,
             # Jable and manju VOD playlists use standard AES-128 segment keys.
-            allow_aes128=provider == "jable" or provider in _MANJU_MEDIA_PROVIDERS,
+            allow_aes128=(
+                provider == "jable"
+                or provider == "javday"
+                or provider in _MANJU_MEDIA_PROVIDERS
+            ),
         )
     except ValueError as exc:
         raise SafeMediaError(str(exc)) from exc
