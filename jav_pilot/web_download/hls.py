@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Callable
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from ..core.catalog_code import normalize_download_code
 from ..net.network_guard import PublicHostResolver
@@ -236,9 +236,22 @@ def download_manifest(
         progress=8.0,
         force=True,
     )
+    # Manju VOD CDNs (tjyyjk / qnlycc) accept curl_cffi reliably; yt-dlp's
+    # impersonated opener often stalls after the playlist is parsed (UI stuck
+    # at 8% / 0 B/s). Keep yt-dlp for MissAV / Jable / 123AV / JAVDAY.
+    use_curl_media = _is_manju_cdn_host(urlsplit(manifest_url).hostname)
     try:
-        with safe_youtube_dl(options) as downloader:
-            manifest_request = Request(
+        downloader_cm = (
+            _CurlMediaDownloader(
+                transport_headers,
+                timeout_seconds=MEDIA_SOCKET_TIMEOUT_SECONDS,
+            )
+            if use_curl_media
+            else safe_youtube_dl(options)
+        )
+        request_type = _CurlMediaRequest if use_curl_media else Request
+        with downloader_cm as downloader:
+            manifest_request = request_type(
                 manifest_url,
                 headers=dict(transport_headers),
             )
@@ -289,7 +302,7 @@ def download_manifest(
                 cached = key_cache.get(key_url)
                 if cached is not None:
                     return cached
-                key_request = Request(key_url, headers=dict(transport_headers))
+                key_request = request_type(key_url, headers=dict(transport_headers))
                 with downloader.urlopen(key_request) as key_response:
                     require_worker_media_url(
                         key_response.url,
@@ -315,7 +328,7 @@ def download_manifest(
                     received_size = 0
                     try:
                         segment_digest = hashlib.sha256()
-                        segment_request = Request(
+                        segment_request = request_type(
                             segment_url,
                             headers=dict(transport_headers),
                         )
@@ -760,3 +773,134 @@ def require_worker_media_url(url: object, *, resolver: PublicHostResolver) -> st
         return require_allowed_media_url(url, resolver=resolver)
     except SafeMediaError as exc:
         raise WebDownloadWorkerError("media URL was rejected") from exc
+
+
+def _is_manju_cdn_host(hostname: object) -> bool:
+    host = str(hostname or "").strip().lower()
+    if not host:
+        return False
+    if host in {"tjyyjk.cn", "qnlycc.cn"}:
+        return True
+    return host.endswith(".tjyyjk.cn") or host.endswith(".qnlycc.cn")
+
+
+class _CurlMediaRequest:
+    __slots__ = ("url", "headers")
+
+    def __init__(self, url: str, headers: dict[str, str] | None = None) -> None:
+        self.url = str(url)
+        self.headers = dict(headers or {})
+
+
+class _CurlMediaResponse:
+    """File-like wrapper around a streaming curl_cffi response."""
+
+    __slots__ = ("url", "headers", "_response", "_iterator", "_buffer", "_exhausted")
+
+    def __init__(self, response: object) -> None:
+        self.url = str(getattr(response, "url", "") or "")
+        raw_headers = getattr(response, "headers", None)
+        if hasattr(raw_headers, "items"):
+            self.headers = {
+                str(name): str(value) for name, value in raw_headers.items()
+            }
+        else:
+            self.headers = {}
+        self._response = response
+        iterator = getattr(response, "iter_content", None)
+        if callable(iterator):
+            self._iterator = iter(iterator(chunk_size=COPY_CHUNK_BYTES))
+        else:
+            body = getattr(response, "content", b"") or b""
+            self._iterator = iter([body if isinstance(body, (bytes, bytearray)) else b""])
+        self._buffer = bytearray()
+        self._exhausted = False
+
+    def read(self, size: int = -1) -> bytes:
+        if size == 0:
+            return b""
+        if size is None or size < 0:
+            chunks = [bytes(self._buffer)]
+            self._buffer.clear()
+            for chunk in self._iterator:
+                if isinstance(chunk, (bytes, bytearray)) and chunk:
+                    chunks.append(bytes(chunk))
+            self._exhausted = True
+            return b"".join(chunks)
+        while len(self._buffer) < size and not self._exhausted:
+            try:
+                chunk = next(self._iterator)
+            except StopIteration:
+                self._exhausted = True
+                break
+            if not isinstance(chunk, (bytes, bytearray)) or not chunk:
+                self._exhausted = True
+                break
+            self._buffer.extend(chunk)
+        out = bytes(self._buffer[:size])
+        del self._buffer[:size]
+        return out
+
+    def __enter__(self) -> "_CurlMediaResponse":
+        return self
+
+    def __exit__(self, *args: object) -> bool:
+        close = getattr(self._response, "close", None)
+        if callable(close):
+            close()
+        return False
+
+
+class _CurlMediaDownloader:
+    """curl_cffi Session exposing a yt-dlp-like ``urlopen`` for manju CDNs."""
+
+    def __init__(
+        self,
+        headers: dict[str, str],
+        *,
+        timeout_seconds: float,
+    ) -> None:
+        try:
+            from curl_cffi import requests as curl_requests
+        except Exception as exc:  # noqa: BLE001 - optional outside Docker.
+            raise WebDownloadWorkerError(
+                "secure curl media transport is unavailable"
+            ) from exc
+        self._session = curl_requests.Session(impersonate="chrome131")
+        self._headers = dict(headers)
+        self._timeout = max(1.0, float(timeout_seconds))
+
+    def urlopen(self, request: _CurlMediaRequest) -> _CurlMediaResponse:
+        headers = dict(self._headers)
+        headers.update(dict(request.headers or {}))
+        try:
+            response = self._session.get(
+                request.url,
+                headers=headers,
+                timeout=self._timeout,
+                allow_redirects=True,
+                stream=True,
+            )
+        except Exception as exc:  # noqa: BLE001 - classified upstream as transport.
+            raise TimeoutError("manju media request failed") from exc
+        status = int(getattr(response, "status_code", 0) or 0)
+        if status >= 500:
+            close = getattr(response, "close", None)
+            if callable(close):
+                close()
+            raise TimeoutError(f"manju media HTTP {status}")
+        if status >= 400:
+            close = getattr(response, "close", None)
+            if callable(close):
+                close()
+            raise WebDownloadWorkerError(f"manju media HTTP {status}")
+        return _CurlMediaResponse(response)
+
+    def __enter__(self) -> "_CurlMediaDownloader":
+        return self
+
+    def __exit__(self, *args: object) -> bool:
+        close = getattr(self._session, "close", None)
+        if callable(close):
+            close()
+        return False

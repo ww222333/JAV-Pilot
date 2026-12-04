@@ -107,6 +107,12 @@ def classify_media_transport_error(
         return MediaTransportDisposition.FATAL
     if isinstance(error, TransportError):
         return MediaTransportDisposition.RETRY_SAME_URL
+    # curl_cffi transport used for manju CDN hosts (tjyyjk / qnlycc).
+    if isinstance(error, (TimeoutError, ConnectionError)):
+        return MediaTransportDisposition.RETRY_SAME_URL
+    module = getattr(error.__class__, "__module__", "") or ""
+    if module.startswith("curl_cffi"):
+        return MediaTransportDisposition.RETRY_SAME_URL
     return MediaTransportDisposition.FATAL
 
 

@@ -7,13 +7,13 @@ HLS manifest under ``streams.main`` on rotating ``*.tjyyjk.cn`` CDNs.
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 from urllib.parse import quote, urlsplit
 
 from bs4 import BeautifulSoup
 
-from ..indexers.manju_common import title_key as _title_key
 from ..net.network_guard import PublicHostResolver
 from ..web_download.media import media_provider_scope, require_allowed_media_url
 from ..web_download.providers import (
@@ -22,6 +22,11 @@ from ..web_download.providers import (
     _bounded_get,
     _bounded_page,
     _session,
+)
+
+# Keep in sync with indexers.manju_common.title_key (avoid importing indexers).
+_TITLE_KEY_RE = re.compile(
+    r"[\s\-_.·•‧・:：、,，;；!！?？\"'“”‘’【】\[\]()（）]+"
 )
 
 MANJU_WEB_SITE_IDS = ("huangguoai", "aihuangdou", "crdj91")
@@ -529,25 +534,35 @@ def _video_detail(session, origin: str, video_id: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _title_key(value: object) -> str:
+    return _TITLE_KEY_RE.sub("", str(value or "").strip()).casefold()
+
+
 def _playback(session, origin: str, video_id: str, ep: int) -> dict:
+    # Episode 1 uses ``/playback``; later episodes use ``/episodes/{n}/playback``.
     path = (
         f"/api/videos/{quote(video_id, safe='')}/episodes/{int(ep)}/playback"
         if ep > 1
         else f"/api/videos/{quote(video_id, safe='')}/playback"
     )
+    headers = {
+        "Content-Type": "application/json",
+        "Referer": f"{origin}/",
+        "Origin": origin,
+        "Accept": "application/json",
+        "User-Agent": "Mozilla/5.0",
+    }
     response = session.post(
         origin.rstrip("/") + path,
         data=b"{}",
-        headers={
-            "Content-Type": "application/json",
-            "Referer": f"{origin}/",
-            "Origin": origin,
-            "Accept": "application/json",
-            "User-Agent": "Mozilla/5.0",
-        },
+        headers=headers,
         timeout=20,
         allow_redirects=False,
     )
+    # aihuangdou (and similar CloudFront edges) may 404 direct POSTs and require
+    # the browser edge bridge at ``/api/edge/request``.
+    if int(getattr(response, "status_code", 0) or 0) == 404:
+        response = _playback_via_edge(session, origin, path, headers)
     if int(response.status_code) != 200 or len(response.content) > 1024 * 1024:
         raise WebDownloadProviderError("播放接口不可用", code="upstream")
     try:
@@ -560,6 +575,30 @@ def _playback(session, origin: str, video_id: str, ep: int) -> dict:
     if not isinstance(data, dict):
         raise WebDownloadProviderError("播放源无效", code="response_invalid")
     return data
+
+
+def _playback_via_edge(session, origin: str, path: str, headers: dict[str, str]):
+    """POST through ``/api/edge/request`` using the site's browser bridge shape."""
+    body = {
+        "method": "POST",
+        "path": path,
+        "body": base64.b64encode(b"{}").decode("ascii"),
+        "content_type": "application/json",
+    }
+    edge_headers = {
+        "Content-Type": "application/json",
+        "Referer": headers.get("Referer") or f"{origin}/",
+        "Origin": headers.get("Origin") or origin,
+        "Accept": "application/json",
+        "User-Agent": headers.get("User-Agent") or "Mozilla/5.0",
+    }
+    return session.post(
+        origin.rstrip("/") + "/api/edge/request",
+        data=json.dumps(body, separators=(",", ":")).encode("utf-8"),
+        headers=edge_headers,
+        timeout=20,
+        allow_redirects=False,
+    )
 
 
 def _media_hosts_from_playlist(
