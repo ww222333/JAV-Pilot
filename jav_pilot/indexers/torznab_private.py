@@ -21,7 +21,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from jav_pilot.core.catalog_code import canonical_catalog_code, normalize_catalog_code
+from jav_pilot.core.catalog_code import (
+    canonical_catalog_code,
+    normalize_catalog_code,
+    title_catalog_code,
+)
 from jav_pilot.core.guards import looks_like_catalog_query, normalize_query
 from jav_pilot.net.http_client import FetchError
 from jav_pilot.torrent.magnet import MagnetError, parse_magnet
@@ -49,7 +53,6 @@ _SECRET_KEYS = frozenset(
 _FC2_RE = re.compile(
     r"(?<![A-Z0-9])FC2[-_. ]*(?:PPV[-_. ]*)?(\d{2,9})(?![A-Z0-9])", re.I
 )
-_CODE_RE = re.compile(r"(?<![A-Z0-9])([A-Z]{2,12}[-_. ]?\d{2,8})(?![A-Z0-9])", re.I)
 _PLACEHOLDER_ACTIVITY_SOURCES = frozenset(
     {"onejav", "freejavtorrent", "freejav", "fjt"}
 )
@@ -1675,17 +1678,7 @@ def _public_result_url(value: str, config: TorznabConfig) -> str | None:
 
 
 def _title_code(title: str) -> str | None:
-    clean = unicodedata.normalize("NFKC", title).upper()
-    fc2 = set(_FC2_RE.findall(clean))
-    if fc2:
-        return "FC2-PPV-" + next(iter(fc2)) if len(fc2) == 1 else None
-    codes = {
-        normalized
-        for match in _CODE_RE.finditer(clean)
-        if (normalized := normalize_catalog_code(match.group(1).replace(" ", "-")))
-        is not None
-    }
-    return next(iter(codes))[0] if len(codes) == 1 else None
+    return title_catalog_code(title)
 
 
 def _matches_identity(query: str, title: str, bounds: SearchBounds) -> bool:

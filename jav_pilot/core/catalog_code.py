@@ -13,6 +13,80 @@ _SIMPLE_DISPLAY_CODE_RE = re.compile(r"^([A-Z]{2,12})[-._]?(\d{2,8})$")
 _QUALITY_TOKEN_RE = re.compile(
     r"^(?:(?:[248]K|720P|1080P|2160P|4320P|SD|HD|FHD|UHD|VR|HDR|HEVC|H26[45]|X26[45]|AV1|\d{2,3}FPS))+$"
 )
+_TITLE_CODE_RE = re.compile(
+    r"(?<![A-Z0-9])([A-Z]{2,12}[-_. ]?\d{2,8})(?![A-Z0-9])", re.I
+)
+_FC2_TITLE_RE = re.compile(
+    r"(?<![A-Z0-9])FC2[-_. ]*(?:PPV[-_. ]*)?(\d{2,9})(?![A-Z0-9])", re.I
+)
+# English / release tokens that appear in PT titles with episode numbers but are
+# never JAV maker codes (e.g. Story-30 from a short-drama pack name).
+_TITLE_CODE_BLOCKED_PREFIXES = frozenset(
+    {
+        "ACT",
+        "AUDIO",
+        "BATCH",
+        "BD",
+        "BONUS",
+        "CD",
+        "CENSORED",
+        "CHAPTER",
+        "CHS",
+        "CHT",
+        "CLIP",
+        "COLLECTION",
+        "COMPLETE",
+        "CUT",
+        "DISC",
+        "DISK",
+        "DL",
+        "DVD",
+        "ED",
+        "ENCODE",
+        "ENG",
+        "EP",
+        "EPISODE",
+        "EXTRA",
+        "FILE",
+        "FILM",
+        "FIX",
+        "FULL",
+        "INTERNAL",
+        "JAP",
+        "JPN",
+        "LEAKED",
+        "LOVE",
+        "MOVIE",
+        "MULTI",
+        "OP",
+        "PACK",
+        "PART",
+        "PROPER",
+        "PV",
+        "RAW",
+        "REMUX",
+        "REPACK",
+        "RIP",
+        "SAMPLE",
+        "SCENE",
+        "SEASON",
+        "SERIES",
+        "SPECIAL",
+        "STORY",
+        "SUB",
+        "SUBS",
+        "TRACK",
+        "TRAILER",
+        "UNCENSORED",
+        "UPDATE",
+        "VER",
+        "VERSION",
+        "VIDEO",
+        "VOL",
+        "VOLUME",
+        "WEB",
+    }
+)
 _TITLE_DOWNLOAD_EPISODE_RE = re.compile(r"^(?P<base>.+)-E(?P<ep>\d{1,3})$", re.I)
 _TITLE_DOWNLOAD_FORBIDDEN = frozenset('\\/:*?"<>|\r\n\0')
 TITLE_DOWNLOAD_CATEGORY = "MANJU"
@@ -80,6 +154,32 @@ def normalize_catalog_code(
 
 def looks_like_catalog_code(value: object) -> bool:
     return canonical_catalog_code(value, max_length=20) is not None
+
+
+def title_catalog_code(title: object) -> str | None:
+    """Extract one catalog display code from a release title, or ``None``.
+
+    Used by Torznab / RSS parsers. Rejects English release tokens such as
+    ``Story-30`` that look like maker codes but are episode pack markers.
+    """
+
+    clean = unicodedata.normalize("NFKC", str(title or "")).upper()
+    if not clean:
+        return None
+    fc2 = set(_FC2_TITLE_RE.findall(clean))
+    if fc2:
+        return f"FC2-PPV-{next(iter(fc2))}" if len(fc2) == 1 else None
+    codes: set[tuple[str, str]] = set()
+    for match in _TITLE_CODE_RE.finditer(clean):
+        normalized = normalize_catalog_code(match.group(1).replace(" ", "-"))
+        if normalized is None:
+            continue
+        display, canonical = normalized
+        prefix = re.match(r"^([A-Z]+)", canonical)
+        if prefix is not None and prefix.group(1) in _TITLE_CODE_BLOCKED_PREFIXES:
+            continue
+        codes.add((display, canonical))
+    return next(iter(codes))[0] if len(codes) == 1 else None
 
 
 def normalize_title_download_code(

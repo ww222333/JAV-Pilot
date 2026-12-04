@@ -16,7 +16,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 from ...config.settings import load_settings
 from ...config.source_catalog import is_torznab_profile
-from ...core.catalog_code import normalize_catalog_code
+from ...core.catalog_code import normalize_catalog_code, title_catalog_code
 from ...downloads.history import code_identities_in_name
 from ...indexers.torznab_private import TorznabError, parse_torznab_feed
 from .download_history import history_library_entries, history_torrent_tasks
@@ -39,10 +39,6 @@ _MAX_FEED_BYTES = 2 * 1024 * 1024
 _MAX_ITEMS_PER_FEED = 80
 _MAX_SITES = 12
 _FEED_TIMEOUT_SECONDS = 20.0
-_CODE_RE = re.compile(r"(?<![A-Z0-9])([A-Z]{2,12}[-_. ]?\d{2,8})(?![A-Z0-9])", re.I)
-_FC2_RE = re.compile(
-    r"(?<![A-Z0-9])FC2[-_. ]*(?:PPV[-_. ]*)?(\d{2,9})(?![A-Z0-9])", re.I
-)
 _URL_IN_TEXT_RE = re.compile(r"(?:https?|wss?|ftp)://\S+", re.IGNORECASE)
 
 
@@ -380,17 +376,7 @@ def _host_is_direct(hostname: str, port: int) -> bool:
 
 
 def _title_code(title: str) -> str | None:
-    clean = title.upper()
-    fc2 = set(_FC2_RE.findall(clean))
-    if fc2:
-        return "FC2-PPV-" + next(iter(fc2)) if len(fc2) == 1 else None
-    codes = {
-        normalized[0]
-        for match in _CODE_RE.finditer(clean)
-        if (normalized := normalize_catalog_code(match.group(1).replace(" ", "-")))
-        is not None
-    }
-    return next(iter(codes)) if len(codes) == 1 else None
+    return title_catalog_code(title)
 
 
 def _normalize_infohash(value: str) -> str:

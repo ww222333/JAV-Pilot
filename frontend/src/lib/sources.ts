@@ -1,4 +1,4 @@
-import type { SiteCapability, WorkResult } from '../types'
+import type { SiteCapability, SiteSettings, WorkResult } from '../types'
 import { t } from './i18n'
 
 export const METADATA_PROFILES = [
@@ -31,6 +31,19 @@ export const PROFILE_LABELS: Record<string, string> = {
 
 export function isTorznabProfile(profile: string | null | undefined): boolean {
   return profile === 'torznab' || profile === 'torznab-private'
+}
+
+/** True when any source can drive online-watch / Web download (not torrent-only). */
+export function workOffersWebActions(
+  result: WorkResult,
+  sites: readonly SiteSettings[],
+): boolean {
+  const byId = new Map(sites.map((site) => [site.id, site]))
+  return result.sources.some((source) => {
+    const site = byId.get(source.source_id)
+    if (!site) return false
+    return site.capabilities.some((capability) => capability !== 'torrent_search')
+  })
 }
 
 export function prioritizeMetadataWorks(results: readonly WorkResult[]): WorkResult[] {

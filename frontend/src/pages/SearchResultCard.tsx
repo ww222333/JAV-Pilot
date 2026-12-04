@@ -6,6 +6,7 @@ import { StatusBadge } from '../components/ui'
 import { InventoryStatus } from '../components/WorkStatus'
 import { WatchLink } from '../components/WatchActions'
 import { coverImageUrl } from '../lib/api'
+import { workOffersWebActions } from '../lib/sources'
 import type { SiteSettings, WorkMagnet, WorkResult } from '../types'
 import { sourceName, StableImage, type DownloadState, type MagnetSort, WorkMagnetList, workCover } from './WorkUi'
 import { t } from '../lib/i18n'
@@ -48,6 +49,7 @@ export function SearchResultCard({
   const code = result.code || result.canonical_code || t('未知番号')
   const cover = workCover(result)
   const coverUrl = cover ? coverImageUrl(cover.sourceId, cover.url) : ''
+  const showWebActions = workOffersWebActions(result, sites)
 
   return (
     <article className="result-row">
@@ -64,7 +66,7 @@ export function SearchResultCard({
           <h3><Link data-focus-return-key={'title:'+result.work_id} className="result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>{titleContent ?? result.title}</Link></h3>
         </div>
         <div className="result-actions">
-          {result.code || result.canonical_code ? (
+          {showWebActions && (result.code || result.canonical_code) ? (
             <WatchLink
               code={result.code || result.canonical_code || ''}
               watch={(() => {

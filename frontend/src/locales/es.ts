@@ -413,6 +413,8 @@ const messages: Record<string, string> = {
   "{value}分钟": "{value} min",
   "仅支持 40 个以内的英文字母、数字、空格及 . _ -": "Máximo 40 caracteres: solo letras, números, espacios y . _ -",
   "按钮|下载": "Descargar",
+  "按钮|PT 下载": "Descargar PT",
+  "按钮|BT 下载": "Descargar BT",
   "等待媒体": "Esperando el medio",
   "排队中": "En cola",
   "补全中": "Completando",

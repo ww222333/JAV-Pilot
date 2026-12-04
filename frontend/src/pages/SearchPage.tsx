@@ -20,7 +20,7 @@ import {
   type ContentType,
 } from '../lib/contentTypes'
 import { buildMetaDetailHref, buildMetaDetailSeed, metaKeyForWork, metaKindForWork, stashMetaSeed } from '../lib/metaCatalog'
-import { prioritizeMetadataWorks, SEARCH_CAPABILITIES, SEARCH_PARSER_PROFILES } from '../lib/sources'
+import { prioritizeMetadataWorks, SEARCH_CAPABILITIES, SEARCH_PARSER_PROFILES, workOffersWebActions } from '../lib/sources'
 import {
   clearSearchPreferences,
   configuredSearchDefaults,
@@ -1563,7 +1563,7 @@ export function SearchPage() {
                           <AiTranslationLine text={aiTitle} />
                         </>
                       ) : undefined}
-                      actions={webCode && webDownloadConfigured ? <QuickWebDownload code={webCode} disabled={!webDownloadReady} /> : null}
+                      actions={webCode && webDownloadConfigured && workOffersWebActions(result, sites) ? <QuickWebDownload code={webCode} disabled={!webDownloadReady} /> : null}
                       result={result}
                       sites={sites}
                       detailHref={detailTarget.href}

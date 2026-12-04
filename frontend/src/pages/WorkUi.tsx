@@ -573,6 +573,7 @@ export function WorkMagnetList({
         const selection = selectionItems?.[magnet.info_hash]
         const accessibleName = magnet.display_name || primary?.display_name || magnet.info_hash.slice(0, 12)
         const privateListing = isPrivateTorrentMagnet(magnet, sites)
+        const downloadLabel = privateListing ? tc('按钮', 'PT 下载') : tc('按钮', 'BT 下载')
         return (
           <div className="work-magnet-row" key={magnet.info_hash}>
             <div className="work-magnet-main">
@@ -631,10 +632,10 @@ export function WorkMagnetList({
                 variant={state === 'added' ? 'secondary' : 'primary'}
                 disabled={!action.uri || state === 'adding'}
                 onClick={state === 'added' ? onOpenDownloads : () => onDownload(magnet)}
-                aria-label={t('{value}：{accessibleName}', { value: state === 'adding' ? t('正在添加') : state === 'added' ? t('查看任务') : tc('按钮', '下载'), accessibleName })}
+                aria-label={t('{value}：{accessibleName}', { value: state === 'adding' ? t('正在添加') : state === 'added' ? t('查看任务') : downloadLabel, accessibleName })}
               >
                 {state === 'adding' ? <LoaderCircle className="spin" aria-hidden="true" /> : state === 'added' ? <Check aria-hidden="true" /> : <Download aria-hidden="true" />}
-                {state === 'adding' ? t('添加中') : state === 'added' ? t('查看任务') : tc('按钮', '下载')}
+                {state === 'adding' ? t('添加中') : state === 'added' ? t('查看任务') : downloadLabel}
               </Button>
             </div>
           </div>
