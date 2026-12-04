@@ -10,6 +10,7 @@ import ipaddress
 import json
 import re
 import time
+from collections.abc import Sequence
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
@@ -17,7 +18,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 from ..core.catalog_code import normalize_catalog_code
 from ..net.http_client import FetchError, fetch_bytes
 from ..watching.store import connection
-from .review.models import METADATA_FIELDS
+from .review.models import LIST_FIELDS, METADATA_FIELDS
 
 _FIELD_PATH_RE = re.compile(r"[\w-]+(?:\.[\w-]+){0,12}")
 _PRIVATE_FETCH_TIMEOUT = 12.0
@@ -53,12 +54,11 @@ def _validate_source_url(url: str) -> None:
         if port is not None and not (1 <= int(port) <= 65535):
             raise ValueError("资料接口端口无效")
         return
-    if (
-        parts.scheme != "https"
-        or parts.port not in (None, 443)
-    ):
-        raise ValueError("公网资料源请使用 HTTPS（443）；局域网可用 http://内网IP:端口/…/{code}.json")
-    return
+    if parts.scheme != "https" or parts.port not in (None, 443):
+        raise ValueError(
+            "公网资料源请使用 HTTPS（443）；"
+            "局域网请写字面量内网 IP，例如 http://192.168.1.4:8787/amane/{code}.json"
+        )
 
 
 def _fetch_private_json(url: str) -> bytes:
@@ -101,6 +101,21 @@ def _fetch_private_json(url: str) -> bytes:
         raise FetchError("request failed") from exc
     except TimeoutError as exc:
         raise FetchError("request timed out") from exc
+
+
+def _coerce_mapped_value(field_name: str, value: object) -> object:
+    """Amane-style exports often send studio/publisher/series as a bare string."""
+
+    if field_name not in LIST_FIELDS:
+        return value
+    if isinstance(value, str):
+        clean = value.strip()
+        return [clean] if clean else []
+    if isinstance(value, (bytes, bytearray)):
+        return value
+    if isinstance(value, Sequence):
+        return value
+    return value
 
 
 def settings(value=None):
@@ -156,7 +171,10 @@ def fetch_fields(code):
                 url, timeout=12, max_bytes=1024 * 1024, allowed_origins=(url,)
             )
         data = json.loads(raw)
-    except (FetchError, TimeoutError, OSError, ValueError, TypeError) as exc:
+    except FetchError as exc:
+        detail = str(exc).strip() or "request failed"
+        raise ValueError(f"自定义资料源读取失败（{detail}），请检查 HTTPS/局域网接口") from exc
+    except (TimeoutError, OSError, json.JSONDecodeError, TypeError) as exc:
         raise ValueError("自定义资料源读取失败，请检查接口与字段映射") from exc
     if not isinstance(data, dict):
         raise ValueError("资料源返回无效")
@@ -171,7 +189,7 @@ def fetch_fields(code):
             else:
                 value = None
         if value is not None:
-            result[name] = value
+            result[name] = _coerce_mapped_value(name, value)
     found = normalize_catalog_code(result.pop("code", None))
     if not found or found[1] != identity[1]:
         raise ValueError("资料源返回的番号不匹配")
