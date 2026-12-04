@@ -1084,4 +1084,18 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
+
+.quick-web-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.quick-web-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 }

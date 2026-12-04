@@ -2418,6 +2418,11 @@ const messages: Record<string, string> = {
   "色情短片": "Adult shorts",
   "在线观看 {value}": "Watch online {value}",
   "选集": "Episodes",
+  "保存目录": "Save directory",
+  "日本": "Japan",
+  "国产": "Chinese AV",
+  "JAV": "JAV",
+  "目标媒体库": "Target library",
 }
 
 export default messages

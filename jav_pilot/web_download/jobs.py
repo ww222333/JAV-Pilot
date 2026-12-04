@@ -40,7 +40,7 @@ WEB_DOWNLOAD_PROVIDERS = frozenset(
     }
 )
 WEB_DOWNLOAD_SCHEMA_COMPONENT = "web_downloads"
-WEB_DOWNLOAD_SCHEMA_VERSION = 12
+WEB_DOWNLOAD_SCHEMA_VERSION = 13
 QUALITY_STRATEGIES = ("legacy", "selected", "highest")
 DISK_LOW_NOTIFICATION_INTERVAL_SECONDS = 60 * 60
 DISK_LOW_VOLUME_KEYS = frozenset({"shared", "staging", "library"})

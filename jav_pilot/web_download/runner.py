@@ -184,7 +184,8 @@ class SubprocessWebDownloadRunner:
             "existing_policy": job.get("existing_policy", LEGACY_EXISTING_POLICY),
             "incumbent_output_path": job.get("incumbent_output_path"),
             "incoming_root": config.staging_path,
-            "library_root": config.library_path,
+            "library_root": str(job.get("library_path") or "").strip()
+            or config.library_path,
             "finalize_lock_path": str(
                 config.database_path.with_name("web_downloads.finalize.lock")
             ),

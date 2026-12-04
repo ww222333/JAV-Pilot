@@ -873,6 +873,7 @@ export interface DownloadRequest {
   save_path: string
   tags: string
   library_id?: string
+  content_type?: 'jav' | 'domestic' | 'tv'
   auto_organize: boolean
   replacement_id?: string
   idempotency_key?: string
@@ -1249,6 +1250,8 @@ export interface WebDownloadJob {
   failure_stage?: string | null
   failure_code?: string | null
   output_path: string | null
+  library_id?: string
+  library_path?: string
   archive_status: 'available' | 'missing' | 'unknown' | 'replaced'
   priority?: number
   queue_position?: number

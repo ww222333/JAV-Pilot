@@ -16,6 +16,7 @@ from .jobs import (
     ARCHIVE_UNKNOWN,
     validate_relative_output_path,
 )
+from .library_target import effective_job_library_root
 
 def with_archive_statuses(
     jobs: Sequence[dict[str, object]], library_root: Path
@@ -26,32 +27,42 @@ def with_archive_statuses(
         for job in public_jobs
         if job.get("status") == "completed" and job.get("superseded_by_job_id") is None
     ]
-    root_snapshot = archive_root_snapshot(library_root) if completed else None
+    snapshots: dict[str, tuple[Path, tuple[Path, tuple[int, int]] | None]] = {}
+    for job in completed:
+        root = effective_job_library_root(job, library_root)
+        key = root.as_posix()
+        if key not in snapshots:
+            snapshots[key] = (root, archive_root_snapshot(root))
 
     for job in public_jobs:
         archive_status = ARCHIVE_UNKNOWN
         if job.get("superseded_by_job_id") is not None:
             archive_status = ARCHIVE_REPLACED
-        elif job.get("status") == "completed" and root_snapshot is not None:
-            archive_status = archived_file_probe_in_root(
-                root_snapshot[0], job.get("output_path")
-            )[0]
+        elif job.get("status") == "completed":
+            root = effective_job_library_root(job, library_root)
+            root_snapshot = snapshots.get(root.as_posix(), (root, None))[1]
+            if root_snapshot is not None:
+                archive_status = archived_file_probe_in_root(
+                    root_snapshot[0], job.get("output_path")
+                )[0]
         job["archive_status"] = archive_status
 
-    if (
-        completed
-        and root_snapshot is not None
-        and not archive_root_matches(library_root, root_snapshot)
-    ):
+    for root, root_snapshot in snapshots.values():
+        if root_snapshot is None or archive_root_matches(root, root_snapshot):
+            continue
         for job in completed:
-            job["archive_status"] = ARCHIVE_UNKNOWN
+            if effective_job_library_root(job, library_root) == root:
+                job["archive_status"] = ARCHIVE_UNKNOWN
     return public_jobs
 
 
 def reconcile_completed_archives(store: WebDownloadStore, library_root: Path) -> None:
     for candidate in store.completed_archive_candidates():
         output_path = candidate["output_path"]
-        size = _archived_file_size(library_root, output_path)
+        size = _archived_file_size(
+            effective_job_library_root(candidate, library_root),
+            output_path,
+        )
         if size is None:
             continue
         store.reconcile_completed_size(candidate["job_id"], output_path, size)

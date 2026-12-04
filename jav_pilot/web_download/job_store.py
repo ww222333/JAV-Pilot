@@ -56,6 +56,7 @@ from .job_schema import (
     migrate_web_download_providers,
     migrate_web_download_javday_provider,
     migrate_web_download_manju_providers,
+    migrate_web_download_library_target,
     normalize_pending_queue_positions,
     verify_web_download_schema,
 )
@@ -121,6 +122,8 @@ class WebDownloadStore:
         existing_policy: object | None = LEGACY_EXISTING_POLICY,
         incumbent_output_path: object | None = None,
         replaces_job_id: object | None = None,
+        library_id: object = "",
+        library_path: object = "",
     ) -> dict[str, object]:
         if provider not in WEB_DOWNLOAD_PROVIDERS or not JOB_ID_RE.fullmatch(
             str(job_id)
@@ -157,6 +160,12 @@ class WebDownloadStore:
             clean_replaces_job_id
         ):
             raise WebDownloadError("replacement job identity is invalid")
+        clean_library_id = str(library_id or "").strip().lower()
+        clean_library_path = str(library_path or "").strip()
+        if clean_library_id and not clean_library_path:
+            raise WebDownloadError("web download library path is required")
+        if len(clean_library_id) > 32 or len(clean_library_path) > 1024:
+            raise WebDownloadError("web download library target is invalid")
         now = self._clock()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -173,6 +182,8 @@ class WebDownloadStore:
                         or existing_job["requested_height"] != clean_height
                         or existing_job["quality_strategy"] != clean_strategy
                         or existing_job["existing_policy"] != clean_policy
+                        or str(existing_job.get("library_id") or "") != clean_library_id
+                        or str(existing_job.get("library_path") or "") != clean_library_path
                     ):
                         connection.rollback()
                         raise WebDownloadConflictError(
@@ -201,10 +212,11 @@ class WebDownloadStore:
                         replaces_job_id, superseded_by_job_id, publication_outcome,
                         status, progress,
                         downloaded_bytes, total_bytes, speed, eta, created_at,
-                        updated_at, error, output_path, priority, queue_position
+                        updated_at, error, output_path, library_id, library_path,
+                        priority, queue_position
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, NULL,
                               NULL, 'queued', 0, 0, NULL, 0, NULL, ?, ?, NULL,
-                              NULL, 0, (
+                              NULL, ?, ?, 0, (
                                   SELECT COALESCE(MAX(queue_position), 0) + 1
                                   FROM web_download_jobs
                                   WHERE status IN ('queued', 'retry_wait')
@@ -224,6 +236,8 @@ class WebDownloadStore:
                         clean_replaces_job_id,
                         now,
                         now,
+                        clean_library_id,
+                        clean_library_path,
                     ),
                 )
             except sqlite3.IntegrityError as exc:
@@ -1457,7 +1471,8 @@ class WebDownloadStore:
     def completed_archive_candidates(self) -> list[dict[str, str]]:
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT job_id, output_path FROM web_download_jobs "
+                "SELECT job_id, output_path, library_id, library_path "
+                "FROM web_download_jobs "
                 "WHERE status = 'completed' AND output_path IS NOT NULL "
                 "AND superseded_by_job_id IS NULL"
             ).fetchall()
@@ -1465,6 +1480,11 @@ class WebDownloadStore:
             {
                 "job_id": str(row["job_id"]),
                 "output_path": str(row["output_path"]),
+                "library_path": (
+                    str(row["library_path"])
+                    if "library_path" in row.keys() and row["library_path"] is not None
+                    else ""
+                ),
             }
             for row in rows
         ]
@@ -1911,6 +1931,7 @@ class WebDownloadStore:
                         SQLiteMigration(10, migrate_web_download_providers),
                         SQLiteMigration(11, migrate_web_download_javday_provider),
                         SQLiteMigration(12, migrate_web_download_manju_providers),
+                        SQLiteMigration(13, migrate_web_download_library_target),
                     ),
                     clock=self._clock,
                     verify_current=verify_web_download_schema,
@@ -2038,6 +2059,16 @@ def _row_to_job(row: sqlite3.Row) -> dict[str, object]:
         ),
         "output_path": (
             str(row["output_path"]) if row["output_path"] is not None else None
+        ),
+        "library_id": (
+            str(row["library_id"])
+            if "library_id" in row.keys() and row["library_id"] is not None
+            else ""
+        ),
+        "library_path": (
+            str(row["library_path"])
+            if "library_path" in row.keys() and row["library_path"] is not None
+            else ""
         ),
         "priority": int(row["priority"]) if "priority" in row.keys() else 0,
         "queue_position": (

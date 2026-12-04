@@ -168,6 +168,7 @@ class AddDownloadRequest:
     save_path: str = ""
     tags: str = ""
     library_id: str = ""
+    content_type: str = ""
     paused: bool = False
     auto_organize: bool = True
     result: dict[str, Any] = field(default_factory=dict)
@@ -184,6 +185,7 @@ def resolve_download_destination(
         profile = config.library(
             library_id=request.library_id or None,
             category=request.category or None,
+            kind=request.content_type or None,
         )
         return resolve_qb_download_destination(
             configured_category=profile.category,
@@ -249,6 +251,7 @@ class QbittorrentClient:
             profile = self.config.library(
                 library_id=request.library_id or None,
                 category=category or None,
+                kind=request.content_type or None,
             )
         except QbPathError:
             profile = self.config.primary()
@@ -302,6 +305,7 @@ class QbittorrentClient:
             profile = self.config.library(
                 library_id=request.library_id or None,
                 category=category or None,
+                kind=request.content_type or None,
             )
         except QbPathError:
             profile = self.config.primary()
@@ -1650,6 +1654,11 @@ def parse_add_download_payload(raw: bytes) -> AddDownloadRequest:
         raise DownloaderError(
             "replacement_id and idempotency_key must be provided together"
         )
+    content_type = str(
+        payload.get("content_type") or payload.get("kind") or ""
+    ).strip().lower()
+    if content_type and content_type not in {"jav", "domestic", "tv"}:
+        raise DownloaderError("content type is invalid")
     return AddDownloadRequest(
         magnet=magnet,
         name=str(payload.get("name") or "").strip(),
@@ -1657,6 +1666,7 @@ def parse_add_download_payload(raw: bytes) -> AddDownloadRequest:
         save_path=str(payload.get("save_path") or "").strip(),
         tags=str(payload.get("tags") or "").strip(),
         library_id=str(payload.get("library_id") or "").strip().lower(),
+        content_type=content_type,
         paused=_json_bool(payload, "paused", False),
         auto_organize=_json_bool(payload, "auto_organize", True),
         result=payload.get("result") if isinstance(payload.get("result"), dict) else {},

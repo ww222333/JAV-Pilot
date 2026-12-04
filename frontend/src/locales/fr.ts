@@ -2374,6 +2374,11 @@ const messages: Record<string, string> = {
   "诊断日志": "Journaux de diagnostic",
   "私有 PT 索引与官方 Sukebei/Tokyo 种子索引分开；必须填写 Jackett/Prowlarr 的站点 Torznab 地址和 API 密钥，不使用内置 Jackett。固定 IP 请填 Jackett 主机（与 Torznab 地址一致），不要填代理地址。RSS 订阅地址可选；链接里常含 passkey，请勿截图外传。": "Les indexeurs PT privés sont séparés de Sukebei/Tokyo. Indiquez l’URL Torznab et la clé API Jackett/Prowlarr ; le Jackett intégré n’est pas utilisé. L’IP fixe doit être l’hôte Jackett (comme l’URL Torznab), pas le proxy. Le RSS est facultatif et contient souvent un passkey—ne partagez pas de captures.",
   "验收番号用来确认站点能查到一部真实作品：JAV 番号用于 JavBus、JavDB、FANZA、私有 PT 和 Web 视频站点，FC2 番号用于 FC2、FC2DB。 留空时使用内置验收番号。输入的番号会在测试时自动保存，后台定时诊断也会使用。": "Les codes de test confirment qu’un site trouve une œuvre réelle : code JAV pour JavBus, JavDB, FANZA, PT privés et sites Web ; code FC2 pour FC2/FC2DB. Les champs vides utilisent des exemples intégrés. Les codes saisis sont enregistrés au test et pour les diagnostics planifiés.",
+  "保存目录": "Dossier de sauvegarde",
+  "日本": "Japon",
+  "国产": "AV chinois",
+  "JAV": "JAV",
+  "目标媒体库": "Bibliothèque cible",
 }
 
 export default messages

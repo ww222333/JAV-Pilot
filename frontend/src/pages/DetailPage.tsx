@@ -5,14 +5,14 @@ import { BackLink } from '../components/BackLink'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
-import { LibrarySelect, useSelectedLibraryId } from '../components/LibrarySelect'
+import { DownloadTargetSelect, useDownloadTarget } from '../components/DownloadTargetSelect'
 import { useToast } from '../components/ToastProvider'
 import { BookmarkButton, WatchLink } from '../components/WatchActions'
 import { WorkProgress, InventoryStatus } from '../components/WorkStatus'
 import { WorkEditions } from '../components/WorkEditions'
 import { Button, EmptyState, InlineNotice, PageHeader, ProgressBar, SkeletonRows, StatusBadge } from '../components/ui'
 import { api, workRecoveryScope } from '../lib/api'
-import { CONTENT_TYPE_OPTIONS, CONTENT_TYPES, type ContentType } from '../lib/contentTypes'
+import { CONTENT_TYPES, type ContentType } from '../lib/contentTypes'
 import { metaFallbackWorkId, takeStashedMetaSeed, type MetaDetailSeed } from '../lib/metaCatalog'
 import { externalHttpUrl, formatBytes, formatEta } from '../lib/format'
 import { downloadHistorySummary } from '../lib/downloadHistory'
@@ -544,7 +544,7 @@ export function DetailPage() {
   const [imageRetry, setImageRetry] = useState(0)
   const [downloadStates, setDownloadStates] = useState<Record<string, DownloadState>>({})
   const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
-  const { libraryId, setLibraryId } = useSelectedLibraryId()
+  const { libraryId, setLibraryId, contentType, setContentType } = useDownloadTarget()
   const [probeId, setProbeId] = useState('')
   const [probeOwnerWorkId, setProbeOwnerWorkId] = useState(workId)
   const [probeSeed, setProbeSeed] = useState<MagnetProbePayload | null>(null)
@@ -627,7 +627,10 @@ export function DetailPage() {
   }, [queryClient])
   const startWebDownload = useMutation({
     mutationFn: ({ code, idempotencyKey }: { code: string; idempotencyKey: string }) => (
-      api.addWebDownload(code, idempotencyKey)
+      api.addWebDownload(code, idempotencyKey, {
+        ...(libraryId ? { libraryId } : {}),
+        ...(contentType && !libraryId ? { contentType } : {}),
+      })
     ),
     onSuccess: (job, variables) => {
       updateWebDownloadCache(variables.code, job)
@@ -894,7 +897,9 @@ export function DetailPage() {
   }
 
   async function addDownload(magnet: WorkMagnet) {
-    const request = work ? magnetDownloadRequest(work, magnet, libraryId) : null
+    const request = work
+      ? magnetDownloadRequest(work, magnet, libraryId, libraryId ? '' : contentType)
+      : null
     if (!work || !request) return
     setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'adding' }))
     try {
@@ -1057,9 +1062,13 @@ export function DetailPage() {
     || work.sources.map((source) => source.description?.trim()).find(Boolean)
     || ''
   )
-  const metaTypeLabel = metaKind
-    ? t(CONTENT_TYPE_OPTIONS.find((option) => option.value === metaKind)?.label || metaKind)
-    : null
+  const metaTypeLabel = metaKind === 'jav'
+    ? t('JAV')
+    : metaKind === 'domestic'
+      ? t('国产')
+      : metaKind === 'tv'
+        ? t('电视剧')
+        : null
   // Only allocate a second slot when the metadata describes a separate backdrop.
   const hasBackdrop = artworkReady.some(source => source.images.some(image => image.kind === 'backdrop'))
     && (Boolean(work.cover) || artworkReady.some(source => source.images.some(image => image.kind === 'cover')))
@@ -1232,6 +1241,12 @@ export function DetailPage() {
                   <Button type="button" size="small" variant="ghost" onClick={() => setWebDownloadConfirm('')}>{t('取消')}</Button>
                 </div>
               ) : null}
+              <DownloadTargetSelect
+                libraryId={libraryId}
+                contentType={contentType}
+                onLibraryIdChange={setLibraryId}
+                onContentTypeChange={setContentType}
+              />
               <div className="work-web-download-actions">
                 <Button
                   type="button"
@@ -1393,7 +1408,12 @@ export function DetailPage() {
             <span>{t('{count} 条去重资源', { count: work.magnets.length })}</span>
           </div>
           <div className="detail-section-actions">
-            <LibrarySelect value={libraryId} onChange={setLibraryId} />
+            <DownloadTargetSelect
+              libraryId={libraryId}
+              contentType={contentType}
+              onLibraryIdChange={setLibraryId}
+              onContentTypeChange={setContentType}
+            />
             {work.magnets.length > 1 ? (
               <MagnetSortSelect value={magnetSort} onChange={setMagnetSort} />
             ) : null}

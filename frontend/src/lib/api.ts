@@ -668,7 +668,13 @@ export const api = {
   addWebDownload: async (
     code: string,
     idempotencyKey: string,
-    options: { variant?: string; replacementId?: string; provider?: string } = {},
+    options: {
+      variant?: string
+      replacementId?: string
+      provider?: string
+      libraryId?: string
+      contentType?: string
+    } = {},
   ) => {
     const payload = await requestJson<{ ok: boolean; job: WebDownloadJob }>('/api/web-downloads', {
       method: 'POST',
@@ -678,6 +684,8 @@ export const api = {
         ...(options.variant ? { variant: options.variant } : {}),
         ...(options.provider ? { provider: options.provider } : {}),
         ...(options.replacementId ? { replacement_id: options.replacementId } : {}),
+        ...(options.libraryId ? { library_id: options.libraryId } : {}),
+        ...(options.contentType ? { content_type: options.contentType } : {}),
       }),
     })
     return payload.job

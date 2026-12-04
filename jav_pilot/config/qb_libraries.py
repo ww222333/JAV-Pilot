@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from .content_types import DEFAULT_CONTENT_TYPE, normalize_content_type
+from .content_types import CONTENT_TYPE_SET, DEFAULT_CONTENT_TYPE, normalize_content_type
 from .qb_paths import (
     DEFAULT_QB_APP_LIBRARY_PATH,
     DEFAULT_QB_LIBRARY_PATH,
@@ -193,11 +193,26 @@ def _normalize_one_profile(raw: object, index: int) -> QbLibraryProfile:
     )
 
 
+def resolve_library_by_kind(
+    profiles: Sequence[QbLibraryProfile],
+    kind: str | None,
+) -> QbLibraryProfile | None:
+    """First profile whose kind matches, or None when kind is empty/unmatched."""
+    needle = str(kind or "").strip().lower()
+    if needle not in CONTENT_TYPE_SET:
+        return None
+    for profile in profiles:
+        if profile.kind == needle:
+            return profile
+    return None
+
+
 def resolve_library(
     profiles: Sequence[QbLibraryProfile],
     *,
     library_id: str | None = None,
     category: str | None = None,
+    kind: str | None = None,
 ) -> QbLibraryProfile:
     items = list(profiles)
     if not items:
@@ -214,6 +229,9 @@ def resolve_library(
             if profile.category == needle:
                 return profile
         raise QbPathError("media library category was not found")
+    matched = resolve_library_by_kind(items, kind)
+    if matched is not None:
+        return matched
     return items[0]
 
 
@@ -236,6 +254,7 @@ __all__ = [
     "primary_library",
     "profiles_from_flat_qb",
     "resolve_library",
+    "resolve_library_by_kind",
     "sync_flat_fields",
     "validate_library_profiles",
 ]

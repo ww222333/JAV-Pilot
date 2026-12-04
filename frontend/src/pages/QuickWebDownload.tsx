@@ -4,6 +4,7 @@ import { Check, Download, LoaderCircle } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
+import { DownloadTargetSelect, useDownloadTarget } from '../components/DownloadTargetSelect'
 import { useToast } from '../components/ToastProvider'
 import { Button } from '../components/ui'
 import { api } from '../lib/api'
@@ -24,6 +25,7 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
   const toast = useToast()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { libraryId, setLibraryId, contentType, setContentType } = useDownloadTarget()
   const [state, setState] = useState<QuickState>({ phase: 'idle' })
   const idempotencyKey = useRef('')
 
@@ -31,7 +33,10 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
     setState({ phase: 'adding' })
     idempotencyKey.current ||= createWebDownloadIntentKey()
     try {
-      await api.addWebDownload(code, idempotencyKey.current)
+      await api.addWebDownload(code, idempotencyKey.current, {
+        ...(libraryId ? { libraryId } : {}),
+        ...(contentType && !libraryId ? { contentType } : {}),
+      })
       setState({ phase: 'added' })
       void queryClient.invalidateQueries({ queryKey: ['web-downloads'] })
       void queryClient.invalidateQueries({ queryKey: WEB_DOWNLOAD_HISTORY_QUERY_ROOT })
@@ -69,6 +74,12 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
     return (
       <div className="quick-web-confirm" role="group" aria-label={t('{code} 下载确认', { code })}>
         <span>{t('{summary}，仍要下载？', { summary: state.summary })}</span>
+        <DownloadTargetSelect
+          libraryId={libraryId}
+          contentType={contentType}
+          onLibraryIdChange={setLibraryId}
+          onContentTypeChange={setContentType}
+        />
         <Button type="button" size="small" variant="primary" onClick={() => void add()}>{t('仍要下载')}</Button>
         <Button type="button" size="small" variant="ghost" onClick={() => setState({ phase: 'idle' })}>{t('取消')}</Button>
       </div>
@@ -76,9 +87,17 @@ export function QuickWebDownload({ code, disabled = false }: { code: string; dis
   }
   const busy = state.phase === 'checking' || state.phase === 'adding'
   return (
-    <Button type="button" size="small" variant="secondary" disabled={disabled || busy} onClick={() => void start()} aria-busy={busy}>
-      {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
-      {state.phase === 'checking' ? t('检查记录') : state.phase === 'adding' ? t('正在添加') : t('从 Web 下载')}
-    </Button>
+    <div className="quick-web-download">
+      <DownloadTargetSelect
+        libraryId={libraryId}
+        contentType={contentType}
+        onLibraryIdChange={setLibraryId}
+        onContentTypeChange={setContentType}
+      />
+      <Button type="button" size="small" variant="secondary" disabled={disabled || busy} onClick={() => void start()} aria-busy={busy}>
+        {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
+        {state.phase === 'checking' ? t('检查记录') : state.phase === 'adding' ? t('正在添加') : t('从 Web 下载')}
+      </Button>
+    </div>
   )
 }

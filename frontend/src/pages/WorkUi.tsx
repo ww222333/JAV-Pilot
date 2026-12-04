@@ -218,6 +218,7 @@ export function magnetDownloadRequest(
   work: WorkResult,
   magnet: WorkMagnet,
   libraryId = '',
+  contentType: '' | 'jav' | 'domestic' | 'tv' = '',
 ): DownloadRequest | null {
   const action = canonicalMagnetAction(magnet)
   const source = action.primary
@@ -229,6 +230,7 @@ export function magnetDownloadRequest(
     save_path: '',
     tags: '',
     library_id: libraryId || undefined,
+    content_type: contentType || undefined,
     auto_organize: true,
     result: work,
     magnet_info: {

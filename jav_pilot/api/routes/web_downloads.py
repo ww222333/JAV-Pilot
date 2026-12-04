@@ -256,7 +256,16 @@ class WebDownloadRoutes(CommonErrorResponses):
     def _handle_web_download_start(self) -> None:
         try:
             payload = self._read_json_body(32 * 1024)
-            allowed = {"code", "idempotency_key", "variant", "replacement_id", "provider"}
+            allowed = {
+                "code",
+                "idempotency_key",
+                "variant",
+                "replacement_id",
+                "provider",
+                "library_id",
+                "content_type",
+                "kind",
+            }
             if not set(payload).issubset(allowed) or not {
                 "code",
                 "idempotency_key",
@@ -267,6 +276,13 @@ class WebDownloadRoutes(CommonErrorResponses):
                 raise WebDownloadDisabledError("Web downloads are disabled")
             require_web_download_site_available()
             manager = web_download_manager(config)
+            from ...web_download.library_target import resolve_web_archive_target
+
+            content_type = payload.get("content_type", payload.get("kind"))
+            library_id, library_path = resolve_web_archive_target(
+                library_id=payload.get("library_id"),
+                content_type=content_type,
+            )
             if payload.get("replacement_id") is not None:
                 job = submit_web_replacement(
                     manager,
@@ -287,6 +303,8 @@ class WebDownloadRoutes(CommonErrorResponses):
                 job = manager.start(
                     payload.get("code"), payload.get("idempotency_key"),
                     variant=payload.get("variant", "original"), provider=provider,
+                    library_id=library_id,
+                    library_path=library_path,
                 )
         except ValueError as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)

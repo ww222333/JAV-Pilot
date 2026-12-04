@@ -31,6 +31,7 @@ from .archives import (
     stable_archived_file_status,
     with_archive_statuses,
 )
+from .library_target import effective_job_library_root
 from .cleanup import (
     cleanup_job_artifacts,
     cleanup_orphan_browser_profiles,
@@ -241,6 +242,8 @@ class WebDownloadManager:
         job_id: str | None = None,
         replaces_job_id: str | None = None,
         provider: str = AUTO_PROVIDER,
+        library_id: object = "",
+        library_path: object = "",
     ) -> dict[str, object]:
         if not self.config.enabled:
             raise WebDownloadDisabledError("web downloads are disabled")
@@ -275,6 +278,8 @@ class WebDownloadManager:
                 requested_height=clean_height,
                 quality_strategy=quality_strategy,
                 replaces_job_id=replaces_job_id,
+                library_id=library_id,
+                library_path=library_path,
             )
             self._condition.notify_all()
             return self._with_archive_status(job)
@@ -542,14 +547,22 @@ class WebDownloadManager:
 
     def cleanup_missing(self) -> dict[str, object]:
         with self._condition:
+            default_root = Path(self.config.library_path)
             candidates: list[dict[str, str]] = []
-            library_root = Path(self.config.library_path)
-            root_snapshot = archive_root_snapshot(library_root)
-            if root_snapshot is None:
-                raise WebDownloadArchiveUnavailableError(
-                    "archive storage could not be verified"
-                )
+            snapshots: dict[str, tuple[Path, tuple[Path, tuple[int, int]]]] = {}
             for job in self.store.completed_metadata_candidates():
+                library_root = effective_job_library_root(job, default_root)
+                root_key = library_root.as_posix()
+                cached = snapshots.get(root_key)
+                if cached is None:
+                    root_snapshot = archive_root_snapshot(library_root)
+                    if root_snapshot is None:
+                        raise WebDownloadArchiveUnavailableError(
+                            "archive storage could not be verified"
+                        )
+                    snapshots[root_key] = (library_root, root_snapshot)
+                    cached = snapshots[root_key]
+                library_root, root_snapshot = cached
                 output_path = job.get("output_path")
                 if (
                     archived_file_probe_in_root(root_snapshot[0], output_path)[0]
@@ -564,23 +577,46 @@ class WebDownloadManager:
                     {
                         "job_id": str(job["job_id"]),
                         "output_path": str(output_path),
+                        "library_path": str(job.get("library_path") or ""),
                     }
+                )
+
+            path_roots = {
+                str(item["output_path"]): effective_job_library_root(
+                    item, default_root
+                ).as_posix()
+                for item in candidates
+            }
+
+            def _missing_status(output_path: str) -> str:
+                root_key = path_roots.get(str(output_path), default_root.as_posix())
+                cached_root = snapshots.get(root_key)
+                if cached_root is None:
+                    return ARCHIVE_UNKNOWN
+                return stable_archived_file_status(
+                    cached_root[0],
+                    cached_root[1],
+                    output_path,
+                )
+
+            def _roots_stable() -> bool:
+                return all(
+                    archive_root_matches(root, snapshot)
+                    for root, snapshot in snapshots.values()
                 )
 
             removed_ids = self.store.remove_completed_archives_if_missing(
                 candidates,
-                lambda output_path: stable_archived_file_status(
-                    library_root,
-                    root_snapshot,
-                    output_path,
-                ),
-                lambda: archive_root_matches(library_root, root_snapshot),
+                _missing_status,
+                _roots_stable,
             )
             self._condition.notify_all()
             return {"removed": len(removed_ids), "job_ids": removed_ids}
 
     def _with_archive_status(self, job: dict[str, object]) -> dict[str, object]:
-        return with_archive_statuses([job], Path(self.config.library_path))[0]
+        return with_archive_statuses(
+            [job], Path(self.config.library_path)
+        )[0]
 
     def shutdown(self, *, timeout: float = 15.0) -> bool:
         deadline = time.monotonic() + max(0.0, float(timeout))
@@ -1097,7 +1133,10 @@ class WebDownloadManager:
             return self.store.update(job_id, selected_height=selected_height)
         if event_type == "completed":
             output_path = _validate_output_path(
-                event.get("output_path"), library_root=self.config.library_path
+                event.get("output_path"),
+                library_root=str(
+                    effective_job_library_root(current, self.config.library_path)
+                ),
             )
             verified_height = event.get("verified_height")
             publication_outcome = event.get("publication_outcome")

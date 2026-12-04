@@ -653,6 +653,8 @@ def verify_web_download_schema(connection: sqlite3.Connection) -> None:
             "failure_code",
             "resolved_provider",
             "output_path",
+            "library_id",
+            "library_path",
             "priority",
             "queue_position",
             "pause_origin",
@@ -757,6 +759,22 @@ def migrate_web_download_javday_provider(connection: sqlite3.Connection) -> None
     )
     connection.execute(
         "ALTER TABLE web_download_jobs DROP COLUMN previous_resolved_provider"
+    )
+
+
+def migrate_web_download_library_target(connection: sqlite3.Connection) -> None:
+    """Persist optional per-job archive library id/path."""
+    add_column_if_missing(
+        connection,
+        "web_download_jobs",
+        "library_id",
+        "TEXT NOT NULL DEFAULT ''",
+    )
+    add_column_if_missing(
+        connection,
+        "web_download_jobs",
+        "library_path",
+        "TEXT NOT NULL DEFAULT ''",
     )
 
 

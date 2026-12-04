@@ -47,11 +47,13 @@ class QbittorrentConfig:
         *,
         library_id: str | None = None,
         category: str | None = None,
+        kind: str | None = None,
     ) -> QbLibraryProfile:
         return resolve_library(
             self.libraries or (self.primary(),),
             library_id=library_id,
             category=category,
+            kind=kind,
         )
 
     def public_dict(self) -> dict[str, object]:
