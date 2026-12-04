@@ -1306,13 +1306,13 @@ class QbittorrentClient:
         if not path:
             raise DownloaderError("unsupported torrent action")
         clean_hashes = _normalize_hashes(hashes)
-        configured_category = self.config.category.strip()
-        if not configured_category:
+        allowed_categories = self._managed_categories()
+        if not allowed_categories:
             raise DownloaderError(
                 "qBittorrent category must be configured before managing downloads"
             )
         self._login_if_needed()
-        self._require_torrents_in_category(clean_hashes, configured_category)
+        self._require_torrents_in_categories(clean_hashes, allowed_categories)
         if clean_action in QB5_TORRENT_ACTIONS:
             raw_version = self._request_text(
                 "api/v2/app/version",
@@ -1493,9 +1493,37 @@ class QbittorrentClient:
             "priority": priority,
         }
 
+    def _managed_categories(self) -> tuple[str, ...]:
+        profiles = list(self.config.libraries) if self.config.libraries else []
+        if not profiles:
+            profiles = [self.config.primary()]
+        categories: list[str] = []
+        seen: set[str] = set()
+        for profile in profiles:
+            category = str(profile.category or "").strip()
+            if not category or category in seen:
+                continue
+            seen.add(category)
+            categories.append(category)
+        if not categories:
+            primary = str(self.config.category or "").strip()
+            if primary:
+                categories.append(primary)
+        return tuple(categories)
+
     def _require_torrents_in_category(
         self, hashes: tuple[str, ...], category: str
     ) -> None:
+        self._require_torrents_in_categories(hashes, (category,))
+
+    def _require_torrents_in_categories(
+        self, hashes: tuple[str, ...], categories: tuple[str, ...] | list[str]
+    ) -> None:
+        allowed = {str(item).strip() for item in categories if str(item).strip()}
+        if not allowed:
+            raise DownloaderError(
+                "qBittorrent category must be configured before managing downloads"
+            )
         query = urlencode({"hashes": "|".join(hashes)})
         raw = self._request_text(
             f"api/v2/torrents/info?{query}",
@@ -1515,7 +1543,7 @@ class QbittorrentClient:
             for item in payload
         }
         if set(returned) != set(hashes) or any(
-            value != category for value in returned.values()
+            value not in allowed for value in returned.values()
         ):
             raise DownloaderError(
                 "one or more torrents are missing or outside the configured category"

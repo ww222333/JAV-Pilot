@@ -164,6 +164,7 @@ const SERVICE_MESSAGE_LABELS: Array<[RegExp, string]> = [
   [/^request failed$/i, t('请求失败')],
   [/^web download path is not configured$/i, t('所选媒体库未配置 Web 下载目录')],
   [/^web download path must be inside JAV_PILOT_LIBRARY_MOUNT_ROOT/i, t('Web 下载目录必须位于挂载根下')],
+  [/^one or more torrents are missing or outside the configured category$/i, t('任务不在已配置的媒体库分类下，无法操作')],
 ]
 
 
