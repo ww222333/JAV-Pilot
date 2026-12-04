@@ -10,6 +10,7 @@ from ..core.catalog_code import (
     normalize_catalog_code,
     normalize_download_code,
     normalize_title_download_code,
+    title_download_series_name,
 )
 from ..web_download.variant import (
     MissavVariant,
@@ -70,7 +71,11 @@ def plan_archive_layout(
     variant: object | None = None,
     max_filename_bytes: int = MAX_ARCHIVE_FILENAME_BYTES,
 ) -> ArchiveLayout:
-    """Plan a portable ``category/code/code_title_year_variant.ext`` media path.
+    """Plan a portable ``category/work/code_title_year_variant.ext`` media path.
+
+    Title-download episodes (``剧名-E1``) share one series folder under
+    ``MANJU``. The default ``original`` / 原片 variant is omitted from the
+    filename; other variants keep their label.
 
     A missing title or year produces a deterministic provisional path and is
     reported through ``ready``/``missing_fields``. This function only plans a
@@ -90,6 +95,12 @@ def plan_archive_layout(
         if normalized_variant is not None
         else None
     )
+    # Default original / 原片 is implied; keep labels only for alternate cuts.
+    filename_variant_label = (
+        None
+        if normalized_variant is None or normalized_variant == "original"
+        else variant_label
+    )
     _validate_filename_limit(max_filename_bytes)
 
     clean_title = _clean_title(title, code_key, variant_label)
@@ -99,7 +110,7 @@ def plan_archive_layout(
         clean_title=clean_title,
         year=year,
         suffix=normalized_suffix,
-        variant_label=variant_label,
+        variant_label=filename_variant_label,
         max_filename_bytes=max_filename_bytes,
     )
 
@@ -113,12 +124,13 @@ def plan_archive_layout(
         clean_title=clean_title,
         year=year,
         suffix=normalized_suffix,
-        variant_label=variant_label,
+        variant_label=filename_variant_label,
     )
     if len(filename.encode("utf-8")) > max_filename_bytes:
         raise ValueError("catalog code and suffix exceed the filename byte limit")
 
-    relative_media_path = PurePosixPath(category, display_code, filename)
+    work_folder = _archive_work_folder(display_code)
+    relative_media_path = PurePosixPath(category, work_folder, filename)
     return ArchiveLayout(
         display_code=display_code,
         code_key=code_key,
@@ -153,6 +165,18 @@ def archive_category(code: object) -> str:
     if not category or not _CATEGORY_RE.fullmatch(category):
         raise ValueError("catalog code has no safe archive category")
     return category
+
+
+def _archive_work_folder(display_code: str) -> str:
+    """Per-work directory under the category; title episodes share one folder."""
+
+    series_name = title_download_series_name(display_code)
+    if series_name is not None:
+        folder = _safe_filename_component(series_name)
+        if not folder:
+            raise ValueError("title download code has no safe archive folder")
+        return folder
+    return display_code
 
 
 def _normalize_suffix(value: object) -> str:

@@ -228,6 +228,19 @@ def normalize_title_download_code(
     return display, f"{key_base}-E{episode}"
 
 
+def title_download_series_name(raw_code: object) -> str | None:
+    """Shared series folder name for a title download code (strip ``-E{n}``)."""
+
+    normalized = normalize_title_download_code(raw_code)
+    if normalized is None:
+        return None
+    display, _key = normalized
+    match = _TITLE_DOWNLOAD_EPISODE_RE.fullmatch(display)
+    if match is None:
+        return display
+    return match.group("base").strip()
+
+
 def normalize_download_code(
     raw_code: object,
     *,
