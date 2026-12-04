@@ -71,13 +71,13 @@ export function SourceSettings() {
               placeholder="http://192.168.1.4:8787/amane/{code}.json"
             />
           </Field>
-          <Field className="field-span-2" label={t('字段与 JSON 路径（键限 title/actors 等审校字段，勿写 cover）')}>
+          <Field className="field-span-2" label={t('字段映射（只填映射对象，不要粘贴整份资料 JSON；勿写 cover）')}>
             <textarea
               name="fields"
               spellCheck={false}
               rows={12}
               defaultValue={JSON.stringify(q.data.fields, null, 2)}
-              placeholder={'{\n  "code": "code",\n  "title": "title",\n  "actors": "actors"\n}'}
+              placeholder={'{\n  "code": "code",\n  "title": "title",\n  "release_date": "release",\n  "duration_minutes": "runtime",\n  "rating": "scores.dmm",\n  "makers": "studio",\n  "publishers": "publisher",\n  "series": "series",\n  "actors": "actors",\n  "directors": "directors",\n  "tags": "tags",\n  "description": "plot"\n}'}
             />
           </Field>
           <div className="form-footer field-span-full">

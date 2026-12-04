@@ -129,19 +129,24 @@ def settings(value=None):
                 raise ValueError("资料接口地址无效")
             if url:
                 _validate_source_url(url)
-            if (
-                not isinstance(fields, dict)
-                or (url and "code" not in fields)
-                or set(fields) - set(METADATA_FIELDS) - {"code"}
-            ):
-                raise ValueError("资料字段映射无效")
-            for path in fields.values():
+            if not isinstance(fields, dict):
+                raise ValueError("资料字段映射须为 JSON 对象，不能粘贴整份资料数据")
+            if url and "code" not in fields:
+                raise ValueError("字段映射必须包含 code")
+            unknown = sorted(set(fields) - set(METADATA_FIELDS) - {"code"})
+            if unknown:
+                raise ValueError(
+                    "字段映射含不支持的键："
+                    + "、".join(unknown)
+                    + "（勿填 cover/poster；可用 title/actors/makers 等）"
+                )
+            for name, path in fields.items():
                 if (
                     not isinstance(path, str)
                     or not _FIELD_PATH_RE.fullmatch(path)
                     or len(path) > 160
                 ):
-                    raise ValueError("字段路径无效")
+                    raise ValueError(f"字段路径无效：{name} → {path!r}")
             db.execute(
                 "INSERT OR REPLACE INTO custom_metadata VALUES(1,?)",
                 (json.dumps({"url": url, "fields": fields}),),
