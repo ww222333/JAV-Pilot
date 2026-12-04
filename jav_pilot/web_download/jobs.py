@@ -8,7 +8,7 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Sequence
 
-from ..core.catalog_code import normalize_catalog_code
+from ..core.catalog_code import normalize_download_code
 from .quality import validate_selected_height
 from .variant import normalize_web_download_variant
 from .errors import WebDownloadError, WebDownloadRunnerError
@@ -123,7 +123,7 @@ UNSET = object()
 
 
 def normalize_web_download_code(raw_code: object) -> tuple[str, str]:
-    normalized = normalize_catalog_code(raw_code, max_length=40)
+    normalized = normalize_download_code(raw_code)
     if normalized is None:
         raise WebDownloadError("invalid catalog code")
     return normalized

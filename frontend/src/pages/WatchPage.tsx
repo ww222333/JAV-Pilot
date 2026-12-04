@@ -19,7 +19,6 @@ import { t } from '../lib/i18n'
 import {
   editionLabel,
   isManjuWatchSource,
-  manjuEpisodeDownloadCode,
   watching,
   watchHref,
   type WatchEntry,
@@ -57,16 +56,11 @@ function downloadVariant(entry: WatchEntry) {
 
 function downloadCodesForEpisodes(entry: WatchEntry, episodeIndexes: number[]): string[] {
   const episodes = entry.episodes?.length ? entry.episodes : [{ id: '0', name: t('第1集') }]
+  const base = entry.code.trim().replace(/\s+/g, ' ').slice(0, 60)
+  if (!base) return []
   const codes: string[] = []
   for (const index of episodeIndexes) {
     if (index < 0 || index >= episodes.length) continue
-    if (isManjuWatchSource(entry.source)) {
-      const code = manjuEpisodeDownloadCode(entry.source, entry.url, index + 1)
-      if (code) codes.push(code)
-      continue
-    }
-    const base = entry.code.trim()
-    if (!base) continue
     codes.push(episodes.length > 1 ? `${base}-E${index + 1}` : base)
   }
   return codes
@@ -100,9 +94,7 @@ function DownloadWork({ entry }: { entry: WatchEntry }) {
     },
     onError: (error: Error) => toast.push(error.message, 'error'),
   })
-  const canDownload = isManjuWatchSource(entry.source)
-    ? Boolean(manjuEpisodeDownloadCode(entry.source, entry.url, 1))
-    : Boolean(entry.code)
+  const canDownload = Boolean(entry.code.trim())
   if (!multiEpisode) {
     return (
       <Button

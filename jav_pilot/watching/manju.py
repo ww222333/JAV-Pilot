@@ -106,13 +106,26 @@ def page_url_from_download_code(source: str, origin: str, base_code: str) -> str
     return None
 
 
-def download_code_for_url(source: str, page_url: str, episode_one_based: int = 1) -> str:
-    """Stable ASCII web-download code for one manju episode."""
+def download_code_for_url(
+    source: str,
+    page_url: str,
+    episode_one_based: int = 1,
+    *,
+    title: object = "",
+) -> str:
+    """Stable web-download code for one manju episode.
+
+    Prefer the drama title (番号 = 名称). Fall back to ``HGAI{id}-E{n}`` only when
+    no usable title is provided.
+    """
+    episode = max(1, min(int(episode_one_based), MAX_EPISODES))
+    clean_title = re.sub(r"\s+", " ", str(title or "").strip())[:60]
+    if clean_title:
+        return f"{clean_title}-E{episode}"
     prefix = _DOWNLOAD_CODE_PREFIX.get(source)
     if not prefix:
         raise WebDownloadProviderError("不支持的漫剧站点", code="configuration")
     video_id = video_id_from_url(source, page_url)
-    episode = max(1, min(int(episode_one_based), MAX_EPISODES))
     return f"{prefix}{video_id}-E{episode}"
 
 

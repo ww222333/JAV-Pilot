@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import BinaryIO, Iterable, Iterator
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
-from ..core.catalog_code import normalize_catalog_code
+from ..core.catalog_code import normalize_catalog_code, normalize_download_code
 from ..core.storage import fsync_directory
 from .variant import (
     DEFAULT_WEB_DOWNLOAD_VARIANT,
@@ -1142,20 +1142,27 @@ def _validated_identity(identity: ResumeIdentity) -> ResumeIdentity:
         variant = normalize_web_download_variant(identity.variant)
     except (AttributeError, ValueError) as exc:
         raise ResumeCheckpointError("resume identity is invalid") from exc
-    normalized_code = normalize_catalog_code(identity.code, max_length=64)
+    normalized_code = normalize_download_code(identity.code, catalog_max_length=64)
     legacy_key = (
         "".join(character for character in identity.code if character.isalnum())
         if isinstance(identity.code, str)
         else ""
     )
+    catalog_code = normalize_catalog_code(identity.code, max_length=64)
     if (
         not isinstance(identity.code, str)
         or not isinstance(identity.code_key, str)
         or normalized_code is None
         or not identity.code_key
-        or not identity.code_key.isascii()
-        or identity.code_key not in {normalized_code[1], legacy_key}
-        or not identity.code_key.isupper()
+        or identity.code_key != normalized_code[1]
+        or (
+            catalog_code is not None
+            and (
+                not identity.code_key.isascii()
+                or identity.code_key not in {catalog_code[1], legacy_key}
+                or not identity.code_key.isupper()
+            )
+        )
         or any(
             height is not None and (type(height) is not int or height <= 0)
             for height in (identity.requested_height, identity.selected_height)
@@ -1214,23 +1221,30 @@ def _checkpoint_payload_for_version(
         variant = normalize_web_download_variant(raw_variant)
     except (AttributeError, ValueError) as exc:
         raise ResumeCheckpointError("resume checkpoint is invalid") from exc
-    normalized_code = normalize_catalog_code(raw_code, max_length=64)
+    normalized_code = normalize_download_code(raw_code, catalog_max_length=64)
     legacy_key = (
         "".join(character for character in raw_code if character.isalnum())
         if isinstance(raw_code, str)
         else ""
     )
+    catalog_code = normalize_catalog_code(raw_code, max_length=64)
     if (
         not isinstance(raw_code, str)
         or not isinstance(raw_code_key, str)
         or not isinstance(raw_variant, str)
         or normalized_code is None
         or raw_variant != variant
-        or not raw_code.isascii()
         or not raw_code_key
-        or not raw_code_key.isascii()
-        or not raw_code_key.isupper()
-        or raw_code_key != legacy_key
+        or raw_code_key != normalized_code[1]
+        or (
+            catalog_code is not None
+            and (
+                not raw_code.isascii()
+                or not raw_code_key.isascii()
+                or not raw_code_key.isupper()
+                or raw_code_key != legacy_key
+            )
+        )
         or any(
             height is not None and (type(height) is not int or height <= 0)
             for height in (requested_height, selected_height)
@@ -1241,12 +1255,14 @@ def _checkpoint_payload_for_version(
         if (raw_code, raw_code_key) != normalized_code:
             raise ResumeCheckpointError("resume checkpoint is invalid")
         return payload
+    if catalog_code is None:
+        raise ResumeCheckpointError("resume checkpoint is invalid")
     migrated = dict(payload)
     migrated["version"] = _CHECKPOINT_VERSION
     migrated["identity"] = {
         "variant": variant,
-        "code": normalized_code[0],
-        "code_key": normalized_code[1],
+        "code": catalog_code[0],
+        "code_key": catalog_code[1],
         "requested_height": requested_height,
         "selected_height": selected_height,
     }

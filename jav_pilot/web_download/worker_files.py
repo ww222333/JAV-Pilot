@@ -7,12 +7,11 @@ import os
 import shutil
 import stat
 import threading
-import unicodedata
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Iterator
 
-from ..core.catalog_code import canonical_catalog_code
+from ..core.catalog_code import normalize_download_code, normalize_title_download_code
 from .worker_common import SAFE_CODE_RE, raise_if_cancelled
 from .worker_errors import WebDownloadWorkerDiskLowError, WebDownloadWorkerError
 
@@ -205,10 +204,12 @@ def require_free_space(
 
 
 def safe_display_code(value: object) -> str:
-    raw = unicodedata.normalize("NFKC", str(value or "")).strip().upper()
-    canonical = canonical_catalog_code(raw, max_length=64)
-    if canonical is None:
+    normalized = normalize_download_code(value, catalog_max_length=64)
+    if normalized is None:
         raise WebDownloadWorkerError("invalid catalog code")
-    if not raw.isascii() or not SAFE_CODE_RE.fullmatch(raw):
-        raise WebDownloadWorkerError("invalid catalog code")
-    return raw
+    display_code, _code_key = normalized
+    # JAV catalog codes stay ASCII; manju title codes may include CJK.
+    if display_code.isascii() and SAFE_CODE_RE.fullmatch(display_code) is None:
+        if normalize_title_download_code(display_code) is None:
+            raise WebDownloadWorkerError("invalid catalog code")
+    return display_code

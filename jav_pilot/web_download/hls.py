@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urljoin
 
-from ..core.catalog_code import canonical_catalog_code
+from ..core.catalog_code import normalize_download_code
 from ..net.network_guard import PublicHostResolver
 from .bandwidth import BandwidthBrokerError, BandwidthClient, BandwidthClientConfig
 from .media import (
@@ -91,15 +91,16 @@ def download_manifest(
         if name.casefold() != "accept-encoding"
     }
     transport_headers["Accept-Encoding"] = "identity"
-    code_key = canonical_catalog_code(code, max_length=64)
-    if code_key is None:
+    normalized_code = normalize_download_code(code, catalog_max_length=64)
+    if normalized_code is None:
         raise WebDownloadWorkerError("invalid catalog code")
+    display_code, code_key = normalized_code
     try:
         clean_variant = normalize_web_download_variant(variant)
     except ValueError as exc:
         raise WebDownloadWorkerError("invalid worker variant") from exc
     resume_identity = ResumeIdentity(
-        code=code,
+        code=display_code,
         code_key=code_key,
         variant=clean_variant,
         requested_height=requested_height,

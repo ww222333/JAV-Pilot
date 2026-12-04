@@ -5,7 +5,12 @@ from pathlib import PurePosixPath
 import re
 import unicodedata
 
-from ..core.catalog_code import normalize_catalog_code
+from ..core.catalog_code import (
+    TITLE_DOWNLOAD_CATEGORY,
+    normalize_catalog_code,
+    normalize_download_code,
+    normalize_title_download_code,
+)
 from ..web_download.variant import (
     MissavVariant,
     normalize_web_download_variant,
@@ -73,7 +78,7 @@ def plan_archive_layout(
     changes.
     """
 
-    normalized_code = normalize_catalog_code(code, max_length=40)
+    normalized_code = normalize_download_code(code)
     if normalized_code is None:
         raise ValueError("code must be a valid catalog code")
     display_code, code_key = normalized_code
@@ -135,6 +140,8 @@ def archive_category(code: object) -> str:
 
     normalized = normalize_catalog_code(code, max_length=40)
     if normalized is None:
+        if normalize_title_download_code(code) is not None:
+            return TITLE_DOWNLOAD_CATEGORY
         raise ValueError("code must be a valid catalog code")
     display_code = normalized[0]
     match = _NUMERIC_SERIAL_RE.fullmatch(display_code)

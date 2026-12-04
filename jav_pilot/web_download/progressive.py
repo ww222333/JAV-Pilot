@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from ..core.catalog_code import canonical_catalog_code
+from ..core.catalog_code import canonical_catalog_code, is_download_code_key, normalize_download_code
 from ..net.network_guard import PublicHostResolver
 from .bandwidth import BandwidthClient, BandwidthClientConfig
 from .media import (
@@ -65,11 +65,12 @@ def download_progressive(
 
     safe_youtube_dl = worker_youtube_dl_type(yt_dlp)
     require_worker_media_url(media_url, resolver=PublicHostResolver(max_hosts=1))
-    code_key = canonical_catalog_code(code, max_length=64)
-    if code_key is None:
+    normalized_code = normalize_download_code(code, catalog_max_length=64)
+    if normalized_code is None:
         raise WebDownloadWorkerError("invalid catalog code")
-    part_path = job_dir / f"{code}.progressive.part"
-    output_path = job_dir / f"{code}.mp4"
+    display_code, code_key = normalized_code
+    part_path = job_dir / f"{display_code}.progressive.part"
+    output_path = job_dir / f"{display_code}.mp4"
     checkpoint_path = job_dir / PROGRESSIVE_CHECKPOINT_NAME
     for path in (part_path, output_path, checkpoint_path):
         if path.is_symlink():
@@ -337,10 +338,7 @@ def _parse_progressive_content_range(value: object) -> tuple[int, int, int] | No
 
 
 def _read_progressive_checkpoint(path: Path, code_key: str) -> dict[str, object] | None:
-    if (
-        not isinstance(code_key, str)
-        or canonical_catalog_code(code_key, max_length=64) != code_key
-    ):
+    if not isinstance(code_key, str) or not is_download_code_key(code_key, max_length=80):
         raise WebDownloadWorkerError("progressive resume checkpoint is invalid")
     if not path.exists():
         return None
@@ -367,8 +365,7 @@ def _read_progressive_checkpoint(path: Path, code_key: str) -> dict[str, object]
         if (
             not isinstance(stored_code_key, str)
             or stored_code_key != code_key
-            or canonical_catalog_code(stored_code_key, max_length=64)
-            != stored_code_key
+            or not is_download_code_key(stored_code_key, max_length=80)
         ):
             raise WebDownloadWorkerError("progressive resume checkpoint is invalid")
         return value

@@ -100,17 +100,17 @@ export function manjuVideoIdFromUrl(source: string, url: string): string | null 
   }
 }
 
-/** ASCII web-download identity for one manju episode (`CRDJ13954-E3`). */
+/** Manju download identity: drama title plus optional episode (`高三爱情故事-E3`). */
 export function manjuEpisodeDownloadCode(
-  source: string,
-  url: string,
+  title: string,
   episodeOneBased: number,
+  episodeCount = 1,
 ): string | null {
-  const prefix = MANJU_DOWNLOAD_PREFIX[source]
-  const videoId = manjuVideoIdFromUrl(source, url)
-  if (!prefix || !videoId) return null
+  const base = title.trim().replace(/\s+/g, ' ').slice(0, 60)
+  if (!base) return null
+  if (episodeCount <= 1) return base
   const episode = Math.max(1, Math.min(Math.trunc(episodeOneBased) || 1, 120))
-  return `${prefix}${videoId}-E${episode}`
+  return `${base}-E${episode}`
 }
 
 export function watchHref(entry: Pick<WatchEntry, 'source' | 'url'>, play = false, query = ''): string {

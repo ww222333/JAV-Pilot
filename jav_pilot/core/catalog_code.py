@@ -13,6 +13,9 @@ _SIMPLE_DISPLAY_CODE_RE = re.compile(r"^([A-Z]{2,12})[-._]?(\d{2,8})$")
 _QUALITY_TOKEN_RE = re.compile(
     r"^(?:(?:[248]K|720P|1080P|2160P|4320P|SD|HD|FHD|UHD|VR|HDR|HEVC|H26[45]|X26[45]|AV1|\d{2,3}FPS))+$"
 )
+_TITLE_DOWNLOAD_EPISODE_RE = re.compile(r"^(?P<base>.+)-E(?P<ep>\d{1,3})$", re.I)
+_TITLE_DOWNLOAD_FORBIDDEN = frozenset('\\/:*?"<>|\r\n\0')
+TITLE_DOWNLOAD_CATEGORY = "MANJU"
 
 
 def canonical_catalog_code(raw_code: object, *, max_length: int = 64) -> str | None:
@@ -77,6 +80,77 @@ def normalize_catalog_code(
 
 def looks_like_catalog_code(value: object) -> bool:
     return canonical_catalog_code(value, max_length=20) is not None
+
+
+def normalize_title_download_code(
+    raw_code: object,
+    *,
+    max_length: int = 80,
+) -> tuple[str, str] | None:
+    """Accept a drama title (optional ``-E{n}``) as a web-download identity.
+
+    Used when the work has no JAV-style catalog code and the title itself is the
+    stable 番号 shown in the queue and archive path.
+    """
+
+    raw = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(raw_code or "")).strip())
+    if not raw or len(raw) > max_length or "://" in raw:
+        return None
+    if any(character in _TITLE_DOWNLOAD_FORBIDDEN for character in raw):
+        return None
+    if raw.startswith(".") or raw.endswith("."):
+        return None
+
+    match = _TITLE_DOWNLOAD_EPISODE_RE.fullmatch(raw)
+    if match is not None:
+        base = match.group("base").strip()
+        episode = int(match.group("ep"))
+        if not base or episode < 1 or episode > 120:
+            return None
+        display = f"{base}-E{episode}"
+    else:
+        base = raw
+        display = raw
+        episode = None
+
+    if any(character in _TITLE_DOWNLOAD_FORBIDDEN for character in base):
+        return None
+    if not any(unicodedata.category(character).startswith("L") for character in base):
+        return None
+
+    key_base = "".join(
+        character.casefold() for character in base if not character.isspace()
+    )
+    if len(key_base) < 2:
+        return None
+    if episode is None:
+        return display, key_base
+    return display, f"{key_base}-E{episode}"
+
+
+def normalize_download_code(
+    raw_code: object,
+    *,
+    catalog_max_length: int = 40,
+    title_max_length: int = 80,
+) -> tuple[str, str] | None:
+    """Prefer a JAV catalog code; otherwise accept a drama title download code."""
+
+    catalog = normalize_catalog_code(raw_code, max_length=catalog_max_length)
+    if catalog is not None:
+        return catalog
+    return normalize_title_download_code(raw_code, max_length=title_max_length)
+
+
+def is_download_code_key(value: object, *, max_length: int = 80) -> bool:
+    """True when ``value`` is already a stable download ``code_key``."""
+
+    if not isinstance(value, str) or not value or len(value) > max_length:
+        return False
+    if canonical_catalog_code(value, max_length=max_length) == value:
+        return True
+    title = normalize_title_download_code(value, max_length=max_length)
+    return title is not None and title[1] == value
 
 
 _PATTERN_TEXT_RE = re.compile(r"^[A-Z0-9][A-Z0-9._\-\s]*$")
