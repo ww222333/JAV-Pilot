@@ -26,12 +26,13 @@ import { t } from '../lib/i18n'
 import { metadataJobLabels as statusLabels } from '../lib/metadataStatus'
 import { BackLink } from '../components/BackLink'
 
+import '../styles/downloadLayout.css'
 import '../styles/metadata.css'
 
 const ACTIVE_STATUSES = new Set<MediaMetadataStatus>(['queued', 'running', 'retry'])
 const METADATA_PAGE_SIZE = 50
 const metadataHistoryFilters = [
-  { value: 'all', label: t('全部状态') },
+  { value: 'all', label: t('全部') },
   { value: 'waiting_media', label: t('等待媒体') },
   { value: 'queued', label: t('排队中') },
   { value: 'running', label: t('补全中') },
@@ -696,6 +697,25 @@ export function MetadataPage() {
           <span className="polling-label">{t('页面可见且有活动任务时每 3 秒刷新')}</span>
         </div>
 
+        <div className="section-toolbar downloads-toolbar web-download-filter-toolbar">
+          <div className="segmented-control web-download-status-filter" role="group" aria-label={t('任务状态')}>
+            {metadataHistoryFilters.map((item) => (
+              <button
+                type="button"
+                key={item.value}
+                className={historyFilter === item.value ? 'active' : ''}
+                aria-pressed={historyFilter === item.value}
+                onClick={() => {
+                  setHistoryFilter(item.value)
+                  setHistoryPage(0)
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <form
           className="web-download-history-controls metadata-history-controls"
           aria-label={t('筛选元数据任务历史')}
@@ -706,18 +726,6 @@ export function MetadataPage() {
             setHistoryQuery(historyQueryInput.trim())
           }}
         >
-          <label>
-            <span className="sr-only">{t('任务状态')}</span>
-            <select
-              value={historyFilter}
-              onChange={(event) => {
-                setHistoryFilter(event.target.value)
-                setHistoryPage(0)
-              }}
-            >
-              {metadataHistoryFilters.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
-            </select>
-          </label>
           <label className="web-download-history-search">
             <Search aria-hidden="true" />
             <span className="sr-only">{t('搜索番号')}</span>

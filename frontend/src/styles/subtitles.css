@@ -50,10 +50,26 @@
   background: var(--surface);
 }
 
+.subtitles-status-toolbar {
+  border-block-end: 1px solid var(--border);
+  background: var(--surface-raised);
+  padding: 8px 12px;
+}
+
+.subtitles-status-filter {
+  max-width: 100%;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+.subtitles-status-filter > button {
+  flex: 0 0 auto;
+}
+
 .subtitles-filters {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: 10px;
   border-block-end: 1px solid var(--border);
   padding: 12px;
@@ -61,10 +77,15 @@
 
 .subtitles-filters label {
   display: grid;
+  flex: 0 1 260px;
   gap: 4px;
-  min-width: 0;
+  min-width: 160px;
   color: var(--ink-soft);
   font-size: 12px;
+}
+
+.subtitles-filters input {
+  min-height: 34px;
 }
 
 .subtitles-list,

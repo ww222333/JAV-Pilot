@@ -147,17 +147,27 @@ export function SubtitlesPage() {
       ) : null}
 
       <section className="subtitles-workspace" aria-label={t('字幕任务')}>
+        <div className="subtitles-status-toolbar" role="group" aria-label={t('状态')}>
+          <div className="segmented-control subtitles-status-filter">
+            {SUBTITLE_STATUS_FILTERS.map((option) => (
+              <button
+                type="button"
+                key={option.value}
+                className={filter === option.value ? 'active' : ''}
+                aria-pressed={filter === option.value}
+                onClick={() => {
+                  setFilter(option.value)
+                  setPage(0)
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <form className="subtitles-filters" onSubmit={submitFilter}>
           <label>
-            <span>{t('状态')}</span>
-            <select value={filter} onChange={(event) => { setFilter(event.target.value); setPage(0) }}>
-              {SUBTITLE_STATUS_FILTERS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>{t('番号')}</span>
+            <span className="sr-only">{t('番号')}</span>
             <input
               value={queryInput}
               onChange={(event) => setQueryInput(event.target.value)}

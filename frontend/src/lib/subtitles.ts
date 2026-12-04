@@ -4,7 +4,7 @@ import { t } from './i18n'
 export const SUBTITLE_ACTIVE_STATUSES = new Set<SubtitleJobStatus>(['queued', 'running', 'retry'])
 
 export const SUBTITLE_STATUS_FILTERS = [
-  { value: 'all', label: t('全部状态') },
+  { value: 'all', label: t('全部') },
   { value: 'waiting', label: t('等待中') },
   { value: 'running', label: t('获取中') },
   { value: 'completed', label: t('已完成') },
