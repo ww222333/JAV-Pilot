@@ -301,7 +301,41 @@ def parse_search(
 def list_episodes(session, source: str, page_url: str, origin: str) -> list[dict[str, str]]:
     video_id = video_id_from_url(source, page_url)
     detail = _video_detail(session, origin, video_id)
-    episodes = detail.get("episodes") if isinstance(detail, dict) else None
+    items = _episodes_from_detail(detail)
+    if items:
+        return items
+    # crdj91 / aihuangdou detail JSON often omits ``episodes``; HTML schema still
+    # exposes ``numberOfEpisodes`` for the player picker.
+    try:
+        document = _bounded_page(
+            session,
+            page_url,
+            40,
+            allowed_hosts={urlsplit(origin).hostname or ""},
+        )
+    except WebDownloadProviderError:
+        document = ""
+    items = _episodes_from_html(document)
+    if items:
+        return items
+    return [{"id": "0", "name": "第1集", "ep": "1"}]
+
+
+def _episode_items(numbers: list[int], *, titles: dict[int, str] | None = None) -> list[dict[str, str]]:
+    labels = titles or {}
+    items: list[dict[str, str]] = []
+    for ep_num in numbers:
+        if ep_num < 1 or ep_num > MAX_EPISODES:
+            continue
+        name = labels.get(ep_num) or f"第{ep_num}集"
+        items.append({"id": str(ep_num - 1), "name": name[:80], "ep": str(ep_num)})
+    return items
+
+
+def _episodes_from_detail(detail: object) -> list[dict[str, str]]:
+    if not isinstance(detail, dict):
+        return []
+    episodes = detail.get("episodes")
     items: list[dict[str, str]] = []
     if isinstance(episodes, list):
         for row in episodes[:MAX_EPISODES]:
@@ -317,7 +351,43 @@ def list_episodes(session, source: str, page_url: str, origin: str) -> list[dict
             items.append({"id": str(ep_num - 1), "name": name, "ep": str(ep_num)})
     if items:
         return items
-    return [{"id": "0", "name": "第1集", "ep": "1"}]
+    for key in ("episode_count", "total_episodes", "numberOfEpisodes"):
+        raw = detail.get(key)
+        try:
+            count = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if count >= 1:
+            return _episode_items(list(range(1, min(count, MAX_EPISODES) + 1)))
+    return []
+
+
+_NUMBER_OF_EPISODES_RE = re.compile(r'"numberOfEpisodes"\s*:\s*(\d+)', re.I)
+_EPISODE_BUTTON_RE = re.compile(r'title="第\s*(\d+)\s*集"')
+_EPISODE_COUNT_TEXT_RE = re.compile(r"(?:更新至|全)\s*(\d+)\s*集")
+
+
+def _episodes_from_html(document: object) -> list[dict[str, str]]:
+    html = str(document or "")
+    if not html:
+        return []
+    button_nums = sorted(
+        {
+            int(match.group(1))
+            for match in _EPISODE_BUTTON_RE.finditer(html)
+            if 1 <= int(match.group(1)) <= MAX_EPISODES
+        }
+    )
+    if button_nums:
+        return _episode_items(button_nums)
+    for pattern in (_NUMBER_OF_EPISODES_RE, _EPISODE_COUNT_TEXT_RE):
+        match = pattern.search(html)
+        if match is None:
+            continue
+        count = int(match.group(1))
+        if count >= 1:
+            return _episode_items(list(range(1, min(count, MAX_EPISODES) + 1)))
+    return []
 
 
 def capture(
