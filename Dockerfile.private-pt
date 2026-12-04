@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.117
+ARG PT_VERSION=0.3.16-pt.118
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -32,6 +32,7 @@ COPY jav_pilot/api/routes/watching.py /app/jav_pilot/api/routes/watching.py
 COPY jav_pilot/api/routes/search.py /app/jav_pilot/api/routes/search.py
 COPY jav_pilot/api/routes/downloads.py /app/jav_pilot/api/routes/downloads.py
 COPY jav_pilot/api/routes/library.py /app/jav_pilot/api/routes/library.py
+COPY jav_pilot/api/routes/collection.py /app/jav_pilot/api/routes/collection.py
 COPY jav_pilot/api/routing.py /app/jav_pilot/api/routing.py
 COPY jav_pilot/api/state.py /app/jav_pilot/api/state.py
 COPY jav_pilot/api/services/enrichment.py /app/jav_pilot/api/services/enrichment.py
@@ -59,6 +60,7 @@ COPY jav_pilot/api/routes/media_metadata.py /app/jav_pilot/api/routes/media_meta
 COPY jav_pilot/media_metadata/manager.py /app/jav_pilot/media_metadata/manager.py
 COPY jav_pilot/media_metadata/store.py /app/jav_pilot/media_metadata/store.py
 COPY jav_pilot/media_metadata/sources.py /app/jav_pilot/media_metadata/sources.py
+COPY jav_pilot/media_metadata/custom_source.py /app/jav_pilot/media_metadata/custom_source.py
 COPY jav_pilot/subtitles/manager.py /app/jav_pilot/subtitles/manager.py
 COPY jav_pilot/indexers/torznab.py /app/jav_pilot/indexers/torznab.py
 COPY jav_pilot/indexers/torznab_private.py /app/jav_pilot/indexers/torznab_private.py
