@@ -40,9 +40,16 @@ volumes:
 
 ## 镜像
 
-`ghcr.io/ww222333/jav-pilot-pt:0.3.16-pt.22`
+```sh
+# .env 里必须指向本分支镜像，不要用官方 drdon1234/jav-pilot
+JAV_PILOT_IMAGE=ghcr.io/ww222333/jav-pilot-pt:0.3.16-pt.117
 
-页面右下角显示 `jav-pilot-pt 0.3.16-pt.22` 即为本分支。
+docker pull ghcr.io/ww222333/jav-pilot-pt:0.3.16-pt.117
+docker compose up -d --force-recreate
+```
+
+页面右下角显示 `jav-pilot-pt 0.3.16-pt.117`（或更新）才是本分支。  
+若仍看到「请检查 HTTPS 接口与字段映射」，说明容器还是旧镜像，局域网 `http://内网IP:端口/.../{code}.json` 无法保存。
 
 ## 商品详情库
 
