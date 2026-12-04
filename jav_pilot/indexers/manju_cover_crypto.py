@@ -1,7 +1,8 @@
 """AES-CBC cover decrypt for manju CDN ciphertext (matches site crypto-worker.js).
 
 Same fixed key/IV as Amane ``mdcx.huangguoai`` / site frontend worker.
-Pure stdlib — no third-party crypto dependency.
+Prefer ``cryptography`` (already a project dependency); fall back to a small
+stdlib AES only when the package is unavailable.
 """
 
 from __future__ import annotations
@@ -129,12 +130,7 @@ def _decrypt_block(block: bytes, round_keys: list[bytes]) -> bytes:
     return bytes(state)
 
 
-def decrypt_cover(ciphertext: bytes, *, key: bytes = _MEDIA_KEY, iv: bytes = _MEDIA_IV) -> bytes:
-    """Decrypt CDN ciphertext to JPEG/PNG/…; raises ValueError on invalid input."""
-    if len(key) != 16 or len(iv) != 16:
-        raise ValueError("key/iv must be 16 bytes")
-    if not ciphertext or len(ciphertext) % 16 != 0:
-        raise ValueError(f"ciphertext length must be multiple of 16, got {len(ciphertext)}")
+def _decrypt_cover_stdlib(ciphertext: bytes, key: bytes, iv: bytes) -> bytes:
     round_keys = _key_expansion(key)
     out = bytearray()
     prev = iv
@@ -143,10 +139,40 @@ def decrypt_cover(ciphertext: bytes, *, key: bytes = _MEDIA_KEY, iv: bytes = _ME
         plain = bytes(a ^ b for a, b in zip(_decrypt_block(block, round_keys), prev))
         out.extend(plain)
         prev = block
-    plain_b = bytes(out)
-    if not looks_like_image(plain_b):
-        raise ValueError("decrypted payload is not a recognized image")
-    return plain_b
+    return bytes(out)
+
+
+def _decrypt_cover_cryptography(ciphertext: bytes, key: bytes, iv: bytes) -> bytes:
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    from cryptography.hazmat.primitives.padding import PKCS7
+
+    decryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
+    plain = decryptor.update(ciphertext) + decryptor.finalize()
+    try:
+        unpadder = PKCS7(128).unpadder()
+        candidate = unpadder.update(plain) + unpadder.finalize()
+    except ValueError:
+        candidate = plain
+    if looks_like_image(candidate):
+        return candidate
+    if candidate is not plain and looks_like_image(plain):
+        return plain
+    raise ValueError("decrypted payload is not a recognized image")
+
+
+def decrypt_cover(ciphertext: bytes, *, key: bytes = _MEDIA_KEY, iv: bytes = _MEDIA_IV) -> bytes:
+    """Decrypt CDN ciphertext to JPEG/PNG/…; raises ValueError on invalid input."""
+    if len(key) != 16 or len(iv) != 16:
+        raise ValueError("key/iv must be 16 bytes")
+    if not ciphertext or len(ciphertext) % 16 != 0:
+        raise ValueError(f"ciphertext length must be multiple of 16, got {len(ciphertext)}")
+    try:
+        return _decrypt_cover_cryptography(ciphertext, key, iv)
+    except ImportError:
+        plain_b = _decrypt_cover_stdlib(ciphertext, key, iv)
+        if not looks_like_image(plain_b):
+            raise ValueError("decrypted payload is not a recognized image")
+        return plain_b
 
 
 def maybe_decrypt_manju_cover(payload: bytes, *, host: object = "") -> tuple[bytes, str] | None:

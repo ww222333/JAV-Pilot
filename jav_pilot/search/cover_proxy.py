@@ -51,9 +51,9 @@ MAX_COVER_BYTES = 5 * 1024 * 1024
 DEFAULT_COVER_TIMEOUT_SECONDS = 10.0
 MAX_COVER_ATTEMPTS = 2
 COVER_RETRY_DELAY_SECONDS = 0.1
-# Listing pages open many thumbs; keep concurrency modest. Manju covers also
-# run pure-Python AES decrypt — too many parallel decrypts pin a CPU core.
-COVER_ORIGIN_CONCURRENCY = 3
+# Listing pages open many thumbs; keep concurrency modest so manju decrypt
+# misses do not stampede the CDN or the worker CPU.
+COVER_ORIGIN_CONCURRENCY = 2
 COVER_ORIGIN_QUEUE_TIMEOUT_SECONDS = 10.0
 _sleep = time.sleep
 
@@ -63,10 +63,9 @@ _ORIGIN_LIMITERS: OrderedDict[tuple[str, str, int], threading.BoundedSemaphore] 
 )
 _ORIGIN_LIMITERS_LOCK = threading.Lock()
 
-# Decrypted manju covers by URL. Avoids re-running AES when the same thumb is
-# requested again within the process (browser cache helps only after first ok).
-_MAX_DECRYPT_CACHE_ENTRIES = 256
-_MAX_DECRYPT_CACHE_BYTES = 48 * 1024 * 1024
+# Decrypted manju covers by URL. Hit this before upstream fetch when possible.
+_MAX_DECRYPT_CACHE_ENTRIES = 512
+_MAX_DECRYPT_CACHE_BYTES = 96 * 1024 * 1024
 _DECRYPT_CACHE: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
 _DECRYPT_CACHE_BYTES = 0
 _DECRYPT_CACHE_LOCK = threading.Lock()
@@ -259,6 +258,17 @@ def open_cover(
         )
     policy = _policy_for_source(source, url, active_settings)
     _validate_cover_url(url, policy)
+    if policy.decrypt_cdn:
+        cached = _peek_decrypted_cover(url)
+        if cached is not None:
+            plain, content_type = cached
+            return CoverStream(
+                response=io.BytesIO(plain),
+                content_type=content_type,
+                source_url=url,
+                content_length=len(plain),
+                max_bytes=max_bytes,
+            )
     origin_slot = _origin_limiter(policy.origin)
     if not origin_slot.acquire(timeout=COVER_ORIGIN_QUEUE_TIMEOUT_SECONDS):
         raise CoverUpstreamError("cover upstream is busy; retry later")
@@ -285,21 +295,29 @@ def open_cover(
     return stream
 
 
+def _peek_decrypted_cover(url: str) -> tuple[bytes, str] | None:
+    with _DECRYPT_CACHE_LOCK:
+        cached = _DECRYPT_CACHE.get(url)
+        if cached is None:
+            return None
+        _DECRYPT_CACHE.move_to_end(url)
+        return cached
+
+
 def _decrypt_manju_cover_stream(stream: CoverStream) -> CoverStream:
     """Read CDN ciphertext (or plain image) and return a BytesIO image stream."""
     cache_key = stream.source_url
-    with _DECRYPT_CACHE_LOCK:
-        cached = _DECRYPT_CACHE.get(cache_key)
-        if cached is not None:
-            _DECRYPT_CACHE.move_to_end(cache_key)
-            plain, content_type = cached
-            return CoverStream(
-                response=io.BytesIO(plain),
-                content_type=content_type,
-                source_url=stream.source_url,
-                content_length=len(plain),
-                max_bytes=stream.max_bytes,
-            )
+    cached = _peek_decrypted_cover(cache_key)
+    if cached is not None:
+        stream.close()
+        plain, content_type = cached
+        return CoverStream(
+            response=io.BytesIO(plain),
+            content_type=content_type,
+            source_url=stream.source_url,
+            content_length=len(plain),
+            max_bytes=stream.max_bytes,
+        )
     try:
         body = b"".join(stream.iter_chunks())
     finally:
