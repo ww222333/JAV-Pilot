@@ -136,12 +136,14 @@ function DownloadWork({ entry }: { entry: WatchEntry }) {
           <div className="watch-episode-list" role="listbox" aria-multiselectable="true" aria-label={t('分集')}>
             {episodes!.map((item, index) => {
               const active = selected.includes(index)
+              const label = item.name?.trim() || t('第 {n} 集', { n: index + 1 })
               return (
                 <button
                   key={`${item.id}:${index}`}
                   type="button"
                   role="option"
                   aria-selected={active}
+                  title={label}
                   className={active ? 'watch-episode-btn is-active' : 'watch-episode-btn'}
                   disabled={download.isPending}
                   onClick={() => setSelected((current) => (
@@ -150,7 +152,7 @@ function DownloadWork({ entry }: { entry: WatchEntry }) {
                       : [...current, index].sort((left, right) => left - right)
                   ))}
                 >
-                  {item.name || t('第 {n} 集', { n: index + 1 })}
+                  {episodes!.length > 24 ? String(index + 1) : label}
                 </button>
               )
             })}

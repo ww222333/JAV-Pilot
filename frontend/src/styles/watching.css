@@ -59,14 +59,14 @@
 .watch-episode-heading span { color: var(--muted); font-size: 13px; }
 .watch-episode-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .watch-episode-btn {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 34px; max-width: 100%;
+  display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 34px; max-width: 100%;
   padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-control);
-  background: var(--bg); color: var(--ink); font-size: 13px; line-height: 1.2; cursor: pointer; text-align: center;
+  background: var(--control, var(--bg)); color: var(--ink); font-size: 13px; line-height: 1.2; cursor: pointer; text-align: center;
 }
-.watch-episode-btn:hover { border-color: var(--accent); color: var(--accent); }
-.watch-episode-btn.is-active { border-color: var(--accent); background: var(--accent); color: #fff; }
+.watch-episode-btn:hover { border-color: var(--primary); color: var(--primary); }
+.watch-episode-btn.is-active { border-color: var(--primary); background: var(--primary); color: var(--primary-ink, #fff); }
 .watch-episode-btn:disabled { opacity: 0.7; cursor: wait; }
-.watch-download-episode { display: grid; gap: 8px; min-width: 0; }
+.watch-download-episode { display: grid; gap: 8px; min-width: 0; flex: 1 1 100%; width: 100%; }
 .watch-favorite-tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .watch-filter { display: flex; align-items: center; gap: 8px; }
 .watch-filter input { max-width: 100%; }
