@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.106
+ARG PT_VERSION=0.3.16-pt.107
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist

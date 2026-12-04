@@ -171,18 +171,12 @@ export function DownloadTargetSelect({
             <code title={webPath || undefined}>
               {webPath || t('未配置 Web 下载目录')}
             </code>
-            {mediaPath && mediaPath !== webPath ? (
-              <>
-                <span>{t('媒体库目录')}</span>
-                <code title={mediaPath}>{mediaPath}</code>
-              </>
-            ) : null}
           </>
         ) : (
           <>
-            <span>{t('下载目录')}</span>
+            <span>{t('qB 下载目录')}</span>
             <code title={savePath || undefined}>
-              {savePath || t('未配置下载目录')}
+              {savePath || t('未配置 qB 下载目录')}
             </code>
             <span>{t('媒体库目录')}</span>
             <code title={mediaPath || undefined}>

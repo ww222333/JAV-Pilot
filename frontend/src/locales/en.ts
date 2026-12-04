@@ -2431,6 +2431,8 @@ const messages: Record<string, string> = {
   "未配置媒体库目录": "Media library directory is not configured",
   "未配置下载目录": "Download directory is not configured",
   "媒体库目录": "Media library directory",
+  "未配置 qB 下载目录": "qB download directory is not configured",
+  "qB 下载目录": "qB download directory",
   "日本": "Japan",
   "国产": "Chinese AV",
   "JAV": "JAV",
