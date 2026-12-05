@@ -518,44 +518,46 @@ function RuleEditor({
         <div className="rule-action-grid">
           <Field
             label={t('下载目录')}
-            hint={mountRoot ? t('可选；在挂载根下点选文件夹') : t('可选；请先在设置页配置媒体库挂载根，才能浏览选目录')}
-            className="field-span-full"
+            hint={mountRoot ? t('可选；点选文件夹') : t('可选；先在设置页配置挂载根')}
           >
             <div className="library-path-field">
               <span className={`library-path-value${savePath ? '' : ' is-empty'}`} title={savePath || undefined}>
                 {savePath || t('留空（设置页下载根）')}
               </span>
-              <LibraryPathPickerButton
-                mountRoot={mountRoot}
-                value={savePath || mountRoot}
-                onPick={(path) => setAction('save_path', path)}
-              />
-              {savePath ? (
-                <Button type="button" size="small" variant="ghost" onClick={() => setAction('save_path', '')}>
-                  {t('清空')}
-                </Button>
-              ) : null}
+              <div className="library-path-actions">
+                <LibraryPathPickerButton
+                  mountRoot={mountRoot}
+                  value={savePath || mountRoot}
+                  onPick={(path) => setAction('save_path', path)}
+                />
+                {savePath ? (
+                  <Button type="button" size="small" variant="ghost" onClick={() => setAction('save_path', '')}>
+                    {t('清空')}
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </Field>
           <Field
             label={t('目标目录')}
-            hint={mountRoot ? t('可选；在挂载根下点选文件夹') : t('可选；请先在设置页配置媒体库挂载根，才能浏览选目录')}
-            className="field-span-full"
+            hint={mountRoot ? t('可选；点选文件夹') : t('可选；先在设置页配置挂载根')}
           >
             <div className="library-path-field">
               <span className={`library-path-value${targetPath ? '' : ' is-empty'}`} title={targetPath || undefined}>
                 {targetPath || t('留空（设置页整理根）')}
               </span>
-              <LibraryPathPickerButton
-                mountRoot={mountRoot}
-                value={targetPath || mountRoot}
-                onPick={(path) => setAction('target_path', path)}
-              />
-              {targetPath ? (
-                <Button type="button" size="small" variant="ghost" onClick={() => setAction('target_path', '')}>
-                  {t('清空')}
-                </Button>
-              ) : null}
+              <div className="library-path-actions">
+                <LibraryPathPickerButton
+                  mountRoot={mountRoot}
+                  value={targetPath || mountRoot}
+                  onPick={(path) => setAction('target_path', path)}
+                />
+                {targetPath ? (
+                  <Button type="button" size="small" variant="ghost" onClick={() => setAction('target_path', '')}>
+                    {t('清空')}
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </Field>
           <Field label={t('入库方式')} required>

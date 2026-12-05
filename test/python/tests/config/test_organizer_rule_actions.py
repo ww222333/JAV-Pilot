@@ -3,7 +3,11 @@ from __future__ import annotations
 import pytest
 
 from jav_pilot.config.qb_paths import resolve_qb_download_destination
-from jav_pilot.config.settings import SettingsError, _normalize_organizer
+from jav_pilot.config.settings import (
+    SettingsError,
+    _normalize_organizer,
+    validate_organizer_destinations,
+)
 
 
 @pytest.mark.parametrize(
@@ -145,3 +149,48 @@ def test_resolve_download_destination_allows_absolute_paths(
     )
     assert category == "jav"
     assert path == expected
+
+
+def _rule(*, category: str = "", save_path: str = "", target_path: str = "") -> dict:
+    return {
+        "id": "rule-a",
+        "name": "A",
+        "enabled": True,
+        "priority": 100,
+        "match": {},
+        "actions": {
+            "category": category,
+            "save_path": save_path,
+            "target_path": target_path,
+            "transfer": "hardlink",
+            "tags": "jav-pilot",
+        },
+    }
+
+
+def test_validate_organizer_destinations_accepts_mount_paths_and_library_categories() -> None:
+    settings = {
+        "organizer": {
+            "enabled": True,
+            "rules": [
+                _rule(category="domestic", save_path="/media/nas/下载/国产", target_path="/media/nas/国产"),
+                _rule(save_path="/downloads/elsewhere", target_path="/media/nas/日本"),
+            ],
+        }
+    }
+    validate_organizer_destinations(
+        settings,
+        libraries=[
+            ("jav", "/downloads/jav"),
+            ("domestic", "/downloads/cn"),
+        ],
+    )
+
+
+def test_validate_organizer_destinations_rejects_unknown_category() -> None:
+    settings = {"organizer": {"rules": [_rule(category="missing")]}}
+    with pytest.raises(SettingsError, match="media library category"):
+        validate_organizer_destinations(
+            settings,
+            libraries=[("jav", "/downloads/jav")],
+        )

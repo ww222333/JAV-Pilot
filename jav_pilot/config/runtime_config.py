@@ -288,12 +288,12 @@ def update_qbittorrent_config(
         except QbPathError as exc:
             raise RuntimeConfigError(str(exc)) from exc
     try:
-        for profile in profiles:
-            validate_organizer_destinations(
-                settings if settings is not None else load_settings(),
-                category=profile.category,
-                save_path=profile.save_path,
-            )
+        validate_organizer_destinations(
+            settings if settings is not None else load_settings(),
+            libraries=[
+                (profile.category, profile.save_path) for profile in profiles
+            ],
+        )
     except SettingsError as exc:
         raise RuntimeConfigError(str(exc)) from exc
     return save_runtime_config(prospective, path)

@@ -66,8 +66,11 @@ class SettingsRoutes(BaseHandler):
                 qbittorrent = AppConfig.from_env().qbittorrent
                 validate_organizer_destinations(
                     settings,
-                    category=qbittorrent.category,
-                    save_path=qbittorrent.save_path,
+                    libraries=[
+                        (profile.category, profile.save_path)
+                        for profile in qbittorrent.libraries
+                    ]
+                    or [(qbittorrent.category, qbittorrent.save_path)],
                 )
                 snapshot = save_settings_if_revision(
                     settings, payload.get("expected_revision")
@@ -95,8 +98,11 @@ class SettingsRoutes(BaseHandler):
             qbittorrent = AppConfig.from_env().qbittorrent
             validate_organizer_destinations(
                 settings,
-                category=qbittorrent.category,
-                save_path=qbittorrent.save_path,
+                libraries=[
+                    (profile.category, profile.save_path)
+                    for profile in qbittorrent.libraries
+                ]
+                or [(qbittorrent.category, qbittorrent.save_path)],
             )
         except (ValueError, SettingsError) as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)

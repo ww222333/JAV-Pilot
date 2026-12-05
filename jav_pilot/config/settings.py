@@ -1109,16 +1109,44 @@ class SourceSelectionError(ValueError):
 def validate_organizer_destinations(
     settings: dict[str, Any],
     *,
-    category: str,
-    save_path: str,
+    category: str = "",
+    save_path: str = "",
+    libraries: list[tuple[str, str]] | None = None,
 ) -> None:
-    try:
-        resolve_qb_download_destination(
-            configured_category=category,
-            configured_save_path=save_path,
+    """Validate organizer destinations against one or more qB library profiles.
+
+    ``libraries`` is ``(category, save_path)`` pairs. When omitted, the single
+    ``category`` / ``save_path`` pair is used. Rule categories must match one of
+    those profiles; empty rule category falls back to the first profile.
+    """
+    if libraries is not None:
+        profiles = [
+            (str(item_category or "").strip(), str(item_save_path or "").strip())
+            for item_category, item_save_path in libraries
+        ]
+    else:
+        profiles = [(str(category or "").strip(), str(save_path or "").strip())]
+    profiles = [
+        (item_category, item_save_path)
+        for item_category, item_save_path in profiles
+        if item_category
+    ]
+    if not profiles:
+        raise SettingsError(
+            "qBittorrent category must be configured before adding downloads"
         )
-    except QbPathError as exc:
-        raise SettingsError(str(exc)) from exc
+
+    for profile_category, profile_save_path in profiles:
+        try:
+            resolve_qb_download_destination(
+                configured_category=profile_category,
+                configured_save_path=profile_save_path,
+            )
+        except QbPathError as exc:
+            raise SettingsError(str(exc)) from exc
+
+    categories = {profile_category for profile_category, _ in profiles}
+    default_category, default_save_path = profiles[0]
 
     rules = settings.get("organizer", {}).get("rules", [])
     for rule in rules:
@@ -1128,11 +1156,28 @@ def validate_organizer_destinations(
         if not isinstance(actions, dict):
             continue
         rule_id = str(rule.get("id") or "<unknown>")
+        requested_category = str(actions.get("category") or "").strip()
+        if requested_category and requested_category not in categories:
+            raise SettingsError(
+                f"organizer rule {rule_id}: download category must match a "
+                "configured media library category"
+            )
+        if requested_category:
+            configured_category, configured_save_path = next(
+                (item_category, item_save_path)
+                for item_category, item_save_path in profiles
+                if item_category == requested_category
+            )
+        else:
+            configured_category, configured_save_path = (
+                default_category,
+                default_save_path,
+            )
         try:
             resolve_qb_download_destination(
-                configured_category=category,
-                configured_save_path=save_path,
-                requested_category=str(actions.get("category") or ""),
+                configured_category=configured_category,
+                configured_save_path=configured_save_path,
+                requested_category=requested_category,
                 requested_save_path=str(actions.get("save_path") or ""),
             )
             target_path = str(actions.get("target_path") or "").strip()
