@@ -106,16 +106,11 @@ def resolve_qb_download_destination(
 
     staging_root = validate_qb_staging_path(configured_save_path)
     raw_destination = str(requested_save_path or "").strip()
-    destination = (
-        staging_root
-        if not raw_destination
-        else PurePosixPath(normalize_qb_path(raw_destination))
-    )
-    if not is_at_or_below(destination, staging_root):
-        raise QbPathError(
-            "download save path must be the configured qBittorrent staging path "
-            "or one of its child directories"
-        )
+    if not raw_destination:
+        return category, staging_root.as_posix()
+    # Organizer rules may point at any absolute download directory; empty
+    # requests still fall back to the configured staging root above.
+    destination = PurePosixPath(normalize_qb_path(raw_destination))
     return category, destination.as_posix()
 
 

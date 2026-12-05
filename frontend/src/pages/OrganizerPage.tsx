@@ -12,18 +12,16 @@ import { api } from '../lib/api'
 import '../styles/organizer.css'
 import { splitTerms } from '../lib/format'
 import { moveOrganizerRule, summarizeRule } from '../lib/organizer'
-import type { AppSettings, OrganizerRule } from '../types'
+import type { AppSettings, OrganizerRule, OrganizerTransferMode } from '../types'
 import { t } from '../lib/i18n'
 
-type TransferMode = AppSettings['organizer']['transfer']['qb']
-
-const TRANSFER_MODE_OPTIONS: ReadonlyArray<{ value: TransferMode; label: string }> = [
+const TRANSFER_MODE_OPTIONS: ReadonlyArray<{ value: OrganizerTransferMode; label: string }> = [
   { value: 'hardlink', label: '硬链接（保留源文件做种）' },
   { value: 'move', label: '移动' },
   { value: 'copy', label: '复制' },
 ]
 
-function transferMode(value: string | undefined, fallback: TransferMode): TransferMode {
+function transferMode(value: string | undefined, fallback: OrganizerTransferMode): OrganizerTransferMode {
   return value === 'hardlink' || value === 'move' || value === 'copy' ? value : fallback
 }
 
@@ -40,9 +38,11 @@ function newRule(index: number): OrganizerRule {
       code_regex: '',
     },
     actions: {
-      media_type: 'movie',
+      content_type: '',
       category: '',
       save_path: '',
+      target_path: '',
+      transfer: 'hardlink',
       tags: 'jav-pilot',
     },
   }
@@ -234,7 +234,7 @@ export function OrganizerPage() {
       <InlineNotice tone="info">
         <strong>{t('整理做什么')}</strong>
         <span>
-          {t('通过搜索页加入 qBittorrent 的作品会先下载到 JAV 暂存目录，完成后按所选入库方式写入媒体库并补全元数据。默认硬链接可继续做种。大多数情况下只需打开“启用自动整理”；只有想把不同作品放进不同子文件夹或加上不同标签时，才需要添加规则。规则从上到下依次匹配，第一条命中的生效，都不命中时使用暂存根目录。')}
+          {t('通过搜索页加入 qBittorrent 的作品会按命中规则写入下载目录，完成后按该规则的目标目录与入库方式落盘并补全元数据。大多数情况下只需打开“启用自动整理”；要按标题或磁链分流到不同目录时再添加规则。规则按优先级匹配，第一条命中的生效；路径留空则使用设置页对应根目录。')}
         </span>
       </InlineNotice>
       </AdaptiveDisclosure>
@@ -269,60 +269,6 @@ export function OrganizerPage() {
             <Plus aria-hidden="true" />
             {t('添加规则')}
           </Button>
-        </div>
-
-        <div className="organizer-transfer" aria-label={t('入库方式')}>
-          <Field label={t('qBittorrent 入库')}>
-            <select
-              value={transferMode(draft.organizer.transfer?.qb, 'hardlink')}
-              onChange={(event) =>
-                setDraft({
-                  ...draft,
-                  organizer: {
-                    ...draft.organizer,
-                    transfer: {
-                      qb: transferMode(event.target.value, 'hardlink'),
-                      web: transferMode(draft.organizer.transfer?.web, 'move'),
-                    },
-                  },
-                })
-              }
-            >
-              {TRANSFER_MODE_OPTIONS.map((option) => (
-                <option value={option.value} key={`qb-${option.value}`}>
-                  {t(option.label)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label={t('Web 下载入库')}>
-            <select
-              value={transferMode(draft.organizer.transfer?.web, 'move')}
-              onChange={(event) =>
-                setDraft({
-                  ...draft,
-                  organizer: {
-                    ...draft.organizer,
-                    transfer: {
-                      qb: transferMode(draft.organizer.transfer?.qb, 'hardlink'),
-                      web: transferMode(event.target.value, 'move'),
-                    },
-                  },
-                })
-              }
-            >
-              {TRANSFER_MODE_OPTIONS.map((option) => (
-                <option value={option.value} key={`web-${option.value}`}>
-                  {t(option.label)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <InlineNotice tone="info">
-            <span>
-              {t('硬链接要求暂存目录与媒体库在同一文件系统，并可继续做种；跨盘请改用移动或复制。Web 下载默认移动以回收下载缓存。')}
-            </span>
-          </InlineNotice>
         </div>
 
         {draft._config_error ? <InlineNotice tone="danger">{draft._config_error}</InlineNotice> : null}
@@ -509,11 +455,34 @@ function RuleEditor({
       <section className="rule-section rule-destination-section">
         <div className="rule-section-heading">
           <h3>{t('保存到哪里')}</h3>
-          <span>{t('只能是 JAV 暂存目录或其子目录；留空使用暂存根目录')}</span>
+          <span>{t('自行填写绝对路径；留空则使用设置页对应根目录。硬链接要求下载目录与目标目录在同一文件系统。')}</span>
         </div>
         <div className="rule-action-grid">
-          <Field label={t('保存路径')}>
-            <input value={rule.actions.save_path} onChange={(event) => setAction('save_path', event.target.value)} placeholder={t('留空使用暂存根目录')} />
+          <Field label={t('下载目录')}>
+            <input
+              value={rule.actions.save_path}
+              onChange={(event) => setAction('save_path', event.target.value)}
+              placeholder={t('留空使用设置页下载根目录')}
+            />
+          </Field>
+          <Field label={t('目标目录')}>
+            <input
+              value={rule.actions.target_path ?? ''}
+              onChange={(event) => setAction('target_path', event.target.value)}
+              placeholder={t('留空使用设置页整理根目录')}
+            />
+          </Field>
+          <Field label={t('入库方式')}>
+            <select
+              value={transferMode(rule.actions.transfer, 'hardlink')}
+              onChange={(event) => setAction('transfer', transferMode(event.target.value, 'hardlink'))}
+            >
+              {TRANSFER_MODE_OPTIONS.map((option) => (
+                <option value={option.value} key={option.value}>
+                  {t(option.label)}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field label={t('标签')} hint={t('写入 qBittorrent，便于筛选')}>
             <input value={rule.actions.tags} onChange={(event) => setAction('tags', event.target.value)} />
@@ -527,7 +496,7 @@ function RuleEditor({
             <SlidersHorizontal aria-hidden="true" />
             {t('高级设置')}
           </span>
-          <span>{t('番号正则、适用来源、优先级、媒体类型与分类（通常无需修改）')}</span>
+          <span>{t('番号正则、适用来源、优先级、内容类型与分类（通常无需修改）')}</span>
           <ChevronRight className="rule-advanced-chevron" aria-hidden="true" />
         </summary>
         <div className="rule-form-grid rule-advanced-grid">
@@ -540,15 +509,24 @@ function RuleEditor({
           <Field label={t('番号正则')}>
             <input value={rule.match.code_regex} onChange={(event) => setMatch('code_regex', event.target.value)} placeholder={t('正则表达式，留空表示不限')} />
           </Field>
-          <Field label={t('媒体类型')}>
-            <select value={rule.actions.media_type} onChange={(event) => setAction('media_type', event.target.value as OrganizerRule['actions']['media_type'])}>
-              <option value="movie">{t('影片')}</option>
-              <option value="series">{t('系列')}</option>
-              <option value="other">{t('其他')}</option>
+          <Field label={t('内容类型')} hint={t('仅作标记，不影响下载或整理目录')}>
+            <select
+              value={rule.actions.content_type ?? ''}
+              onChange={(event) =>
+                setAction(
+                  'content_type',
+                  event.target.value as OrganizerRule['actions']['content_type'],
+                )
+              }
+            >
+              <option value="">{t('不指定')}</option>
+              <option value="jav">{t('JAV')}</option>
+              <option value="domestic">{t('国产')}</option>
+              <option value="tv">{t('电视剧')}</option>
             </select>
           </Field>
-          <Field label={t('JAV 分类')} hint={t('留空继承设置页的 JAV 分类；填写时必须完全一致')}>
-            <input value={rule.actions.category} onChange={(event) => setAction('category', event.target.value)} placeholder={t('留空继承当前 JAV 分类')} />
+          <Field label={t('qB 分类')} hint={t('留空继承设置页分类；填写时必须完全一致')}>
+            <input value={rule.actions.category} onChange={(event) => setAction('category', event.target.value)} placeholder={t('留空继承当前分类')} />
           </Field>
           <SourceScopeEditor sources={sources} siteOptions={siteOptions} onChange={(next) => setMatch('sources', next)} />
         </div>

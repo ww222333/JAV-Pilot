@@ -167,12 +167,13 @@ def organize_completed_downloads(
     duration_probe: DurationProbe | None = None,
     file_remover: FileRemover | None = None,
     reviewed_hashes: set[str] | None = None,
-    transfer_mode: TransferMode | None = None,
+    settings: dict[str, object] | None = None,
 ) -> RelocationResult:
     from dataclasses import replace
 
     profiles = list(config.libraries) if config.libraries else [config.primary()]
-    mode = transfer_mode or _qb_transfer_mode()
+    organizer_settings = settings if settings is not None else _load_organizer_settings()
+    extra_roots = _organizer_path_roots(organizer_settings)
     moved: list[str] = []
     failed: dict[str, str] = {}
     renamed: list[str] = []
@@ -200,7 +201,8 @@ def organize_completed_downloads(
             duration_probe=duration_probe,
             file_remover=file_remover,
             reviewed_hashes=reviewed_hashes,
-            transfer_mode=mode,
+            settings=organizer_settings,
+            extra_roots=extra_roots,
         )
         moved.extend(result.moved)
         failed.update(result.failed)
@@ -227,7 +229,8 @@ def _organize_completed_downloads_one(
     duration_probe: DurationProbe | None = None,
     file_remover: FileRemover | None = None,
     reviewed_hashes: set[str] | None = None,
-    transfer_mode: TransferMode = DEFAULT_QB_TRANSFER_MODE,
+    settings: dict[str, object] | None = None,
+    extra_roots: tuple[PurePosixPath, ...] = (),
 ) -> RelocationResult:
     category = str(config.category or "").strip()
     if not category:
@@ -240,6 +243,7 @@ def _organize_completed_downloads_one(
         config.app_library_path,
         expected_app_library_root,
     )
+    allowed_roots = _unique_path_roots((staging, library, *extra_roots))
     raw_path_resolver = path_resolver or _container_path
     if expected_app_root is not None:
         _validate_resolved_library_mapping(
@@ -247,13 +251,14 @@ def _organize_completed_downloads_one(
             app_library,
             raw_path_resolver,
         )
-    resolve_path = _mapped_path_resolver(
+    profile_resolve_path = _mapped_path_resolver(
         library,
         app_library,
         raw_path_resolver,
     )
     probe_duration = duration_probe or _probe_video_duration
     remove_file = file_remover or _safe_unlink_regular
+    organizer_settings = settings if settings is not None else _load_organizer_settings()
     tasks = _completed_snapshot(client, category)
     moved: list[str] = []
     failed: dict[str, str] = {}
@@ -273,10 +278,7 @@ def _organize_completed_downloads_one(
         except QbPathError:
             skipped += 1
             continue
-        if not (
-            is_at_or_below(listed_save_path, staging)
-            or is_at_or_below(listed_save_path, library)
-        ):
+        if not _path_under_any(listed_save_path, allowed_roots):
             skipped += 1
             continue
         try:
@@ -293,13 +295,23 @@ def _organize_completed_downloads_one(
             current = PurePosixPath(
                 normalize_qb_path(str(snapshot.get("save_path") or ""))
             )
-            in_staging = is_at_or_below(current, staging)
-            in_library = is_at_or_below(current, library)
-            if not (in_staging or in_library):
+            if not _path_under_any(current, allowed_roots):
                 skipped += 1
                 continue
+            controlled_root = _controlling_root(current, allowed_roots) or staging
+            in_library = is_at_or_below(current, library)
+            rule_actions = _rematch_organizer_actions(snapshot, organizer_settings)
+            transfer_mode = _rule_transfer_mode(rule_actions)
+            archive_library = _rule_archive_library(rule_actions, library)
+            resolve_path = (
+                profile_resolve_path
+                if archive_library == library
+                or is_at_or_below(archive_library, library)
+                else raw_path_resolver
+            )
             if (
                 in_library
+                and archive_library == library
                 and transfer_mode == "move"
                 and reviewed_hashes is not None
                 and info_hash in reviewed_hashes
@@ -311,7 +323,7 @@ def _organize_completed_downloads_one(
                 client,
                 info_hash=info_hash,
                 snapshot=snapshot,
-                controlled_root=staging if in_staging else library,
+                controlled_root=controlled_root,
                 path_resolver=resolve_path,
                 duration_probe=probe_duration,
                 file_remover=remove_file,
@@ -323,9 +335,9 @@ def _organize_completed_downloads_one(
                     prepared.not_ready_reason
                     or "qBittorrent file organization state has not settled"
                 )
-            target_location = _archive_qb_location(library, prepared)
+            target_location = _archive_qb_location(archive_library, prepared)
             if transfer_mode == "move":
-                if in_library and current == target_location:
+                if is_at_or_below(current, archive_library) and current == target_location:
                     if reviewed_hashes is not None and prepared.reviewed:
                         reviewed_hashes.add(info_hash)
                     skipped += 1
@@ -884,16 +896,109 @@ def _archive_qb_location(
     return category_root
 
 
-def _qb_transfer_mode() -> TransferMode:
+def _load_organizer_settings() -> dict[str, object]:
     from ..config.settings import load_settings
 
-    settings = load_settings()
+    loaded = load_settings()
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _organizer_path_roots(settings: dict[str, object]) -> tuple[PurePosixPath, ...]:
     organizer = settings.get("organizer", {})
-    transfer = organizer.get("transfer", {}) if isinstance(organizer, dict) else {}
-    raw = transfer.get("qb") if isinstance(transfer, dict) else None
+    rules = organizer.get("rules", []) if isinstance(organizer, dict) else []
+    roots: list[PurePosixPath] = []
+    if not isinstance(rules, list):
+        return ()
+    for rule in rules:
+        if not isinstance(rule, dict) or not rule.get("enabled", True):
+            continue
+        actions = rule.get("actions", {})
+        if not isinstance(actions, dict):
+            continue
+        for key in ("save_path", "target_path"):
+            raw = str(actions.get(key) or "").strip()
+            if not raw:
+                continue
+            try:
+                roots.append(PurePosixPath(normalize_qb_path(raw)))
+            except QbPathError:
+                continue
+    return _unique_path_roots(tuple(roots))
+
+
+def _unique_path_roots(roots: tuple[PurePosixPath, ...]) -> tuple[PurePosixPath, ...]:
+    seen: set[str] = set()
+    ordered: list[PurePosixPath] = []
+    for root in roots:
+        key = root.as_posix()
+        if key in seen:
+            continue
+        seen.add(key)
+        ordered.append(root)
+    return tuple(ordered)
+
+
+def _path_under_any(path: PurePosixPath, roots: tuple[PurePosixPath, ...]) -> bool:
+    return any(is_at_or_below(path, root) for root in roots)
+
+
+def _controlling_root(
+    path: PurePosixPath,
+    roots: tuple[PurePosixPath, ...],
+) -> PurePosixPath | None:
+    matches = [root for root in roots if is_at_or_below(path, root)]
+    if not matches:
+        return None
+    return max(matches, key=lambda root: len(root.parts))
+
+
+def _rematch_organizer_actions(
+    snapshot: dict[str, object],
+    settings: dict[str, object],
+) -> dict[str, object]:
+    from .organizer import classify_download
+    from .qbittorrent import AddDownloadRequest
+
+    name = str(snapshot.get("name") or "").strip()
+    content_path = PurePosixPath(
+        normalize_qb_path(str(snapshot.get("content_path") or "/completed"))
+    )
+    code_hint = content_path.stem if content_path.suffix else content_path.name
+    code = _trusted_catalog_code(name, code_hint) or code_hint
+    request = AddDownloadRequest(
+        magnet="magnet:?xt=urn:btih:0000000000000000000000000000000000000000",
+        name=name,
+        category=str(snapshot.get("category") or "").strip(),
+        save_path=str(snapshot.get("save_path") or "").strip(),
+        result={"code": code, "title": name},
+        magnet_info={"display_name": name},
+        auto_organize=True,
+    )
+    rule = classify_download(request, settings)
+    actions = rule.get("actions", {}) if isinstance(rule, dict) else {}
+    return actions if isinstance(actions, dict) else {}
+
+
+def _rule_transfer_mode(actions: dict[str, object]) -> TransferMode:
     try:
-        return normalize_transfer_mode(raw, default=DEFAULT_QB_TRANSFER_MODE)
+        return normalize_transfer_mode(
+            actions.get("transfer"),
+            default=DEFAULT_QB_TRANSFER_MODE,
+        )
     except TransferError as exc:
+        raise CompletedDownloadError(str(exc)) from exc
+
+
+def _rule_archive_library(
+    actions: dict[str, object],
+    fallback: PurePosixPath,
+) -> PurePosixPath:
+    raw = str(actions.get("target_path") or "").strip()
+    if not raw:
+        return fallback
+    try:
+        return PurePosixPath(normalize_qb_path(raw))
+    except QbPathError as exc:
         raise CompletedDownloadError(str(exc)) from exc
 
 

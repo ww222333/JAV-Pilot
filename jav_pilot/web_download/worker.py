@@ -14,7 +14,11 @@ from .media import media_provider_scope
 from .policy import LEGACY_EXISTING_POLICY, is_strict_quality_upgrade
 from .quality import QualityHeightError, validate_quality_height
 from .resume import has_resume_checkpoint
-from .archive_writer import archive_video, resolve_policy_archive_target
+from .archive_writer import (
+    archive_video,
+    resolve_policy_archive_target,
+    resolve_web_organizer_archive,
+)
 from .hls import download_manifest
 from .progressive import download_progressive
 from .verify import verify_video
@@ -95,7 +99,8 @@ def _run_task_scoped(
     publication_started = publishing or threading.Event()
     raise_if_cancelled(cancelled)
     incoming_root = prepare_root(task.incoming_root)
-    library_root = prepare_root(task.library_root)
+    organizer_plan = resolve_web_organizer_archive(code=task.code, title=task.code)
+    library_root = prepare_root(organizer_plan.library_root or task.library_root)
     require_free_space(incoming_root, task.min_free_bytes, volume_key="staging")
     require_free_space(library_root, task.min_free_bytes, volume_key="library")
     job_dir = prepare_job_dir(incoming_root, task.job_id)
@@ -242,6 +247,7 @@ def _run_task_scoped(
                 replace_target=archive_target,
                 variant=task.variant,
                 on_publish=publication_started.set,
+                transfer_mode=organizer_plan.transfer,
             )
 
         download_options: dict[str, object] = {

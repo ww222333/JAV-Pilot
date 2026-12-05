@@ -20,7 +20,14 @@ export function summarizeRule(rule: OrganizerRule) {
   if (rule.match.code_regex) conditions.push(t('番号规则'))
   const match = conditions.length ? conditions.join(t('、')) : t('所有任务')
   const category = rule.actions.category ? t('分类 {category}', { category: rule.actions.category }) : t('当前 JAV 分类')
-  const savePath = rule.actions.save_path || t('当前 JAV 暂存根')
-  const destination = `${category} / ${savePath}`
+  const downloadPath = rule.actions.save_path || t('设置页下载根')
+  const targetPath = rule.actions.target_path || t('设置页整理根')
+  const transfer =
+    rule.actions.transfer === 'move'
+      ? t('移动')
+      : rule.actions.transfer === 'copy'
+        ? t('复制')
+        : t('硬链接')
+  const destination = `${category} / ${downloadPath} → ${targetPath} (${transfer})`
   return `${scope} · ${match} → ${destination}`
 }

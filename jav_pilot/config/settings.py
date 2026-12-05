@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from .schema import SETTINGS_SCHEMA_VERSION as CURRENT_SETTINGS_SCHEMA_VERSION
 from ..core.migrations import JSONMigration, MigrationError, migrate_json
-from .qb_paths import QbPathError, resolve_qb_download_destination
+from .qb_paths import QbPathError, normalize_qb_path, resolve_qb_download_destination
 from ..sites.parser_rules import (
     PARSER_RULE_MODES,
     ParserRulesError,
@@ -27,6 +27,7 @@ from .paths import runtime_data_dir
 from .bundled_jackett import JACKETT_INDEXERS, bundled_jackett_site
 from .content_types import (
     CONTENT_TYPES,
+    CONTENT_TYPE_SET,
     DEFAULT_CONTENT_TYPE,
     DEFAULT_CONTENT_TYPES,
     normalize_content_types,
@@ -48,7 +49,6 @@ from .workflow_defaults import (
 )
 from ..library.transfer import (
     DEFAULT_QB_TRANSFER_MODE,
-    DEFAULT_WEB_TRANSFER_MODE,
     TransferError,
     normalize_transfer_mode,
 )
@@ -232,10 +232,6 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "organizer": {
         "enabled": True,
         "mode": "qbittorrent",
-        "transfer": {
-            "qb": "hardlink",
-            "web": "move",
-        },
         "rules": [
             {
                 "id": "default-movie",
@@ -249,9 +245,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
                     "code_regex": "",
                 },
                 "actions": {
-                    "media_type": "movie",
+                    "content_type": "",
                     "category": "",
                     "save_path": "",
+                    "target_path": "",
+                    "transfer": "hardlink",
                     "tags": "jav-pilot",
                 },
             }
@@ -1129,6 +1127,7 @@ def validate_organizer_destinations(
         actions = rule.get("actions", {})
         if not isinstance(actions, dict):
             continue
+        rule_id = str(rule.get("id") or "<unknown>")
         try:
             resolve_qb_download_destination(
                 configured_category=category,
@@ -1136,8 +1135,10 @@ def validate_organizer_destinations(
                 requested_category=str(actions.get("category") or ""),
                 requested_save_path=str(actions.get("save_path") or ""),
             )
+            target_path = str(actions.get("target_path") or "").strip()
+            if target_path:
+                normalize_qb_path(target_path)
         except QbPathError as exc:
-            rule_id = str(rule.get("id") or "<unknown>")
             raise SettingsError(f"organizer rule {rule_id}: {exc}") from exc
 
 
@@ -1805,31 +1806,11 @@ def _normalize_organizer(
     return {
         "enabled": bool(organizer.get("enabled", True)),
         "mode": _safe_choice(organizer.get("mode"), {"qbittorrent"}, "qbittorrent"),
-        "transfer": _normalize_organizer_transfer(organizer.get("transfer")),
         "rules": _migrate_builtin_organizer_rules(
             normalized_rules,
             migrate_builtin_destination=migrate_builtin_destination,
         ),
     }
-
-
-def _normalize_organizer_transfer(transfer: Any) -> dict[str, str]:
-    if transfer is None:
-        transfer = {}
-    if not isinstance(transfer, dict):
-        raise SettingsError("organizer.transfer must be an object")
-    try:
-        qb = normalize_transfer_mode(
-            transfer.get("qb"),
-            default=DEFAULT_QB_TRANSFER_MODE,
-        )
-        web = normalize_transfer_mode(
-            transfer.get("web"),
-            default=DEFAULT_WEB_TRANSFER_MODE,
-        )
-    except TransferError as exc:
-        raise SettingsError(str(exc)) from exc
-    return {"qb": qb, "web": web}
 
 
 def _normalize_organizer_rule(rule: Any) -> dict[str, Any]:
@@ -1845,6 +1826,22 @@ def _normalize_organizer_rule(rule: Any) -> dict[str, Any]:
             re.compile(code_regex)
         except re.error as exc:
             raise SettingsError(f"invalid code_regex: {exc}") from exc
+    save_path = _safe_text(actions.get("save_path"), 260)
+    target_path = _safe_text(actions.get("target_path"), 260)
+    for label, path in (("save_path", save_path), ("target_path", target_path)):
+        if not path:
+            continue
+        try:
+            normalize_qb_path(path)
+        except QbPathError as exc:
+            raise SettingsError(f"organizer rule {label}: {exc}") from exc
+    try:
+        transfer = normalize_transfer_mode(
+            actions.get("transfer"),
+            default=DEFAULT_QB_TRANSFER_MODE,
+        )
+    except TransferError as exc:
+        raise SettingsError(str(exc)) from exc
     return {
         "id": _safe_id(rule.get("id")),
         "name": _safe_text(rule.get("name"), 100),
@@ -1859,14 +1856,32 @@ def _normalize_organizer_rule(rule: Any) -> dict[str, Any]:
             "code_regex": code_regex,
         },
         "actions": {
-            "media_type": _safe_choice(
-                actions.get("media_type"), {"movie", "series", "other"}, "movie"
-            ),
+            "content_type": _normalize_organizer_content_type(actions),
             "category": _safe_text(actions.get("category"), 120),
-            "save_path": _safe_text(actions.get("save_path"), 260),
+            "save_path": save_path,
+            "target_path": target_path,
+            "transfer": transfer,
             "tags": _safe_text(actions.get("tags"), 180),
         },
     }
+
+
+def _normalize_organizer_content_type(actions: dict[str, Any]) -> str:
+    raw = str(
+        actions.get("content_type")
+        if actions.get("content_type") not in (None, "")
+        else actions.get("media_type")
+        or ""
+    ).strip().lower()
+    # Legacy movie/series/other had no library routing; drop to inherit.
+    if raw in {"", "movie", "series", "other"}:
+        return ""
+    if raw not in CONTENT_TYPE_SET:
+        raise SettingsError(
+            "organizer rule content_type must be one of "
+            f"{', '.join(CONTENT_TYPES)} or empty"
+        )
+    return raw
 
 
 def _migrate_builtin_organizer_rules(

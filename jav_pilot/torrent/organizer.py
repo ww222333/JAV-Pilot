@@ -63,12 +63,16 @@ def preview_organizer(
     if not rule:
         return {"matched": False, "rule": None, "destination": None}
     category, save_path = resolve_download_destination(request, config)
+    actions = rule.get("actions", {}) if isinstance(rule.get("actions"), dict) else {}
     return {
         "matched": True,
         "rule": rule,
         "destination": {
             "category": category,
             "save_path": save_path,
+            "content_type": str(actions.get("content_type") or "").strip(),
+            "target_path": str(actions.get("target_path") or "").strip(),
+            "transfer": str(actions.get("transfer") or "hardlink").strip() or "hardlink",
             "tags": request.tags or config.tags,
         },
     }

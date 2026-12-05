@@ -11,6 +11,7 @@ from typing import Callable
 
 from ..library.archive import ArchiveLayout, plan_archive_layout
 from ..library.transfer import (
+    DEFAULT_QB_TRANSFER_MODE,
     DEFAULT_WEB_TRANSFER_MODE,
     TransferError,
     TransferMode,
@@ -172,7 +173,7 @@ def archive_video(
     publication and its rollback run to completion instead of cancelling.
     """
 
-    mode = transfer_mode or _web_transfer_mode()
+    mode = transfer_mode or DEFAULT_WEB_TRANSFER_MODE
     suffix = (
         source.suffix.lower() if source.suffix.lower() in VIDEO_SUFFIXES else ".mp4"
     )
@@ -300,17 +301,63 @@ def archive_video(
         raise
 
 
-def _web_transfer_mode() -> TransferMode:
+@dataclass(frozen=True, slots=True)
+class WebOrganizerArchivePlan:
+    transfer: TransferMode
+    library_root: Path | None
+
+
+def resolve_web_organizer_archive(
+    *,
+    code: str,
+    title: str = "",
+) -> WebOrganizerArchivePlan:
+    """Match organizer rules for a Web job; unmatched jobs default to move."""
+
+    from ..config.qb_paths import QbPathError, normalize_qb_path
     from ..config.settings import load_settings
+    from ..torrent.organizer import classify_download
+    from ..torrent.qbittorrent import AddDownloadRequest
 
     settings = load_settings()
-    organizer = settings.get("organizer", {})
-    transfer = organizer.get("transfer", {}) if isinstance(organizer, dict) else {}
-    raw = transfer.get("web") if isinstance(transfer, dict) else None
+    request = AddDownloadRequest(
+        magnet="magnet:?xt=urn:btih:0000000000000000000000000000000000000000",
+        name=str(title or code or "").strip(),
+        result={"code": str(code or "").strip(), "title": str(title or "").strip()},
+        magnet_info={"display_name": str(title or code or "").strip()},
+        auto_organize=True,
+    )
+    rule = classify_download(request, settings if isinstance(settings, dict) else {})
+    if not isinstance(rule, dict):
+        return WebOrganizerArchivePlan(
+            transfer=DEFAULT_WEB_TRANSFER_MODE,
+            library_root=None,
+        )
+    actions = rule.get("actions", {})
+    if not isinstance(actions, dict):
+        return WebOrganizerArchivePlan(
+            transfer=DEFAULT_WEB_TRANSFER_MODE,
+            library_root=None,
+        )
     try:
-        return normalize_transfer_mode(raw, default=DEFAULT_WEB_TRANSFER_MODE)
+        transfer = normalize_transfer_mode(
+            actions.get("transfer"),
+            default=DEFAULT_QB_TRANSFER_MODE,
+        )
     except TransferError as exc:
         raise WebDownloadWorkerError(str(exc)) from exc
+    library_root: Path | None = None
+    raw_target = str(actions.get("target_path") or "").strip()
+    if raw_target:
+        try:
+            library_root = Path(normalize_qb_path(raw_target))
+        except QbPathError as exc:
+            raise WebDownloadWorkerError(str(exc)) from exc
+        if library_root.exists() and (
+            path_is_linklike(library_root) or not library_root.is_dir()
+        ):
+            raise WebDownloadWorkerError("organizer target path is not a writable directory")
+    return WebOrganizerArchivePlan(transfer=transfer, library_root=library_root)
 
 
 def _stage_archive_payload(

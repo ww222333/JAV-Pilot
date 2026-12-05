@@ -177,6 +177,8 @@ export interface SiteDiagnosticProbePayload extends SiteDiagnosticsPayload {
   results: SiteDiagnosticResult[]
 }
 
+export type OrganizerTransferMode = 'hardlink' | 'move' | 'copy'
+
 export interface OrganizerRule {
   id: string
   name: string
@@ -189,9 +191,11 @@ export interface OrganizerRule {
     code_regex: string
   }
   actions: {
-    media_type: 'movie' | 'series' | 'other'
+    content_type: '' | 'jav' | 'domestic' | 'tv'
     category: string
     save_path: string
+    target_path: string
+    transfer: OrganizerTransferMode
     tags: string
   }
 }
@@ -303,10 +307,6 @@ export interface AppSettings {
   organizer: {
     enabled: boolean
     mode: 'qbittorrent'
-    transfer: {
-      qb: 'hardlink' | 'move' | 'copy'
-      web: 'hardlink' | 'move' | 'copy'
-    }
     rules: OrganizerRule[]
   }
   _config_error?: string
