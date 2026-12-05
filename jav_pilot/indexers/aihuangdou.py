@@ -91,6 +91,7 @@ class AihuangdouIndexer(MetadataCatalogIndexer):
             result.metadata.get("cover"),
             absolute_url(self.base_url, meta(soup, "og:image")),
             html=html,
+            cdn_hosts=self.image_cdn_hosts,
         )
         plot = text(meta(soup, "og:description"), 12000) or text(ld.get("description"), 12000)
         tags = self._tags(html)

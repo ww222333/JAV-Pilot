@@ -24,13 +24,49 @@ from ..net.http_client import DEFAULT_HEADERS
 from ..net.network_guard import PublicHostResolver
 from ..net.pinned_http import PinnedHTTPHandler, PinnedHTTPSHandler
 from ..config.settings import load_settings
-from ..config.source_catalog import METADATA_CATALOG, METADATA_PROFILES
+from ..config.source_catalog import (
+    DEFAULT_IMAGE_CDN_HOSTS,
+    MANJU_METADATA_IDS,
+    METADATA_CATALOG,
+    METADATA_PROFILES,
+)
 from ..indexers.manju_cover_crypto import (
     is_manju_cdn_host,
     looks_like_image,
     maybe_decrypt_manju_cover,
 )
 from ..indexers.metadata_catalog import image_url_allowed
+
+
+def _site_image_cdn_hosts(site: dict[str, Any], profile: str) -> list[str]:
+    raw = site.get("image_cdn_hosts")
+    if isinstance(raw, list):
+        return list(
+            dict.fromkeys(
+                str(item).strip().lower().rstrip(".")
+                for item in raw
+                if str(item).strip()
+            )
+        )
+    return list(DEFAULT_IMAGE_CDN_HOSTS.get(profile, ()))
+
+
+def _configured_image_cdn_hosts(settings: dict[str, Any]) -> list[str]:
+    """Union of manju site cover CDN hosts (ranking covers have no single site)."""
+    sites = settings.get("sites", []) if isinstance(settings, dict) else []
+    if not isinstance(sites, list):
+        return list(DEFAULT_IMAGE_CDN_HOSTS.get("huangguoai", ()))
+    hosts: list[str] = []
+    for site in sites:
+        if not isinstance(site, dict):
+            continue
+        profile = str(site.get("parser_profile") or site.get("id") or "")
+        if profile not in MANJU_METADATA_IDS:
+            continue
+        hosts.extend(_site_image_cdn_hosts(site, profile))
+    return list(dict.fromkeys(hosts)) or list(
+        DEFAULT_IMAGE_CDN_HOSTS.get("huangguoai", ())
+    )
 
 _SECRET_QUERY_KEYS = frozenset(
     {
@@ -188,7 +224,7 @@ class _CoverPolicy:
     referer: str
     path_prefixes: tuple[str, ...] = ()
     path_pattern: re.Pattern[str] | None = None
-    # pic.qnlycc.cn / pic.elcvgx.com serve AES-CBC ciphertext as octet-stream.
+    # pic.qnlycc.cn / pic.elcvgx.com / pic.adjykj.com serve AES-CBC ciphertext as octet-stream.
     decrypt_cdn: bool = False
 
 
@@ -322,8 +358,8 @@ def _decrypt_manju_cover_stream(stream: CoverStream) -> CoverStream:
         body = b"".join(stream.iter_chunks())
     finally:
         stream.close()
-    host = urlsplit(stream.source_url).hostname
-    decrypted = maybe_decrypt_manju_cover(body, host=host)
+    # Host already gated by _CoverPolicy.decrypt_cdn / image_cdn_hosts.
+    decrypted = maybe_decrypt_manju_cover(body)
     if decrypted is not None:
         plain, content_type = decrypted
         _remember_decrypted_cover(cache_key, plain, content_type)
@@ -715,12 +751,13 @@ def _policy_for_source(
                 or not PublicHostResolver(max_hosts=1).is_public(str(target.hostname))):
             raise CoverRequestError("ranking cover is unavailable")
         page = _split_http_url(referer)
+        ranking_hosts = _configured_image_cdn_hosts(settings)
         return _CoverPolicy(
             origin=_origin(target),
             referer=f"{page.scheme}://{page.netloc}/",
             path_pattern=re.compile(re.escape(target.path)),
             # Manju boards reuse encrypted pic CDN ciphertext; decrypt like watch cards.
-            decrypt_cdn=is_manju_cdn_host(target.hostname),
+            decrypt_cdn=is_manju_cdn_host(target.hostname, ranking_hosts),
         )
     sites = settings.get("sites", []) if isinstance(settings, dict) else []
     if not isinstance(sites, list):
@@ -785,7 +822,8 @@ def _policy_for_source(
     if profile == "fc2":
         return _fc2_cover_policy(target, default_referer=base_url + "/")
     if profile in METADATA_CATALOG:
-        if not image_url_allowed(profile, url, base_url):
+        cdn_hosts = _site_image_cdn_hosts(selected, profile)
+        if not image_url_allowed(profile, url, base_url, image_cdn_hosts=cdn_hosts):
             raise CoverRequestError("cover URL is outside the configured source")
         if not PublicHostResolver(max_hosts=1).is_public(str(target.hostname or "")):
             raise CoverRequestError("cover URL host must resolve to a public address")
@@ -793,7 +831,7 @@ def _policy_for_source(
             origin=_origin(target),
             referer=base_url + "/",
             path_pattern=re.compile(re.escape(target.path)),
-            decrypt_cdn=is_manju_cdn_host(target.hostname),
+            decrypt_cdn=is_manju_cdn_host(target.hostname, cdn_hosts),
         )
 
     target_host = str(target.hostname or "").rstrip(".").lower()

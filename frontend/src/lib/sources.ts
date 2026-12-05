@@ -15,6 +15,20 @@ export const METADATA_PROFILES = [
   'aihuangdou',
   'javday-manju',
 ] as const
+export const MANJU_METADATA_PROFILES = [
+  'huangguoai',
+  'huangguodrama',
+  'crdj91',
+  'aihuangdou',
+  'javday-manju',
+] as const
+export const DEFAULT_IMAGE_CDN_HOSTS: Record<string, string[]> = {
+  huangguoai: ['pic.qnlycc.cn', 'pic.elcvgx.com', 'pic.adjykj.com'],
+  crdj91: ['pic.qnlycc.cn', 'pic.elcvgx.com', 'pic.adjykj.com'],
+  aihuangdou: ['pic.qnlycc.cn', 'pic.elcvgx.com', 'pic.adjykj.com'],
+  'javday-manju': ['img.javday.app'],
+  huangguodrama: [],
+}
 export const SEARCH_PARSER_PROFILES = new Set<string>([...METADATA_PROFILES, 'torznab', 'torznab-private'])
 export const SEARCH_CAPABILITIES: SiteCapability[] = ['metadata_search', 'metadata_detail', 'torrent_search']
 export const PROFILE_LABELS: Record<string, string> = {
@@ -27,6 +41,10 @@ export const PROFILE_LABELS: Record<string, string> = {
   'javday-manju': 'JAVDAY漫剧',
   torznab: t('Torznab 种子索引'),
   'torznab-private': t('私有 PT 索引'),
+}
+
+export function isManjuMetadataProfile(profile: string | null | undefined): boolean {
+  return Boolean(profile && (MANJU_METADATA_PROFILES as readonly string[]).includes(profile))
 }
 
 export function isTorznabProfile(profile: string | null | undefined): boolean {

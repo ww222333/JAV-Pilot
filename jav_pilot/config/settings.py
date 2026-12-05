@@ -34,6 +34,8 @@ from .content_types import (
     normalize_priority_by_type,
 )
 from .source_catalog import (
+    DEFAULT_IMAGE_CDN_HOSTS,
+    MANJU_METADATA_IDS,
     MANJU_WEB_SITE_IDS,
     METADATA_CATALOG,
     SEARCH_PROFILES,
@@ -495,7 +497,7 @@ def _check_settings_fields(payload: dict[str, Any]) -> None:
         raise SettingsError("设置包含未识别字段；原文件已保留，请先检查配置")
     allowed = {"id", "name", "capabilities", "enabled", "base_url", "parser_profile",
                "search", "filters", "parser_rules_mode", "parser_rules", "torznab", "kind",
-               "content_types"}
+               "content_types", "image_cdn_hosts"}
     sites = payload.get("sites", [])
     if isinstance(sites, list):
         for site in sites:
@@ -586,7 +588,24 @@ def _settings_migrations() -> tuple[JSONMigration, ...]:
         JSONMigration(14, _add_catalog_sources),  # private-pt / torznab-private
         JSONMigration(15, _add_catalog_sources),  # manju metadata sites
         JSONMigration(16, _retarget_manju_sites_to_tv),  # manju → 电视剧
+        JSONMigration(17, _add_manju_image_cdn_hosts),  # per-site cover CDN whitelist
     )
+
+
+def _add_manju_image_cdn_hosts(payload: dict[str, Any]) -> dict[str, Any]:
+    sites = payload.get("sites")
+    if not isinstance(sites, list):
+        return payload
+    for site in sites:
+        if not isinstance(site, dict):
+            continue
+        profile = str(site.get("parser_profile") or site.get("id") or "").strip()
+        if profile not in MANJU_METADATA_IDS:
+            continue
+        if "image_cdn_hosts" in site:
+            continue
+        site["image_cdn_hosts"] = list(DEFAULT_IMAGE_CDN_HOSTS.get(profile, ()))
+    return payload
 
 
 def _add_workflow_defaults(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1257,6 +1276,12 @@ def _normalize_sites(
                     dict.fromkeys([*capabilities, *WEB_RESOURCE_CAPABILITIES])
                 )
             normalized_site["capabilities"] = capabilities
+        if parser_profile in MANJU_METADATA_IDS:
+            normalized_site["image_cdn_hosts"] = _normalize_image_cdn_hosts(
+                site.get("image_cdn_hosts"),
+                profile=parser_profile,
+                path=f"sites.{site_id}.image_cdn_hosts",
+            )
         if parser_profile in SUBTITLE_CATALOG:
             normalized_site["capabilities"] = [SUBTITLE_CAPABILITY]
         if is_torznab_profile(parser_profile):
@@ -2015,6 +2040,49 @@ def _safe_hostname(value: str) -> str:
     ):
         raise SettingsError("base_url contains an invalid hostname")
     return hostname
+
+
+def _normalize_image_cdn_hosts(
+    value: Any,
+    *,
+    profile: str,
+    path: str,
+) -> list[str]:
+    """Hostname-only cover CDN whitelist for manju parsers."""
+    if value is None:
+        return list(DEFAULT_IMAGE_CDN_HOSTS.get(profile, ()))
+    if not isinstance(value, list):
+        raise SettingsError(f"{path} must be a list of hostnames")
+    if len(value) > 16:
+        raise SettingsError(f"{path} accepts at most 16 hosts")
+    output: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        host = str(item or "").strip().lower().rstrip(".")
+        if not host:
+            continue
+        if (
+            len(host) > 253
+            or "/" in host
+            or ":" in host
+            or " " in host
+            or host.startswith(".")
+            or ".." in host
+            or any(ord(ch) < 32 for ch in host)
+        ):
+            raise SettingsError(f"{path} contains an invalid hostname")
+        try:
+            # Reject IP literals and keep DNS labels only.
+            ipaddress.ip_address(host)
+        except ValueError:
+            pass
+        else:
+            raise SettingsError(f"{path} must use DNS hostnames, not IP addresses")
+        if host in seen:
+            continue
+        seen.add(host)
+        output.append(host)
+    return output
 
 
 def _safe_text(value: Any, limit: int = 200) -> str:

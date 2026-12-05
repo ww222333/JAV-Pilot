@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from datetime import date
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
+from jav_pilot.config.source_catalog import DEFAULT_IMAGE_CDN_HOSTS, MANJU_METADATA_IDS
 from jav_pilot.core.catalog_code import canonical_catalog_code, normalize_catalog_code
 from jav_pilot.search.fc2_images import fc2_image_path_allowed
 from jav_pilot.core.guards import normalize_query
@@ -242,9 +243,22 @@ class MetadataCatalogIndexer(Indexer):
         search_template: str = "",
         default_filters: dict[str, str] | None = None,
         parser_rules: dict | None = None,
+        image_cdn_hosts: Sequence[str] | None = None,
     ) -> None:
         self.base_url = (base_url or self.default_url).rstrip("/")
         self.source_id = source_id or self.name
+        profile = self.source_id if self.source_id in DEFAULT_IMAGE_CDN_HOSTS else ""
+        self.image_cdn_hosts: tuple[str, ...] = tuple(
+            dict.fromkeys(
+                str(item).strip().lower().rstrip(".")
+                for item in (
+                    image_cdn_hosts
+                    if image_cdn_hosts is not None
+                    else DEFAULT_IMAGE_CDN_HOSTS.get(profile, ())
+                )
+                if str(item).strip()
+            )
+        )
         # Native adapters own their schema and paths; CSS/template overrides are not applied.
 
     def _fetch(
@@ -340,7 +354,13 @@ def same_code(left: object, right: object) -> bool:
     return bool(first and first == second)
 
 
-def image_url_allowed(profile: str, url: str, base_url: str) -> bool:
+def image_url_allowed(
+    profile: str,
+    url: str,
+    base_url: str,
+    *,
+    image_cdn_hosts: Sequence[str] | None = None,
+) -> bool:
     """Known image origins only; the caller still enforces public DNS and redirects."""
     safe = public_url(url, base_url)
     if not safe:
@@ -372,16 +392,30 @@ def image_url_allowed(profile: str, url: str, base_url: str) -> bool:
         return path.startswith("/drama-library/covers/")
     if profile in {"crdj91", "aihuangdou"} and host == base_host:
         return True
-    if profile == "javday-manju" and host in {base_host, "img.javday.app"}:
-        return path.startswith("/upload/") or host == base_host
-    # Shared short-drama CDN used by huangguoai / 91 / aihuangdou covers.
-    if profile in {"huangguoai", "crdj91", "aihuangdou"} and host in {
-        "pic.qnlycc.cn",
-        "pic.elcvgx.com",
-    }:
-        return bool(
-            re.match(r"^/upload_01/(?:upload|xiao)/\d{8}/[^/]+\.(?:jpe?g|png|webp)$", path, re.I)
+    if profile == "javday-manju" and host == base_host:
+        return True
+    cdn_hosts = {
+        str(item).strip().lower().rstrip(".")
+        for item in (
+            image_cdn_hosts
+            if image_cdn_hosts is not None
+            else DEFAULT_IMAGE_CDN_HOSTS.get(profile, ())
         )
+        if str(item).strip()
+    }
+    if profile in MANJU_METADATA_IDS and host in cdn_hosts:
+        if profile in {"huangguoai", "crdj91", "aihuangdou"}:
+            return bool(
+                re.match(
+                    r"^/upload_01/(?:upload|xiao)/\d{8}/[^/]+\.(?:jpe?g|png|webp)$",
+                    path,
+                    re.I,
+                )
+            )
+        if profile == "huangguodrama":
+            return path.startswith("/drama-library/covers/")
+        if profile == "javday-manju":
+            return path.startswith("/upload/")
     return bool(
         profile in {"avbase", "fc2db"}
         and host == base_host

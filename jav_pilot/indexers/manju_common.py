@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urljoin
+from collections.abc import Sequence
+from urllib.parse import urljoin, urlsplit
+
+from jav_pilot.config.source_catalog import DEFAULT_MANJU_PIC_CDN_HOSTS
 
 _EP_SUFFIX_RE = re.compile(
     r"(?i)[\s._\-]*(?:第?\d{1,4}\s*集|e(?:p(?:isode)?)?\s*\d{1,4}|s\d{1,2}e\d{1,4}|全\d{1,4}集)$"
@@ -109,38 +112,67 @@ def absolute_url(base: str, url: object) -> str:
     return urljoin(base.rstrip("/") + "/", value.lstrip("/"))
 
 
-_MANJU_CDN_COVER_HOSTS = ("pic.elcvgx.com", "pic.qnlycc.cn")
-_MANJU_CDN_COVER_RE = re.compile(
-    r"https://pic\.(?:elcvgx\.com|qnlycc\.cn)/upload_01/(?:upload|xiao)/\d{8}/[^\"'\\\s<>]+\.(?:jpe?g|png|webp)(?:\?[^\"'\\\s<>]*)?",
+_CDN_COVER_URL_RE = re.compile(
+    r"https://([^/\"'\\\s<>]+)/upload_01/(?:upload|xiao)/\d{8}/[^\"'\\\s<>]+\.(?:jpe?g|png|webp)(?:\?[^\"'\\\s<>]*)?",
     re.I,
 )
 _CARD_DATA_SRC_RE = re.compile(
-    r'data-src="(https://pic\.(?:elcvgx\.com|qnlycc\.cn)/upload_01/[^"]+\.(?:jpe?g|png|webp)(?:\?[^"]*)?)"',
+    r'data-src="(https://[^"]+/upload_01/[^"]+\.(?:jpe?g|png|webp)(?:\?[^"]*)?)"',
     re.I,
 )
 
 
-def card_lazy_cover(html_chunk: object) -> str:
+def _cdn_host_list(hosts: Sequence[str] | None) -> tuple[str, ...]:
+    if hosts is None:
+        return DEFAULT_MANJU_PIC_CDN_HOSTS
+    return tuple(
+        dict.fromkeys(
+            str(item).strip().lower().rstrip(".")
+            for item in hosts
+            if str(item).strip()
+        )
+    )
+
+
+def card_lazy_cover(
+    html_chunk: object, *, cdn_hosts: Sequence[str] | None = None
+) -> str:
     """Cover URL from search-card lazy-load data-src."""
     match = _CARD_DATA_SRC_RE.search(str(html_chunk or ""))
-    return match.group(1) if match else ""
+    if not match:
+        return ""
+    url = match.group(1)
+    host = (urlsplit(url).hostname or "").lower()
+    allowed = _cdn_host_list(cdn_hosts)
+    if allowed and host not in allowed:
+        return ""
+    return url
 
 
-def pick_manju_cover(*candidates: object, html: str = "") -> str:
-    """Prefer the signed manju CDN cover; og:image on expose.* is often empty."""
+def pick_manju_cover(
+    *candidates: object,
+    html: str = "",
+    cdn_hosts: Sequence[str] | None = None,
+) -> str:
+    """Prefer a signed CDN cover listed in ``cdn_hosts``; og:image is often empty."""
+    allowed = _cdn_host_list(cdn_hosts)
     ordered: list[str] = []
     for candidate in candidates:
         value = str(candidate or "").strip().replace("&#34;", "").replace("&quot;", "")
         if value:
             ordered.append(value)
-    lazy = card_lazy_cover(html)
+    lazy = card_lazy_cover(html, cdn_hosts=allowed)
     if lazy:
         ordered.insert(0, lazy)
-    ordered.extend(_MANJU_CDN_COVER_RE.findall(html or ""))
+    for match in _CDN_COVER_URL_RE.finditer(html or ""):
+        host = (match.group(1) or "").lower()
+        if not allowed or host in allowed:
+            ordered.append(match.group(0))
     preferred = ""
     fallback = ""
     for value in ordered:
-        if any(host in value for host in _MANJU_CDN_COVER_HOSTS) and not preferred:
+        host = (urlsplit(value).hostname or "").lower()
+        if allowed and host in allowed and not preferred:
             preferred = value
         elif value.startswith("http") and not fallback:
             fallback = value

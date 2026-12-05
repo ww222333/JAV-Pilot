@@ -108,6 +108,7 @@ class Crdj91Indexer(MetadataCatalogIndexer):
             absolute_url(self.base_url, meta(soup, "og:image")),
             self._cover_from_image_object(html),
             html=html,
+            cdn_hosts=self.image_cdn_hosts,
         )
         release = text(ld.get("release")) or self._release(html)
         episode_count = ld.get("episode_count")

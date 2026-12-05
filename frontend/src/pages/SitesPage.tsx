@@ -20,7 +20,15 @@ import {
   siteMatchesContentTypes,
   type ContentType,
 } from '../lib/contentTypes'
-import { METADATA_PROFILES, PROFILE_LABELS, SEARCH_CAPABILITIES, isTorznabProfile, profileCapabilities } from '../lib/sources'
+import {
+  DEFAULT_IMAGE_CDN_HOSTS,
+  METADATA_PROFILES,
+  PROFILE_LABELS,
+  SEARCH_CAPABILITIES,
+  isManjuMetadataProfile,
+  isTorznabProfile,
+  profileCapabilities,
+} from '../lib/sources'
 import '../styles/sites.css'
 import type {
   AppSettings,
@@ -1144,6 +1152,9 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
                 torznab: isTorznabProfile(parserProfile) ? torznab : undefined,
                 parser_rules_mode: 'inherit',
                 parser_rules: undefined,
+                image_cdn_hosts: isManjuMetadataProfile(parserProfile)
+                  ? (DEFAULT_IMAGE_CDN_HOSTS[parserProfile] ?? [])
+                  : undefined,
               })
             }}
             disabled={special}
@@ -1158,6 +1169,29 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
         <Field label={t('站点域名')} className="field-span-2">
           <input type="url" value={site.base_url} onChange={(event) => set('base_url', event.target.value)} maxLength={260} />
         </Field>
+        {isManjuMetadataProfile(site.parser_profile) ? (
+          <Field
+            label={t('封面 CDN 白名单')}
+            className="field-span-full"
+            hint={t('仅填主机名，逗号分隔；换 CDN 后在此追加即可，无需改代码')}
+          >
+            <input
+              value={(site.image_cdn_hosts ?? []).join(', ')}
+              onChange={(event) =>
+                set(
+                  'image_cdn_hosts',
+                  event.target.value
+                    .split(/[,\s]+/)
+                    .map((item) => item.trim().toLowerCase())
+                    .filter(Boolean),
+                )
+              }
+              placeholder="pic.qnlycc.cn, pic.elcvgx.com, pic.adjykj.com"
+              spellCheck={false}
+              maxLength={1024}
+            />
+          </Field>
+        ) : null}
         {supportsMetadataSearch && ruleBased ? (
           <Field label={t('搜索 URL 模板')} className="field-span-full">
             <textarea value={search.url_template} onChange={(event) => set('search', { url_template: event.target.value })} rows={3} spellCheck={false} maxLength={1024} />

@@ -21,6 +21,19 @@ MANJU_METADATA_IDS = frozenset(
 # Subset that also exposes online watch + web download via the shared playback API.
 MANJU_WEB_SITE_IDS = ("huangguoai", "aihuangdou", "crdj91")
 MANJU_WEB_SITE_ID_SET = frozenset(MANJU_WEB_SITE_IDS)
+# Cover CDN hosts (AES ciphertext on pic.*); editable per site as image_cdn_hosts.
+DEFAULT_MANJU_PIC_CDN_HOSTS = (
+    "pic.qnlycc.cn",
+    "pic.elcvgx.com",
+    "pic.adjykj.com",
+)
+DEFAULT_IMAGE_CDN_HOSTS: dict[str, tuple[str, ...]] = {
+    "huangguoai": DEFAULT_MANJU_PIC_CDN_HOSTS,
+    "crdj91": DEFAULT_MANJU_PIC_CDN_HOSTS,
+    "aihuangdou": DEFAULT_MANJU_PIC_CDN_HOSTS,
+    "javday-manju": ("img.javday.app",),
+    "huangguodrama": (),
+}
 TORRENT_CATALOG = {
     "sukebei": ("Sukebei", "https://sukebei.nyaa.si"),
     "tokyotoshokan": ("Tokyo Toshokan", "https://www.tokyotosho.se"),
@@ -63,7 +76,7 @@ def additional_sites() -> list[dict]:
                 "web_download",
                 "online_watch",
             ]
-        sites.append({
+        site = {
             "id": source_id, "name": name, "base_url": origin,
             "parser_profile": source_id, "enabled": False,
             "capabilities": capabilities,
@@ -72,7 +85,10 @@ def additional_sites() -> list[dict]:
                 else list(DEFAULT_CONTENT_TYPES)
             ),
             "search": {"url_template": "{base_url}/"}, "filters": [],
-        })
+        }
+        if source_id in MANJU_METADATA_IDS:
+            site["image_cdn_hosts"] = list(DEFAULT_IMAGE_CDN_HOSTS.get(source_id, ()))
+        sites.append(site)
     for source_id, (name, origin) in TORRENT_CATALOG.items():
         sites.append({
             "id": source_id, "name": name, "base_url": origin,

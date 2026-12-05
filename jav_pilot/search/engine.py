@@ -123,8 +123,13 @@ def default_indexers(settings: dict | None = None) -> dict[str, Indexer]:
                 source_id=site_id,
             )
         elif profile in _METADATA_INDEXERS:
+            image_cdn_hosts = site.get("image_cdn_hosts")
             registry[site_id] = _METADATA_INDEXERS[profile](
-                base_url=base_url, source_id=site_id,
+                base_url=base_url,
+                source_id=site_id,
+                image_cdn_hosts=(
+                    image_cdn_hosts if isinstance(image_cdn_hosts, list) else None
+                ),
             )
         elif profile == "torznab":
             # Official public Torznab only (byte-identical upstream module).

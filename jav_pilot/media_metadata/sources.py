@@ -118,6 +118,7 @@ class MetadataImageCandidate:
     kind: str
     url: str = field(repr=False)
     thumbnail_url: str | None = field(default=None, repr=False)
+    image_cdn_hosts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1295,10 +1296,18 @@ def _snapshot_from_native_result(
     metadata = result.metadata
     details = result.details
     canonical_code = canonical_catalog_code(result.code, max_length=40)
+    cdn_hosts = tuple(indexer.image_cdn_hosts)
     images = tuple(
-        MetadataImageCandidate(source_id=source_id, parser_profile=profile,
-                               base_url=indexer.base_url, detail_url=result.url or "",
-                               kind=image.kind, url=image.url, thumbnail_url=image.thumbnail_url)
+        MetadataImageCandidate(
+            source_id=source_id,
+            parser_profile=profile,
+            base_url=indexer.base_url,
+            detail_url=result.url or "",
+            kind=image.kind,
+            url=image.url,
+            thumbnail_url=image.thumbnail_url,
+            image_cdn_hosts=cdn_hosts,
+        )
         for image in _result_metadata_images(metadata)
     )
     return _SourceMetadata(

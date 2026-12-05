@@ -14,6 +14,8 @@ API 与界面同源。启用认证时，受保护接口需要已登录的签名 
 
 Torznab 来源配置位于站点的 `torznab` 字段，含 `endpoint`、`pinned_addresses`、`categories` 和仅写入的 `api_key`。读取、校验和保存响应只返回 `api_key_configured`；更新时省略 `api_key` 保留已有密钥，显式空字符串清除。`endpoint` 不接受密钥或查询参数，可以使用内网服务名；`pinned_addresses` 可选，填写后只连接这些地址。配置出现未识别字段时拒绝覆盖原文件。
 
+漫剧解析器（`huangguoai` / `huangguodrama` / `crdj91` / `aihuangdou` / `javday-manju`）另有可选字段 `image_cdn_hosts`：主机名列表，控制封面 CDN 允许与解密；站点页可编辑，换 CDN 时追加即可。
+
 来源能力区分 `metadata_search`、`metadata_detail`、`torrent_search` 与 `resource_search`；详情能力不等于关键词发现，资源发现也不授权下载。来源记录的 `field_sources`、`detail_provider`、`detail_identity_verified` 表示字段出处和身份校验；磁链引用的 `reported_seeders`、`reported_leechers`、`reported_at` 是索引观察值，不代表 qB 实时探种结果。元数据审校的重新抓取受站点启用状态和字段能力约束。
 
 ## 接口索引

@@ -82,6 +82,11 @@ def test_pick_exact_title_rejects_near_miss_and_prefers_duanju() -> None:
             "",
             "pic.qnlycc.cn",
         ),
+        (
+            ("https://expose.eisees.com/upload_01/upload/20260828/a.jpg?auth=1",),
+            'data-src="https://pic.adjykj.com/upload_01/upload/20260826/2026082616421641785.jpg?auth_key=1"',
+            "pic.adjykj.com",
+        ),
         (("",), "", ""),
     ],
 )
@@ -104,6 +109,11 @@ def test_pick_manju_cover_prefers_qnlycc(
             True,
         ),
         (
+            "huangguoai",
+            "https://pic.adjykj.com/upload_01/upload/20260826/2026082616421641785.jpg?auth_key=1",
+            True,
+        ),
+        (
             "crdj91",
             "https://pic.qnlycc.cn/upload_01/upload/20260828/2026082822310854728.jpg?auth_key=1",
             True,
@@ -122,3 +132,26 @@ def test_pick_manju_cover_prefers_qnlycc(
 )
 def test_manju_cdn_image_allowlist(profile: str, url: str, ok: bool) -> None:
     assert image_url_allowed(profile, url, "https://huangguoai.com") is ok
+
+
+def test_manju_cdn_image_allowlist_respects_custom_hosts() -> None:
+    url = "https://pic.newcdn.example/upload_01/upload/20260826/a.jpg?auth_key=1"
+    assert image_url_allowed("huangguoai", url, "https://huangguoai.com") is False
+    assert (
+        image_url_allowed(
+            "huangguoai",
+            url,
+            "https://huangguoai.com",
+            image_cdn_hosts=["pic.newcdn.example"],
+        )
+        is True
+    )
+
+
+def test_pick_manju_cover_uses_custom_cdn_hosts() -> None:
+    cover = pick_manju_cover(
+        "https://expose.eisees.com/a.jpg",
+        html='data-src="https://pic.newcdn.example/upload_01/upload/20260826/a.jpg?auth_key=1"',
+        cdn_hosts=["pic.newcdn.example"],
+    )
+    assert "pic.newcdn.example" in cover

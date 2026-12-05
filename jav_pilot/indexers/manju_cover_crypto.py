@@ -7,6 +7,13 @@ stdlib AES only when the package is unavailable.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
+# Fallback when caller omits hosts (tests / ranking without a site row).
+_DEFAULT_MANJU_CDN_HOSTS = frozenset(
+    {"pic.qnlycc.cn", "pic.elcvgx.com", "pic.adjykj.com"}
+)
+
 _S = bytes(
     int(x, 16)
     for x in """
@@ -35,11 +42,13 @@ _RCON = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
 _MEDIA_KEY = b"f5d965df75336270"
 _MEDIA_IV = b"97b60394abc2fbe1"
 
-_MANJU_CDN_HOSTS = frozenset({"pic.qnlycc.cn", "pic.elcvgx.com"})
-
-
-def is_manju_cdn_host(host: object) -> bool:
-    return str(host or "").strip().lower() in _MANJU_CDN_HOSTS
+def is_manju_cdn_host(host: object, hosts: Iterable[str] | None = None) -> bool:
+    allowed = (
+        frozenset(str(item).strip().lower() for item in hosts if str(item).strip())
+        if hosts is not None
+        else _DEFAULT_MANJU_CDN_HOSTS
+    )
+    return str(host or "").strip().lower() in allowed
 
 
 def looks_like_image(payload: bytes) -> bool:
@@ -175,11 +184,16 @@ def decrypt_cover(ciphertext: bytes, *, key: bytes = _MEDIA_KEY, iv: bytes = _ME
         return plain_b
 
 
-def maybe_decrypt_manju_cover(payload: bytes, *, host: object = "") -> tuple[bytes, str] | None:
+def maybe_decrypt_manju_cover(
+    payload: bytes,
+    *,
+    host: object = "",
+    hosts: Iterable[str] | None = None,
+) -> tuple[bytes, str] | None:
     """Return decrypted (body, content_type) when payload is manju CDN ciphertext."""
     if looks_like_image(payload):
         return payload, image_content_type(payload)
-    if host and not is_manju_cdn_host(host):
+    if host and not is_manju_cdn_host(host, hosts):
         return None
     try:
         plain = decrypt_cover(payload)

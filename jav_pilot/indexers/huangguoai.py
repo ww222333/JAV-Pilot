@@ -56,7 +56,9 @@ class HuangguoaiIndexer(MetadataCatalogIndexer):
             if not title:
                 continue
             target = f"{self.base_url}/video/{site_id}/"
-            cover = pick_manju_cover(hit.get("cover"))
+            cover = pick_manju_cover(
+                hit.get("cover"), cdn_hosts=self.image_cdn_hosts
+            )
             result = metadata_result(
                 source_id=self.source_id,
                 provider=self.name,
@@ -106,7 +108,11 @@ class HuangguoaiIndexer(MetadataCatalogIndexer):
         if episode_count > 0:
             note = f"全{episode_count}集" if detail.get("is_finished") else f"更新至{episode_count}集"
             plot = f"{note}。{plot}" if plot else note
-        cover = pick_manju_cover(detail.get("cover"), result.metadata.get("cover"))
+        cover = pick_manju_cover(
+            detail.get("cover"),
+            result.metadata.get("cover"),
+            cdn_hosts=self.image_cdn_hosts,
+        )
         details = SourceDetails(
             title=title,
             release_date=release_date(detail.get("created_at")),

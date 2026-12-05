@@ -483,7 +483,12 @@ def _validate_image_url(
     elif policy.profile == "fc2":
         _validate_fc2_path(parsed, path, policy)
     elif policy.profile in METADATA_CATALOG:
-        if not image_url_allowed(policy.profile, value, candidate.base_url):
+        if not image_url_allowed(
+            policy.profile,
+            value,
+            candidate.base_url,
+            image_cdn_hosts=candidate.image_cdn_hosts or None,
+        ):
             raise MetadataImageError("metadata image path is invalid")
     else:
         raise MetadataImageError("metadata image source profile is invalid")

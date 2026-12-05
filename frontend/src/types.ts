@@ -102,6 +102,8 @@ export interface SiteSettings {
   parser_profile: 'javbus' | 'javdb' | string
   /** Content types this site serves: jav / domestic / tv. */
   content_types?: Array<'jav' | 'domestic' | 'tv'>
+  /** Manju cover CDN hostnames allowed for this parser (no scheme). */
+  image_cdn_hosts?: string[]
   search?: {
     url_template: string
   }
