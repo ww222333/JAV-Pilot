@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from http import HTTPStatus
 
 from ...config.app_config import AppConfig
@@ -29,6 +30,10 @@ from ...torrent.magnet_selection import (
     MagnetSelectionNotFoundError,
 )
 from ...torrent.organizer import preview_organizer
+from ...torrent.organizer_history import (
+    OrganizerHistoryError,
+    organizer_history_store,
+)
 from ...torrent.pt_import import PtImportError
 from ...torrent.pt_lane import PT_LANES, filter_tasks_for_lane
 from ...torrent.qbittorrent import (
@@ -547,3 +552,50 @@ class DownloadRoutes(CommonErrorResponses):
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
         self._send_json({"ok": True, **preview})
+
+    def _handle_organizer_history_get(self, query_string: str) -> None:
+        try:
+            params = query_params(query_string)
+            if set(params) - {"limit", "offset", "status"}:
+                raise QueryError("organizer history query is invalid")
+            limit = strict_int_param(params, "limit", 50)
+            offset = strict_int_param(params, "offset", 0)
+            status = single_param(params, "status") or None
+            payload = organizer_history_store().list(
+                limit=limit,
+                offset=offset,
+                status=status,
+            )
+        except (QueryError, OrganizerHistoryError, ValueError) as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        except (OSError, sqlite3.Error):
+            self._send_json(
+                {"ok": False, "error": "organizer history is unavailable"},
+                HTTPStatus.SERVICE_UNAVAILABLE,
+            )
+            return
+        self._send_json({"ok": True, **payload})
+
+    def _handle_organizer_history_action(self) -> None:
+        try:
+            payload = self._read_json_body(8 * 1024)
+            action = str(payload.get("action") or "").strip().lower()
+            store = organizer_history_store()
+            if action == "clear" and set(payload) == {"action"}:
+                result: dict[str, object] = {"cleared": store.clear()}
+            elif action == "delete" and set(payload) == {"action", "id"}:
+                record_id = int(payload.get("id"))
+                result = {"removed": 1 if store.delete(record_id) else 0}
+            else:
+                raise ValueError("organizer history action is invalid")
+        except (TypeError, ValueError, OrganizerHistoryError) as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        except (OSError, sqlite3.Error):
+            self._send_json(
+                {"ok": False, "error": "organizer history is unavailable"},
+                HTTPStatus.SERVICE_UNAVAILABLE,
+            )
+            return
+        self._send_json({"ok": True, **result})

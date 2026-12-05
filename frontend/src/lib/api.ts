@@ -17,6 +17,7 @@ import type {
   DownloadReplacementPayload,
   DownloadReplacementSourceKind,
   FailedDownloadArchivePayload,
+  OrganizerHistoryPayload,
   FailedDownloadDispositionPayload,
   FailedDownloadDispositionPreviewPayload,
   DownloadRequest,
@@ -1030,6 +1031,16 @@ export const api = {
       '/api/organizer/preview',
       { method: 'POST', body: JSON.stringify(payload) },
     ),
+  organizerHistory: (limit = 50, offset = 0, status?: 'success' | 'failed' | '') => {
+    const search = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+    if (status) search.set('status', status)
+    return requestJson<OrganizerHistoryPayload>(`/api/organizer/history?${search.toString()}`)
+  },
+  organizerHistoryAction: (payload: { action: 'clear' } | { action: 'delete'; id: number }) =>
+    requestJson<{ ok: boolean; cleared?: number; removed?: number }>('/api/organizer/history/action', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   work: async (workId: string, routeParams?: URLSearchParams, signal?: AbortSignal, onUpdate?: (work: WorkResult) => void) => {
     const params = new URLSearchParams({ work_id: workId })
     routeParams?.forEach((value, key) => {

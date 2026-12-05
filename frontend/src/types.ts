@@ -984,6 +984,35 @@ export interface FailedDownloadArchivePayload {
   has_more: boolean
 }
 
+export type OrganizerTransferStatus = 'success' | 'failed'
+export type OrganizerTransferChannel = 'qb' | 'web'
+
+export interface OrganizerTransferItem {
+  id: number
+  title: string
+  code: string
+  channel: OrganizerTransferChannel | string
+  info_hash: string
+  job_id: string
+  source_path: string
+  target_path: string
+  transfer_mode: OrganizerTransferMode | string
+  size_bytes: number
+  status: OrganizerTransferStatus | string
+  error: string
+  rule_id: string
+  created_at: number
+}
+
+export interface OrganizerHistoryPayload {
+  ok: boolean
+  items: OrganizerTransferItem[]
+  count: number
+  offset: number
+  limit: number
+  has_more: boolean
+}
+
 export interface FailedDownloadDispositionPreviewPayload {
   ok: boolean
   snapshot_token: string

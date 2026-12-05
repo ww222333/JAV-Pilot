@@ -49,3 +49,133 @@
 .organizer-preview[open] > summary > svg {
   transform: rotate(180deg);
 }
+
+.organizer-history-section {
+  margin-top: 18px;
+  display: grid;
+  gap: 10px;
+}
+
+.organizer-history-section > .section-toolbar {
+  padding-inline: 0;
+}
+
+.organizer-history-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.organizer-history-table {
+  overflow: hidden;
+}
+
+.organizer-history-table-head,
+.organizer-history-row {
+  display: grid;
+  grid-template-columns:
+    minmax(140px, 0.85fr)
+    minmax(220px, 1.4fr)
+    minmax(88px, 0.45fr)
+    minmax(72px, 0.35fr)
+    minmax(96px, 0.45fr)
+    minmax(96px, 0.5fr)
+    minmax(88px, auto);
+  align-items: start;
+  gap: 12px;
+}
+
+.organizer-history-table-head {
+  min-height: 36px;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--muted);
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.organizer-history-row {
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 12px;
+}
+
+.organizer-history-row:last-child {
+  border-bottom: 0;
+}
+
+.organizer-history-row:hover,
+.organizer-history-row.is-confirming {
+  background: var(--surface-raised);
+}
+
+.organizer-history-name-cell,
+.organizer-history-path-cell,
+.organizer-history-status-cell {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.organizer-history-name-cell > strong,
+.organizer-history-path-cell > strong {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.organizer-history-name-cell > span,
+.organizer-history-path-cell > span,
+.organizer-history-status-cell > span:not(.status-badge),
+.organizer-history-channel,
+.organizer-history-time-cell,
+.organizer-history-size-cell {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.organizer-history-path-cell > span,
+.organizer-history-path-cell > strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.organizer-history-mode-cell,
+.organizer-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+@media (max-width: 1100px) {
+  .organizer-history-table-head {
+    display: none;
+  }
+
+  .organizer-history-row {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) auto;
+  }
+
+  .organizer-history-path-cell {
+    grid-column: 1 / -1;
+  }
+
+  .organizer-history-mode-cell,
+  .organizer-history-size-cell,
+  .organizer-history-time-cell,
+  .organizer-history-status-cell {
+    grid-column: auto;
+  }
+
+  .organizer-history-actions {
+    justify-content: flex-end;
+  }
+}

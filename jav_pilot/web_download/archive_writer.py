@@ -19,11 +19,12 @@ from ..library.transfer import (
     same_filesystem,
     transfer_file,
 )
+from ..torrent.organizer_history import record_organizer_transfer
 from .artifacts import replacement_artifact_name
 from .variant import DEFAULT_WEB_DOWNLOAD_VARIANT, normalize_web_download_variant
 from ..core.storage import fsync_directory
 from .worker_common import COPY_CHUNK_BYTES, VIDEO_SUFFIXES, raise_if_cancelled
-from .worker_errors import WebDownloadWorkerError
+from .worker_errors import WebDownloadWorkerCancelled, WebDownloadWorkerError
 from .worker_files import (
     create_child_directory,
     path_is_linklike,
@@ -262,8 +263,32 @@ def archive_video(
                 # The verified new target is durable; retain the old file as a
                 # recoverable backup rather than turning success into data loss.
                 pass
+        record_organizer_transfer(
+            channel="web",
+            status="success",
+            title=str(code or "").strip(),
+            code=str(code or "").strip(),
+            job_id=str(job_id or "").strip(),
+            source_path=str(source),
+            target_path=str(target),
+            transfer_mode=mode,
+            size_bytes=int(total),
+        )
         return target
-    except BaseException:
+    except BaseException as exc:
+        if not isinstance(exc, (WebDownloadWorkerCancelled, KeyboardInterrupt, SystemExit)):
+            record_organizer_transfer(
+                channel="web",
+                status="failed",
+                title=str(code or "").strip(),
+                code=str(code or "").strip(),
+                job_id=str(job_id or "").strip(),
+                source_path=str(source),
+                target_path=str(target),
+                transfer_mode=mode,
+                size_bytes=int(total),
+                error=str(exc),
+            )
         if temporary.exists() and temporary.is_file() and not temporary.is_symlink():
             temporary.unlink()
         if (

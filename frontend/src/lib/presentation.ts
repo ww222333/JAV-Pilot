@@ -151,6 +151,7 @@ const SERVICE_MESSAGE_LABELS: Array<[RegExp, string]> = [
   [/^organizer rule .+: download save path must be the configured qBittorrent staging path or one of its child directories$/i, t('该规则的下载目录须为对应媒体库下载暂存目录或其子目录')],
   [/^organizer rule .+: qBittorrent path must be an absolute POSIX container path$/i, t('整理规则路径须为以 / 开头的容器绝对路径')],
   [/^organizer rule .+/i, t('整理规则配置无效，请检查下载/目标目录与分类')],
+  [/^organizer history (?:is unavailable|query is invalid|action is invalid|channel is invalid|status is invalid|transfer mode is invalid|record was not found)$/i, t('整理记录不可用或请求无效')],
   [/^media library (?:id|category) (?:is invalid|must be unique|was not found|is required)/i, t('媒体库 ID 或分类无效；分类必填且不能重复')],
   [/^library (?:mount root|browse path)/i, t('无法浏览该挂载目录，请检查 compose 挂载与路径')],
   [/^Torznab cross-origin redirect was rejected$/i, t('Jackett 下载跳转到外部地址被拦截；若索引器开启了跳转下载，请改为代理下载或更新到最新 PT 版')],

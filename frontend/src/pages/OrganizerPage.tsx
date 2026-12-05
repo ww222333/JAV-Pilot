@@ -9,7 +9,9 @@ import { useSettingsDraft } from '../lib/settingsDraft'
 import { useToast } from '../components/ToastProvider'
 import { Button, EmptyState, Field, IconButton, InlineNotice, PageHeader, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
 import { api } from '../lib/api'
+import { OrganizerHistoryView } from './OrganizerHistoryView'
 import '../styles/organizer.css'
+import '../styles/downloadLayout.css'
 import { splitTerms } from '../lib/format'
 import { moveOrganizerRule, summarizeRule } from '../lib/organizer'
 import { useQbLibraries } from '../lib/qbLibraries'
@@ -436,6 +438,16 @@ export function OrganizerPage() {
           {advancedApplying ? t('校验中') : t('应用到草稿')}
         </Button>
       </details>
+
+      <section className="organizer-history-section" aria-labelledby="organizer-history-heading">
+        <div className="section-toolbar">
+          <div>
+            <h2 id="organizer-history-heading">{t('整理记录')}</h2>
+            <span>{t('入库成功或失败后会出现在这里；仅记录本功能上线后的新事件。')}</span>
+          </div>
+        </div>
+        <OrganizerHistoryView />
+      </section>
     </div>
   )
 }

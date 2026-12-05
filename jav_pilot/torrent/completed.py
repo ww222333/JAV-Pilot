@@ -40,6 +40,7 @@ from ..config.qb_paths import (
     validate_qb_library_mapping,
     validate_qb_roots,
 )
+from .organizer_history import record_organizer_transfer
 
 
 LOGGER = logging.getLogger(__name__)
@@ -281,12 +282,18 @@ def _organize_completed_downloads_one(
         if not _path_under_any(listed_save_path, allowed_roots):
             skipped += 1
             continue
+        snapshot: dict[str, object] = task
+        prepared: _PreparationResult | None = None
+        target_location: PurePosixPath | None = None
+        transfer_mode: TransferMode | str = ""
+        rule_id = ""
         try:
-            snapshot = client.torrent_snapshot(info_hash)
-            if snapshot is None:
+            live = client.torrent_snapshot(info_hash)
+            if live is None:
                 raise CompletedDownloadError(
                     "qBittorrent task is temporarily unavailable"
                 )
+            snapshot = live
             if str(snapshot.get("category") or "") != category or not _task_settled(
                 snapshot
             ):
@@ -300,7 +307,9 @@ def _organize_completed_downloads_one(
                 continue
             controlled_root = _controlling_root(current, allowed_roots) or staging
             in_library = is_at_or_below(current, library)
-            rule_actions = _rematch_organizer_actions(snapshot, organizer_settings)
+            rule_id, rule_actions = _rematch_organizer_actions(
+                snapshot, organizer_settings
+            )
             transfer_mode = _rule_transfer_mode(rule_actions)
             archive_library = _rule_archive_library(rule_actions, library)
             resolve_path = (
@@ -336,6 +345,10 @@ def _organize_completed_downloads_one(
                     or "qBittorrent file organization state has not settled"
                 )
             target_location = _archive_qb_location(archive_library, prepared)
+            source_path = str(snapshot.get("content_path") or current.as_posix())
+            title = str(snapshot.get("name") or "").strip()
+            code = str(prepared.archive_code or "").strip()
+            size_bytes = _organizer_size_bytes(prepared)
             if transfer_mode == "move":
                 if is_at_or_below(current, archive_library) and current == target_location:
                     if reviewed_hashes is not None and prepared.reviewed:
@@ -365,6 +378,18 @@ def _organize_completed_downloads_one(
                     transfer_mode,
                 )
             moved.append(info_hash)
+            record_organizer_transfer(
+                channel="qb",
+                status="success",
+                title=title,
+                code=code,
+                info_hash=info_hash,
+                source_path=source_path,
+                target_path=target_location.as_posix(),
+                transfer_mode=transfer_mode,
+                size_bytes=size_bytes,
+                rule_id=rule_id,
+            )
         except (
             DownloaderError,
             CompletedDownloadError,
@@ -372,7 +397,25 @@ def _organize_completed_downloads_one(
             TransferError,
             OSError,
         ) as exc:
-            failed[info_hash or "<missing-hash>"] = _safe_organizer_error(exc)
+            error = _safe_organizer_error(exc)
+            failed[info_hash or "<missing-hash>"] = error
+            record_organizer_transfer(
+                channel="qb",
+                status="failed",
+                title=str(snapshot.get("name") or "").strip(),
+                code=str(prepared.archive_code if prepared is not None else "").strip(),
+                info_hash=info_hash or "",
+                source_path=str(
+                    snapshot.get("content_path") or snapshot.get("save_path") or ""
+                ),
+                target_path=(
+                    target_location.as_posix() if target_location is not None else ""
+                ),
+                transfer_mode=str(transfer_mode or ""),
+                size_bytes=_organizer_size_bytes(prepared),
+                error=error,
+                rule_id=rule_id,
+            )
 
     return RelocationResult(
         moved=tuple(moved),
@@ -955,7 +998,7 @@ def _controlling_root(
 def _rematch_organizer_actions(
     snapshot: dict[str, object],
     settings: dict[str, object],
-) -> dict[str, object]:
+) -> tuple[str, dict[str, object]]:
     from .organizer import classify_download
     from .qbittorrent import AddDownloadRequest
 
@@ -976,7 +1019,17 @@ def _rematch_organizer_actions(
     )
     rule = classify_download(request, settings)
     actions = rule.get("actions", {}) if isinstance(rule, dict) else {}
-    return actions if isinstance(actions, dict) else {}
+    rule_id = str(rule.get("id") or "").strip() if isinstance(rule, dict) else ""
+    return rule_id, actions if isinstance(actions, dict) else {}
+
+
+def _organizer_size_bytes(prepared: _PreparationResult | None) -> int:
+    if prepared is None or prepared.guard is None:
+        return 0
+    total = 0
+    for tracked in prepared.guard.files:
+        total += max(0, int(tracked.size or 0))
+    return total
 
 
 def _rule_transfer_mode(actions: dict[str, object]) -> TransferMode:
