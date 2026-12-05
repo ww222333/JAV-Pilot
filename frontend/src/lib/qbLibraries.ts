@@ -28,6 +28,7 @@ export function useQbLibraries() {
     loading: runtime.isLoading,
     multiple: libraries.length > 1,
     primaryId: libraries[0]?.id || 'jav',
+    mountRoot: qb?.library_mount_root || '',
   }
 }
 

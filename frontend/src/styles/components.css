@@ -284,6 +284,12 @@
   font-weight: 650;
 }
 
+.field-required {
+  margin-inline-start: 2px;
+  color: var(--danger);
+  font-weight: 700;
+}
+
 .field-hint,
 .field-error {
   font-size: 12px;

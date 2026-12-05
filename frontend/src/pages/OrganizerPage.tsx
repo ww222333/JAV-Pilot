@@ -12,7 +12,9 @@ import { api } from '../lib/api'
 import '../styles/organizer.css'
 import { splitTerms } from '../lib/format'
 import { moveOrganizerRule, summarizeRule } from '../lib/organizer'
-import type { AppSettings, OrganizerRule, OrganizerTransferMode } from '../types'
+import { useQbLibraries } from '../lib/qbLibraries'
+import { LibraryPathPickerButton } from '../components/LibraryPathPicker'
+import type { AppSettings, OrganizerRule, OrganizerTransferMode, QbLibraryProfile } from '../types'
 import { t } from '../lib/i18n'
 
 const TRANSFER_MODE_OPTIONS: ReadonlyArray<{ value: OrganizerTransferMode; label: string }> = [
@@ -23,6 +25,87 @@ const TRANSFER_MODE_OPTIONS: ReadonlyArray<{ value: OrganizerTransferMode; label
 
 function transferMode(value: string | undefined, fallback: OrganizerTransferMode): OrganizerTransferMode {
   return value === 'hardlink' || value === 'move' || value === 'copy' ? value : fallback
+}
+
+function isAbsoluteContainerPath(value: string): boolean {
+  const text = value.trim()
+  return Boolean(text)
+    && text.startsWith('/')
+    && !text.startsWith('//')
+    && text !== '/'
+    && !text.includes('\\')
+    && !text.split('/').includes('..')
+}
+
+function pathOptions(
+  libraries: readonly QbLibraryProfile[],
+  kind: 'download' | 'target',
+  current: string,
+): Array<{ value: string; label: string }> {
+  const seen = new Set<string>()
+  const options: Array<{ value: string; label: string }> = []
+  const push = (path: string, label: string) => {
+    const value = path.trim()
+    if (!value || seen.has(value)) return
+    seen.add(value)
+    options.push({ value, label })
+  }
+  for (const library of libraries) {
+    const name = library.name.trim() || library.id
+    if (kind === 'download') {
+      push(library.save_path, t('{name} · 下载 {path}', { name, path: library.save_path }))
+    } else {
+      push(
+        library.app_library_path,
+        t('{name} · 媒体库 {path}', { name, path: library.app_library_path }),
+      )
+      if (library.web_download_path?.trim()) {
+        push(
+          library.web_download_path,
+          t('{name} · Web {path}', { name, path: library.web_download_path }),
+        )
+      }
+      if (library.library_path?.trim() && library.library_path !== library.app_library_path) {
+        push(
+          library.library_path,
+          t('{name} · qB {path}', { name, path: library.library_path }),
+        )
+      }
+    }
+  }
+  const leftover = current.trim()
+  if (leftover && !seen.has(leftover)) {
+    options.unshift({ value: leftover, label: t('当前 {path}', { path: leftover }) })
+  }
+  return options
+}
+
+function validateOrganizerDraft(settings: AppSettings): string | null {
+  const rules = settings.organizer?.rules ?? []
+  for (const [index, rule] of rules.entries()) {
+    const label = rule.name.trim() || t('第 {n} 条规则', { n: index + 1 })
+    if (!rule.name.trim()) {
+      return t('{label}：规则名称为必填', { label })
+    }
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(rule.id.trim())) {
+      return t('{label}：规则 ID 必填，且只能用小写字母、数字、下划线或连字符', { label })
+    }
+    for (const [field, path] of [
+      [t('下载目录'), rule.actions.save_path || ''],
+      [t('目标目录'), rule.actions.target_path || ''],
+    ] as const) {
+      const text = path.trim()
+      if (!text) continue
+      if (!isAbsoluteContainerPath(text)) {
+        return t('{label}：{field}须选择容器内目录', { label, field })
+      }
+    }
+  }
+  const ids = rules.map((rule) => rule.id.trim().toLowerCase()).filter(Boolean)
+  if (new Set(ids).size !== ids.length) {
+    return t('规则 ID 不能重复')
+  }
+  return null
 }
 
 function newRule(index: number): OrganizerRule {
@@ -51,6 +134,7 @@ function newRule(index: number): OrganizerRule {
 export function OrganizerPage() {
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { libraries, mountRoot } = useQbLibraries()
   const { settings, draft, setDraft, loadedRevision, editRevision, acceptSaved, reloadSaved } = useSettingsDraft()
   const [advancedText, setAdvancedText] = useState('')
   const [advancedDirty, setAdvancedDirty] = useState(false)
@@ -216,7 +300,22 @@ export function OrganizerPage() {
         actions={
           <>
             <StatusBadge tone={draft.organizer.enabled ? 'success' : 'warning'}>{t('{enabledCount} 条规则启用', { enabledCount })}</StatusBadge>
-            <Button variant="primary" onClick={() => save.mutate({ value: structuredClone(draft), expectedRevision: loadedRevision, revision: editRevision.current })} disabled={save.isPending}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const error = validateOrganizerDraft(draft)
+                if (error) {
+                  toast.push(error, 'error')
+                  return
+                }
+                save.mutate({
+                  value: structuredClone(draft),
+                  expectedRevision: loadedRevision,
+                  revision: editRevision.current,
+                })
+              }}
+              disabled={save.isPending}
+            >
               <Save aria-hidden="true" />
               {save.isPending ? t('保存中') : t('保存规则')}
             </Button>
@@ -234,7 +333,7 @@ export function OrganizerPage() {
       <InlineNotice tone="info">
         <strong>{t('整理做什么')}</strong>
         <span>
-          {t('通过搜索页加入 qBittorrent 的作品会按命中规则写入下载目录，完成后按该规则的目标目录与入库方式落盘并补全元数据。大多数情况下只需打开“启用自动整理”；要按标题或磁链分流到不同目录时再添加规则。规则按优先级匹配，第一条命中的生效；路径留空则使用设置页对应根目录。')}
+          {t('通过搜索页加入 qBittorrent 的作品会按命中规则写入下载目录，完成后按该规则的目标目录与入库方式落盘并补全元数据。默认规则只需选目录与入库方式；标题/磁链等匹配条件在高级设置里。目录从设置页媒体库中选择（目标目录还可浏览挂载根）；留空则用设置页根目录。')}
         </span>
       </InlineNotice>
       </AdaptiveDisclosure>
@@ -298,6 +397,8 @@ export function OrganizerPage() {
               index={index}
               count={rules.length}
               siteOptions={draft.sites}
+              libraries={libraries}
+              mountRoot={mountRoot}
               initiallyExpanded={!savedRuleIds.has(rule.id)}
               onChange={(next) => updateRule(index, next)}
               onMove={(direction) => moveRule(index, direction)}
@@ -388,6 +489,8 @@ function RuleEditor({
   index,
   count,
   siteOptions,
+  libraries,
+  mountRoot,
   initiallyExpanded,
   onChange,
   onMove,
@@ -397,6 +500,8 @@ function RuleEditor({
   index: number
   count: number
   siteOptions: AppSettings['sites']
+  libraries: readonly QbLibraryProfile[]
+  mountRoot: string
   initiallyExpanded: boolean
   onChange: (rule: OrganizerRule) => void
   onMove: (direction: -1 | 1) => void
@@ -411,13 +516,27 @@ function RuleEditor({
   const accessibleRuleName = t('{value}（第 {value2} 条）', { value: rule.name.trim() || t('未命名规则'), value2: index + 1 })
   // Saved rules collapse to one summary line; new rules open for editing.
   const [expanded, setExpanded] = useState(initiallyExpanded)
+  const downloadOptions = pathOptions(libraries, 'download', rule.actions.save_path)
+  const targetOptions = pathOptions(libraries, 'target', rule.actions.target_path ?? '')
 
   return (
     <article className={`rule-item ${rule.enabled ? '' : 'disabled'}`}>
       <header className="rule-item-header">
         <Toggle label={t('启用')} aria-label={t('启用规则 {accessibleRuleName}', { accessibleRuleName })} checked={rule.enabled} onChange={(event) => set('enabled', event.target.checked)} />
         <div className="rule-title-input">
-          <input aria-label={t('规则名称：{accessibleRuleName}', { accessibleRuleName })} value={rule.name} onChange={(event) => set('name', event.target.value)} maxLength={100} />
+          <label className="rule-name-field">
+            <span className="field-label">
+              {t('规则名称')}
+              <span className="field-required" aria-hidden="true">*</span>
+            </span>
+            <input
+              aria-label={t('规则名称：{accessibleRuleName}', { accessibleRuleName })}
+              value={rule.name}
+              onChange={(event) => set('name', event.target.value)}
+              maxLength={100}
+              required
+            />
+          </label>
           <span>{summarizeRule(rule)}</span>
         </div>
         <div className="rule-order-actions">
@@ -437,42 +556,48 @@ function RuleEditor({
       </header>
 
       {expanded ? <>
-      <section className="rule-section">
-        <div className="rule-section-heading">
-          <h3>{t('匹配哪些作品')}</h3>
-          <span>{t('留空表示不限制；多个关键词用逗号分隔，命中任意一个即可')}</span>
-        </div>
-        <div className="rule-form-grid rule-match-grid">
-          <Field label={t('标题包含')}>
-            <TermsInput value={titleTerms} onChange={(value) => setMatch('title_contains', value)} />
-          </Field>
-          <Field label={t('磁链名称包含')}>
-            <TermsInput value={magnetTerms} onChange={(value) => setMatch('magnet_name_contains', value)} />
-          </Field>
-        </div>
-      </section>
-
       <section className="rule-section rule-destination-section">
         <div className="rule-section-heading">
           <h3>{t('保存到哪里')}</h3>
-          <span>{t('自行填写绝对路径；留空则使用设置页对应根目录。硬链接要求下载目录与目标目录在同一文件系统。')}</span>
+          <span>{t('从设置页已配置的媒体库中选择容器内目录；留空则用设置页对应根目录。目标目录还可点「选择目录」浏览挂载根下的子文件夹。')}</span>
         </div>
         <div className="rule-action-grid">
-          <Field label={t('下载目录')}>
-            <input
-              value={rule.actions.save_path}
-              onChange={(event) => setAction('save_path', event.target.value)}
-              placeholder={t('留空使用设置页下载根目录')}
-            />
+          <Field label={t('下载目录')} hint={t('可选；对应各媒体库的下载目录')} className="field-span-full">
+            <div className="library-path-field">
+              <select
+                value={rule.actions.save_path}
+                onChange={(event) => setAction('save_path', event.target.value)}
+              >
+                <option value="">{t('留空（设置页下载根）')}</option>
+                {downloadOptions.map((option) => (
+                  <option value={option.value} key={`dl-${option.value}`}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </Field>
-          <Field label={t('目标目录')}>
-            <input
-              value={rule.actions.target_path ?? ''}
-              onChange={(event) => setAction('target_path', event.target.value)}
-              placeholder={t('留空使用设置页整理根目录')}
-            />
+          <Field label={t('目标目录')} hint={t('可选；媒体库 / Web 目录，或浏览挂载根')} className="field-span-full">
+            <div className="library-path-field">
+              <select
+                value={rule.actions.target_path ?? ''}
+                onChange={(event) => setAction('target_path', event.target.value)}
+              >
+                <option value="">{t('留空（设置页整理根）')}</option>
+                {targetOptions.map((option) => (
+                  <option value={option.value} key={`tg-${option.value}`}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <LibraryPathPickerButton
+                mountRoot={mountRoot}
+                value={rule.actions.target_path || mountRoot}
+                onPick={(path) => setAction('target_path', path)}
+              />
+            </div>
           </Field>
-          <Field label={t('入库方式')}>
+          <Field label={t('入库方式')} required>
             <select
               value={transferMode(rule.actions.transfer, 'hardlink')}
               onChange={(event) => setAction('transfer', transferMode(event.target.value, 'hardlink'))}
@@ -496,12 +621,26 @@ function RuleEditor({
             <SlidersHorizontal aria-hidden="true" />
             {t('高级设置')}
           </span>
-          <span>{t('番号正则、适用来源、优先级、内容类型与分类（通常无需修改）')}</span>
+          <span>{t('标题/磁链匹配、番号正则、限制站点来源、优先级、类型与分类（通常无需修改）')}</span>
           <ChevronRight className="rule-advanced-chevron" aria-hidden="true" />
         </summary>
         <div className="rule-form-grid rule-advanced-grid">
-          <Field label={t('规则 ID')}>
-            <input value={rule.id} onChange={(event) => set('id', event.target.value.toLowerCase())} maxLength={64} />
+          <Field
+            label={t('标题包含')}
+            hint={t('留空表示不限制；多个关键词用逗号分隔，命中任意一个即可')}
+            className="field-span-2"
+          >
+            <TermsInput value={titleTerms} onChange={(value) => setMatch('title_contains', value)} />
+          </Field>
+          <Field
+            label={t('磁链名称包含')}
+            hint={t('留空表示不限制；多个关键词用逗号分隔，命中任意一个即可')}
+            className="field-span-2"
+          >
+            <TermsInput value={magnetTerms} onChange={(value) => setMatch('magnet_name_contains', value)} />
+          </Field>
+          <Field label={t('规则 ID')} required hint={t('小写字母开头，仅字母数字_-')}>
+            <input value={rule.id} onChange={(event) => set('id', event.target.value.toLowerCase())} maxLength={64} required />
           </Field>
           <Field label={t('优先级')} hint={t('数值越小越先匹配')}>
             <input type="number" min={0} max={99_999} value={rule.priority} onChange={(event) => set('priority', Number(event.target.value))} />
@@ -545,20 +684,20 @@ export function SourceScopeEditor({
   siteOptions: AppSettings['sites']
   onChange: (sources: string[]) => void
 }) {
-  const scopeLabel = sources.length ? t('已限定 {count} 个站点', { count: sources.length }) : t('全部来源')
+  const scopeLabel = sources.length ? t('已限制 {count} 个站点', { count: sources.length }) : t('不限制')
 
   return (
     <details className="source-scope-editor">
       <summary>
         <span className="source-scope-title">
           <Globe2 aria-hidden="true" />
-          <span>{t('适用来源')}</span>
+          <span>{t('限制站点来源')}</span>
         </span>
         <StatusBadge tone={sources.length ? 'info' : 'neutral'}>{scopeLabel}</StatusBadge>
         <ChevronRight className="source-scope-chevron" aria-hidden="true" />
       </summary>
       <div className="source-scope-content">
-        <div className="source-scope-options" role="group" aria-label={t('限定来源站点')}>
+        <div className="source-scope-options" role="group" aria-label={t('选择要限制的站点')}>
           {siteOptions.length ? (
             siteOptions.map((site) => (
               <label key={site.id}>

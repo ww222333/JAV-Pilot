@@ -68,6 +68,7 @@ export function Field({
   hint,
   error,
   errorId,
+  required = false,
   children,
   className = '',
 }: {
@@ -75,12 +76,16 @@ export function Field({
   hint?: string
   error?: string
   errorId?: string
+  required?: boolean
   children: ReactNode
   className?: string
 }) {
   return (
     <label className={`field ${className}`.trim()}>
-      <span className="field-label">{label}</span>
+      <span className="field-label">
+        {label}
+        {required ? <span className="field-required" aria-hidden="true">*</span> : null}
+      </span>
       {children}
       {error ? <span className="field-error" id={errorId}>{error}</span> : hint ? <span className="field-hint">{hint}</span> : null}
     </label>

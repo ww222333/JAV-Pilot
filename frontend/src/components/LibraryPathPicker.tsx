@@ -4,6 +4,7 @@ import { ArrowUp, Folder, FolderOpen, X } from 'lucide-react'
 
 import { api, ApiError } from '../lib/api'
 import { t } from '../lib/i18n'
+import '../styles/settings.css'
 import { Button, InlineNotice } from './ui'
 
 type BrowsePayload = Awaited<ReturnType<typeof api.browseQbLibraryPath>>

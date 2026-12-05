@@ -46,6 +46,15 @@
   gap: 1px;
 }
 
+.rule-name-field {
+  display: grid;
+  gap: 2px;
+}
+
+.rule-name-field > .field-label {
+  padding-inline-start: 4px;
+}
+
 .rule-title-input input {
   min-height: 32px;
   border-color: transparent;
@@ -54,7 +63,7 @@
   font-weight: 700;
 }
 
-.rule-title-input span {
+.rule-title-input > span {
   overflow: hidden;
   padding-inline-start: 5px;
   color: var(--muted);
@@ -175,7 +184,7 @@
 
 @media (max-width: 900px) {
 
-  .rule-title-input span,
+  .rule-title-input > span,
 .rule-section-heading h3,
 .rule-section-heading span,
 .rule-advanced-title,

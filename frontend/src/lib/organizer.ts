@@ -13,7 +13,9 @@ export function moveOrganizerRule(rules: OrganizerRule[], index: number, directi
 }
 
 export function summarizeRule(rule: OrganizerRule) {
-  const scope = rule.match.sources?.length ? t('{count} 个来源', { count: rule.match.sources.length }) : t('全部来源')
+  const scope = rule.match.sources?.length
+    ? t('限制 {count} 个站点', { count: rule.match.sources.length })
+    : t('不限制站点')
   const conditions: string[] = []
   if (rule.match.title_contains?.length) conditions.push(t('标题关键词 {count} 项', { count: rule.match.title_contains.length }))
   if (rule.match.magnet_name_contains?.length) conditions.push(t('磁链关键词 {count} 项', { count: rule.match.magnet_name_contains.length }))
