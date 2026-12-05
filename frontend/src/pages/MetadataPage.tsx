@@ -951,7 +951,7 @@ function MetadataRow({
   onCancel: () => void
   onDelete: () => void
 }) {
-  const [expanded, setExpanded] = useState(() => ACTIVE_STATUSES.has(job.status) || job.status === 'paused')
+  const [expanded, setExpanded] = useState(false)
   const assets = assetSummary(job)
   const process = job.process ?? []
   const retryLabel = job.status === 'completed' ? t('检查缺失文件 {code}', { code: job.code }) : t('重试 {code}', { code: job.code })
@@ -959,10 +959,6 @@ function MetadataRow({
     || process[process.length - 1]
     || null
   const controlBusy = retrying || pausing || resuming || cancelling || deleting
-
-  useEffect(() => {
-    if (ACTIVE_STATUSES.has(job.status) || job.status === 'paused') setExpanded(true)
-  }, [job.status, job.job_id])
 
   return (
     <article className={`metadata-job metadata-stage-${job.status}${expanded ? ' is-expanded' : ''}`}>
@@ -1086,27 +1082,17 @@ function MetadataRow({
           </header>
           {process.length ? (
             <ol className="metadata-process-list">
-              {process.map((step, index) => {
-                const next = process[index + 1]
-                return (
-                  <li key={step.id} className={`metadata-process-step is-${step.status}`}>
-                    <div className="metadata-process-step-main">
-                      <StatusBadge tone={processTone(step.status)}>{processStatusLabels[step.status]}</StatusBadge>
-                      <strong>{processStepTitle(step)}</strong>
-                      <time dateTime={new Date(step.at * 1000).toISOString()}>{formatDateTime(step.at)}</time>
-                    </div>
-                    {step.detail ? <p>{step.detail}</p> : null}
-                    {next ? (
-                      <span className="metadata-process-next">
-                        {t('下一步')}：{processStepTitle(next)}
-                        {next.detail ? ` · ${next.detail}` : ''}
-                      </span>
-                    ) : step.status === 'running' ? (
-                      <span className="metadata-process-next">{t('正在执行这一步')}</span>
-                    ) : null}
-                  </li>
-                )
-              })}
+              {process.map((step, index) => (
+                <li key={step.id} className={`metadata-process-step is-${step.status}`}>
+                  <div className="metadata-process-step-main">
+                    <span className="metadata-process-index">{t('第 {n} 步', { n: index + 1 })}</span>
+                    <StatusBadge tone={processTone(step.status)}>{processStatusLabels[step.status]}</StatusBadge>
+                    <strong>{processStepTitle(step)}</strong>
+                    <time dateTime={new Date(step.at * 1000).toISOString()}>{formatDateTime(step.at)}</time>
+                  </div>
+                  {step.detail ? <p>{step.detail}</p> : null}
+                </li>
+              ))}
             </ol>
           ) : (
             <p className="metadata-process-empty">

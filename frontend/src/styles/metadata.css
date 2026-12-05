@@ -767,27 +767,36 @@
 
 .metadata-process-list {
   display: grid;
-  gap: 8px;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  overflow: hidden;
 }
 
 .metadata-process-step {
   display: grid;
   gap: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
   padding: 10px 12px;
 }
 
+.metadata-process-step:first-child {
+  border-top: 0;
+}
+
 .metadata-process-step.is-running {
-  border-color: color-mix(in oklch, var(--primary) 42%, var(--border));
+  background: color-mix(in oklch, var(--primary) 8%, var(--surface));
 }
 
 .metadata-process-step.is-failed {
-  border-color: color-mix(in oklch, var(--danger) 36%, var(--border));
+  background: color-mix(in oklch, var(--danger) 8%, var(--surface));
 }
 
 .metadata-process-step-main {
@@ -798,23 +807,27 @@
   flex-wrap: wrap;
 }
 
+.metadata-process-index {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .metadata-process-step-main strong {
   min-width: 0;
   font-size: 13px;
 }
 
-.metadata-process-step-main time,
-.metadata-process-next {
+.metadata-process-step-main time {
+  margin-inline-start: auto;
   color: var(--muted);
   font-size: 12px;
 }
 
-.metadata-process-step-main time {
-  margin-inline-start: auto;
-}
-
 .metadata-process-step > p {
   margin: 0;
+  padding-inline-start: calc(12px + 3.5em);
   color: var(--ink);
   font-size: 12px;
   line-height: 1.5;
