@@ -14,7 +14,7 @@ import { splitTerms } from '../lib/format'
 import { moveOrganizerRule, summarizeRule } from '../lib/organizer'
 import { useQbLibraries } from '../lib/qbLibraries'
 import { LibraryPathPickerButton } from '../components/LibraryPathPicker'
-import type { AppSettings, OrganizerRule, OrganizerTransferMode, QbLibraryProfile } from '../types'
+import type { AppSettings, OrganizerRule, OrganizerTransferMode } from '../types'
 import { t } from '../lib/i18n'
 
 const TRANSFER_MODE_OPTIONS: ReadonlyArray<{ value: OrganizerTransferMode; label: string }> = [
@@ -35,49 +35,6 @@ function isAbsoluteContainerPath(value: string): boolean {
     && text !== '/'
     && !text.includes('\\')
     && !text.split('/').includes('..')
-}
-
-function pathOptions(
-  libraries: readonly QbLibraryProfile[],
-  kind: 'download' | 'target',
-  current: string,
-): Array<{ value: string; label: string }> {
-  const seen = new Set<string>()
-  const options: Array<{ value: string; label: string }> = []
-  const push = (path: string, label: string) => {
-    const value = path.trim()
-    if (!value || seen.has(value)) return
-    seen.add(value)
-    options.push({ value, label })
-  }
-  for (const library of libraries) {
-    const name = library.name.trim() || library.id
-    if (kind === 'download') {
-      push(library.save_path, t('{name} · 下载 {path}', { name, path: library.save_path }))
-    } else {
-      push(
-        library.app_library_path,
-        t('{name} · 媒体库 {path}', { name, path: library.app_library_path }),
-      )
-      if (library.web_download_path?.trim()) {
-        push(
-          library.web_download_path,
-          t('{name} · Web {path}', { name, path: library.web_download_path }),
-        )
-      }
-      if (library.library_path?.trim() && library.library_path !== library.app_library_path) {
-        push(
-          library.library_path,
-          t('{name} · qB {path}', { name, path: library.library_path }),
-        )
-      }
-    }
-  }
-  const leftover = current.trim()
-  if (leftover && !seen.has(leftover)) {
-    options.unshift({ value: leftover, label: t('当前 {path}', { path: leftover }) })
-  }
-  return options
 }
 
 function validateOrganizerDraft(settings: AppSettings): string | null {
@@ -134,7 +91,7 @@ function newRule(index: number): OrganizerRule {
 export function OrganizerPage() {
   const toast = useToast()
   const queryClient = useQueryClient()
-  const { libraries, mountRoot } = useQbLibraries()
+  const { mountRoot } = useQbLibraries()
   const { settings, draft, setDraft, loadedRevision, editRevision, acceptSaved, reloadSaved } = useSettingsDraft()
   const [advancedText, setAdvancedText] = useState('')
   const [advancedDirty, setAdvancedDirty] = useState(false)
@@ -333,7 +290,7 @@ export function OrganizerPage() {
       <InlineNotice tone="info">
         <strong>{t('整理做什么')}</strong>
         <span>
-          {t('通过搜索页加入 qBittorrent 的作品会按命中规则写入下载目录，完成后按该规则的目标目录与入库方式落盘并补全元数据。默认规则只需选目录与入库方式；标题/磁链等匹配条件在高级设置里。目录从设置页媒体库中选择（目标目录还可浏览挂载根）；留空则用设置页根目录。')}
+          {t('通过搜索页加入 qBittorrent 的作品会按命中规则写入下载目录，完成后按该规则的目标目录与入库方式落盘并补全元数据。默认规则只需选目录与入库方式；标题/磁链等匹配条件在高级设置里。目录用「选择目录」在挂载根下点选；留空则用设置页根目录。')}
         </span>
       </InlineNotice>
       </AdaptiveDisclosure>
@@ -397,7 +354,6 @@ export function OrganizerPage() {
               index={index}
               count={rules.length}
               siteOptions={draft.sites}
-              libraries={libraries}
               mountRoot={mountRoot}
               initiallyExpanded={!savedRuleIds.has(rule.id)}
               onChange={(next) => updateRule(index, next)}
@@ -489,7 +445,6 @@ function RuleEditor({
   index,
   count,
   siteOptions,
-  libraries,
   mountRoot,
   initiallyExpanded,
   onChange,
@@ -500,7 +455,6 @@ function RuleEditor({
   index: number
   count: number
   siteOptions: AppSettings['sites']
-  libraries: readonly QbLibraryProfile[]
   mountRoot: string
   initiallyExpanded: boolean
   onChange: (rule: OrganizerRule) => void
@@ -516,8 +470,8 @@ function RuleEditor({
   const accessibleRuleName = t('{value}（第 {value2} 条）', { value: rule.name.trim() || t('未命名规则'), value2: index + 1 })
   // Saved rules collapse to one summary line; new rules open for editing.
   const [expanded, setExpanded] = useState(initiallyExpanded)
-  const downloadOptions = pathOptions(libraries, 'download', rule.actions.save_path)
-  const targetOptions = pathOptions(libraries, 'target', rule.actions.target_path ?? '')
+  const savePath = rule.actions.save_path.trim()
+  const targetPath = (rule.actions.target_path ?? '').trim()
 
   return (
     <article className={`rule-item ${rule.enabled ? '' : 'disabled'}`}>
@@ -559,42 +513,49 @@ function RuleEditor({
       <section className="rule-section rule-destination-section">
         <div className="rule-section-heading">
           <h3>{t('保存到哪里')}</h3>
-          <span>{t('从设置页已配置的媒体库中选择容器内目录；留空则用设置页对应根目录。目标目录还可点「选择目录」浏览挂载根下的子文件夹。')}</span>
+          <span>{t('点「选择目录」在挂载根下浏览并选用；留空则用设置页对应根目录。')}</span>
         </div>
         <div className="rule-action-grid">
-          <Field label={t('下载目录')} hint={t('可选；对应各媒体库的下载目录')} className="field-span-full">
+          <Field
+            label={t('下载目录')}
+            hint={mountRoot ? t('可选；在挂载根下点选文件夹') : t('可选；请先在设置页配置媒体库挂载根，才能浏览选目录')}
+            className="field-span-full"
+          >
             <div className="library-path-field">
-              <select
-                value={rule.actions.save_path}
-                onChange={(event) => setAction('save_path', event.target.value)}
-              >
-                <option value="">{t('留空（设置页下载根）')}</option>
-                {downloadOptions.map((option) => (
-                  <option value={option.value} key={`dl-${option.value}`}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </Field>
-          <Field label={t('目标目录')} hint={t('可选；媒体库 / Web 目录，或浏览挂载根')} className="field-span-full">
-            <div className="library-path-field">
-              <select
-                value={rule.actions.target_path ?? ''}
-                onChange={(event) => setAction('target_path', event.target.value)}
-              >
-                <option value="">{t('留空（设置页整理根）')}</option>
-                {targetOptions.map((option) => (
-                  <option value={option.value} key={`tg-${option.value}`}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              <span className={`library-path-value${savePath ? '' : ' is-empty'}`} title={savePath || undefined}>
+                {savePath || t('留空（设置页下载根）')}
+              </span>
               <LibraryPathPickerButton
                 mountRoot={mountRoot}
-                value={rule.actions.target_path || mountRoot}
+                value={savePath || mountRoot}
+                onPick={(path) => setAction('save_path', path)}
+              />
+              {savePath ? (
+                <Button type="button" size="small" variant="ghost" onClick={() => setAction('save_path', '')}>
+                  {t('清空')}
+                </Button>
+              ) : null}
+            </div>
+          </Field>
+          <Field
+            label={t('目标目录')}
+            hint={mountRoot ? t('可选；在挂载根下点选文件夹') : t('可选；请先在设置页配置媒体库挂载根，才能浏览选目录')}
+            className="field-span-full"
+          >
+            <div className="library-path-field">
+              <span className={`library-path-value${targetPath ? '' : ' is-empty'}`} title={targetPath || undefined}>
+                {targetPath || t('留空（设置页整理根）')}
+              </span>
+              <LibraryPathPickerButton
+                mountRoot={mountRoot}
+                value={targetPath || mountRoot}
                 onPick={(path) => setAction('target_path', path)}
               />
+              {targetPath ? (
+                <Button type="button" size="small" variant="ghost" onClick={() => setAction('target_path', '')}>
+                  {t('清空')}
+                </Button>
+              ) : null}
             </div>
           </Field>
           <Field label={t('入库方式')} required>

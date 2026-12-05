@@ -95,7 +95,7 @@ function LibraryPathPickerDialog({
     >
       <div className="library-path-picker-header">
         <div>
-          <strong>{t('选择应用内媒体库目录')}</strong>
+          <strong>{t('选择目录')}</strong>
           <span className="library-path-picker-current" title={path}>{path}</span>
         </div>
         <Button type="button" size="small" variant="ghost" onClick={onClose} aria-label={t('关闭')}>

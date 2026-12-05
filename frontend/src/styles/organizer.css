@@ -5,9 +5,24 @@
   align-items: center;
 }
 
-.organizer-page .library-path-field > select {
+.organizer-page .library-path-value {
   flex: 1 1 220px;
   min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-all;
+}
+
+.organizer-page .library-path-value.is-empty {
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
 }
 
 .organizer-preview > summary {
