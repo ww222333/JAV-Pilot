@@ -6,9 +6,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useToast } from '../components/ToastProvider'
 import { Button, EmptyState, Field, PageHeader, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
-import { api } from '../lib/api'
+import { api, coverImageUrl } from '../lib/api'
 import { t } from '../lib/i18n'
-import type { ManjuCollectJob, ManjuCollectJobCreate, SiteSettings } from '../types'
+import type { ManjuCollectJob, ManjuCollectJobCreate, ManjuCollectTitle, SiteSettings } from '../types'
+import { StableImage } from './WorkUi'
 
 const CHANNEL_OPTIONS = [
   { id: 'ai-duanju', label: '短剧' },
@@ -46,6 +47,41 @@ function jobStatusTone(status: string): 'neutral' | 'success' | 'warning' | 'dan
   if (status === 'paused' || status === 'pending') return 'warning'
   if (status === 'running') return 'info'
   return 'neutral'
+}
+
+function collectCoverSrc(item: ManjuCollectTitle): string {
+  if (item.cover_local_path) {
+    return `/api/manju-collect/covers?id=${item.id}`
+  }
+  if (item.cover_url) {
+    return coverImageUrl(item.site_id, item.cover_url)
+  }
+  return ''
+}
+
+function CollectTitleThumb({ item }: { item: ManjuCollectTitle }) {
+  const remote = item.cover_url ? coverImageUrl(item.site_id, item.cover_url) : ''
+  const [src, setSrc] = useState(() => collectCoverSrc(item))
+
+  if (!src) return null
+
+  return (
+    <span className="collect-thumb">
+      <StableImage
+        src={src}
+        alt=""
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => {
+          if (item.cover_local_path && remote && src !== remote) {
+            setSrc(remote)
+            return
+          }
+          setSrc('')
+        }}
+      />
+    </span>
+  )
 }
 
 function formatTime(value: number): string {
@@ -236,14 +272,16 @@ export function CollectPage() {
               {titles.data.items.map((item) => (
                 <tr key={item.id}>
                   <td>
-                    <div className="collect-stack">
-                      <strong>{item.title || item.external_id}</strong>
-                      {item.cover_url ? (
-                        <span className="collect-muted" title={item.cover_url}>
-                          {item.cover_url.slice(0, 64)}
-                          {item.cover_url.length > 64 ? '…' : ''}
-                        </span>
-                      ) : null}
+                    <div className="collect-title-cell">
+                      <CollectTitleThumb
+                        key={`${item.id}:${item.cover_local_path}:${item.cover_url}`}
+                        item={item}
+                      />
+                      <div className="collect-stack">
+                        <strong title={item.cover_url || undefined}>
+                          {item.title || item.external_id}
+                        </strong>
+                      </div>
                     </div>
                   </td>
                   <td>{contentTypeLabel(item.content_type)}</td>

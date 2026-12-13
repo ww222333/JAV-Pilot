@@ -59,6 +59,30 @@
 .collect-stack {
   display: grid;
   gap: 4px;
+  min-width: 0;
+}
+
+.collect-title-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.collect-thumb {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 56px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface-sunken, rgb(0 0 0 / 6%));
+  border: 1px solid var(--border);
+}
+
+.collect-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .collect-muted {
