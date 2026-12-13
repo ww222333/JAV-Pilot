@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useToast } from '../components/ToastProvider'
 import { Button, EmptyState, Field, PageHeader, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
-import { api } from '../lib/api'
+import { api, coverImageUrl } from '../lib/api'
 import { t } from '../lib/i18n'
 import type { ManjuCollectJob, ManjuCollectJobCreate, ManjuCollectTitle, SiteSettings } from '../types'
 import { StableImage } from './WorkUi'
@@ -49,43 +49,51 @@ function jobStatusTone(status: string): 'neutral' | 'success' | 'warning' | 'dan
   return 'neutral'
 }
 
-function coverSourceLabel(item: ManjuCollectTitle): { label: string; tone: 'local' | 'remote' | 'none' } {
-  if (item.cover_local_path.trim()) return { label: t('本地'), tone: 'local' }
-  if (item.cover_url.trim()) return { label: t('网络'), tone: 'remote' }
+function coverSourceLabel(item: ManjuCollectTitle): { label: string; tone: 'local' | 'remote' | 'both' | 'none' } {
+  const local = Boolean(item.cover_local_path.trim())
+  const remote = Boolean(item.cover_url.trim())
+  if (local && remote) return { label: t('本地+网络'), tone: 'both' }
+  if (local) return { label: t('本地'), tone: 'local' }
+  if (remote) return { label: t('网络'), tone: 'remote' }
   return { label: t('无图'), tone: 'none' }
 }
 
-function CollectTitleThumb({ item }: { item: ManjuCollectTitle }) {
+function CollectThumbSlot({
+  src,
+  label,
+}: {
+  src: string
+  label: string
+}) {
   const [failed, setFailed] = useState(false)
-  if (!item.cover_local_path || failed) return null
-
+  if (!src || failed) return null
   return (
-    <span className="collect-thumb">
+    <span className="collect-thumb" title={label}>
       <StableImage
-        src={`/api/manju-collect/covers?id=${item.id}`}
+        src={src}
         alt=""
         loading="lazy"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
       />
+      <span className="collect-thumb-badge">{label}</span>
     </span>
   )
 }
 
-function CollectCoverLink({ url }: { url: string }) {
-  const clean = url.trim()
-  if (!clean) return null
-  const label = clean.length > 64 ? `${clean.slice(0, 64)}…` : clean
+function CollectTitleThumbs({ item }: { item: ManjuCollectTitle }) {
+  const localSrc = item.cover_local_path.trim()
+    ? `/api/manju-collect/covers?id=${item.id}`
+    : ''
+  const remoteSrc = item.cover_url.trim()
+    ? coverImageUrl(item.site_id, item.cover_url.trim())
+    : ''
+  if (!localSrc && !remoteSrc) return null
   return (
-    <a
-      className="collect-muted collect-cover-link"
-      href={clean}
-      target="_blank"
-      rel="noreferrer"
-      title={clean}
-    >
-      {label}
-    </a>
+    <span className="collect-thumbs">
+      {localSrc ? <CollectThumbSlot src={localSrc} label={t('本地')} /> : null}
+      {remoteSrc ? <CollectThumbSlot src={remoteSrc} label={t('网络')} /> : null}
+    </span>
   )
 }
 
@@ -281,15 +289,12 @@ export function CollectPage() {
                 <tr key={item.id}>
                   <td>
                     <div className="collect-title-cell">
-                      <CollectTitleThumb
-                        key={`${item.id}:${item.cover_local_path}`}
+                      <CollectTitleThumbs
+                        key={`${item.id}:${item.cover_local_path}:${item.cover_url}`}
                         item={item}
                       />
                       <div className="collect-stack">
                         <strong>{item.title || item.external_id}</strong>
-                        {!item.cover_local_path && item.cover_url ? (
-                          <CollectCoverLink url={item.cover_url} />
-                        ) : null}
                       </div>
                     </div>
                   </td>
@@ -297,11 +302,13 @@ export function CollectPage() {
                     <span
                       className={`collect-cover-source is-${coverSource.tone}`}
                       title={
-                        coverSource.tone === 'local'
-                          ? t('已保存本地封面')
-                          : coverSource.tone === 'remote'
-                            ? t('仅有网络封面链接')
-                            : t('没有封面')
+                        coverSource.tone === 'both'
+                          ? t('本地封面与网络封面都可用')
+                          : coverSource.tone === 'local'
+                            ? t('已保存本地封面')
+                            : coverSource.tone === 'remote'
+                              ? t('仅有网络封面')
+                              : t('没有封面')
                       }
                     >
                       {coverSource.label}

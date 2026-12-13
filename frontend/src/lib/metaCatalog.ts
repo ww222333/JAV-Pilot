@@ -104,17 +104,101 @@ export function buildMetaDetailSeed(result: WorkResult): MetaDetailSeed {
   return seed
 }
 
-/** Snapshot a collect-library row into a WorkResult so /meta can open offline. */
-export function workFromCollectTitle(item: ManjuCollectTitle, workId: string): WorkResult {
-  const title = item.title.trim() || item.external_id.trim() || workId
+function collectCoverUrl(item: ManjuCollectTitle): string {
+  if (item.cover_local_path.trim()) {
+    return `/api/manju-collect/covers?id=${item.id}`
+  }
+  return item.cover_url.trim()
+}
+
+function collectSourceFromTitle(item: ManjuCollectTitle) {
+  const title = item.title.trim() || item.external_id.trim()
   const code = item.external_id.trim() || null
-  const coverUrl = item.cover_local_path
-    ? `/api/manju-collect/covers?id=${item.id}`
-    : (item.cover_url.trim() || '')
+  const coverUrl = collectCoverUrl(item)
   const images = coverUrl
     ? [{ kind: 'cover' as const, url: coverUrl, thumbnail_url: null, width: null, height: null }]
     : []
-  const description = item.description.trim() || null
+  return {
+    source_id: item.site_id,
+    title,
+    detail_url: item.detail_url.trim() || null,
+    raw_code: code,
+    release_date: null,
+    images,
+    details: {
+      duration_minutes: null,
+      duration_text: null,
+      rating: null,
+      makers: [],
+      publishers: [],
+      series: [],
+      directors: [],
+      actors: [],
+      tags: item.tags.map((tag) => ({ kind: 'tag' as const, label: tag, url: null })),
+    },
+    magnet_hint: 'unavailable' as const,
+    parse_status: 'summary',
+    error: null,
+    details_error: null,
+    image_error: null,
+    magnet_error: null,
+    field_sources: {},
+    detail_provider: null,
+    detail_identity_verified: false,
+    description: item.description.trim() || null,
+  }
+}
+
+function preferCollectTitle(current: ManjuCollectTitle, candidate: ManjuCollectTitle): ManjuCollectTitle {
+  const currentLocal = Boolean(current.cover_local_path.trim())
+  const candidateLocal = Boolean(candidate.cover_local_path.trim())
+  if (candidateLocal && !currentLocal) return candidate
+  if (currentLocal && !candidateLocal) return current
+  if (candidate.description.trim().length > current.description.trim().length) return candidate
+  if (candidate.collected_at > current.collected_at) return candidate
+  return current
+}
+
+/** Snapshot one collect-library row into a WorkResult so /meta can open offline. */
+export function workFromCollectTitle(item: ManjuCollectTitle, workId: string): WorkResult {
+  return workFromCollectTitles([item], workId)
+}
+
+/** Merge same-title collect rows from multiple sites into one WorkResult. */
+export function workFromCollectTitles(items: readonly ManjuCollectTitle[], workId: string): WorkResult {
+  const rows = items.filter((item) => item.site_id.trim())
+  if (!rows.length) {
+    return {
+      work_id: workId,
+      canonical_code: null,
+      code: null,
+      title: workId,
+      release_date: null,
+      release_date_conflict: false,
+      actors: [],
+      tags: [],
+      magnet_hint: 'unavailable',
+      cover: null,
+      sources: [],
+      magnets: [],
+      excluded_torrents: [],
+    }
+  }
+
+  const bySite = new Map<string, ManjuCollectTitle>()
+  for (const item of rows) {
+    const existing = bySite.get(item.site_id)
+    bySite.set(item.site_id, existing ? preferCollectTitle(existing, item) : item)
+  }
+  const unique = [...bySite.values()].sort((left, right) => (
+    right.collected_at - left.collected_at || right.id - left.id
+  ))
+  const primary = unique.reduce((best, item) => preferCollectTitle(best, item))
+  const title = primary.title.trim() || primary.external_id.trim() || workId
+  const code = primary.external_id.trim() || null
+  const coverUrl = collectCoverUrl(primary)
+  const tags = [...new Set(unique.flatMap((item) => item.tags.map((tag) => tag.trim()).filter(Boolean)))]
+
   return {
     work_id: workId,
     canonical_code: null,
@@ -123,42 +207,12 @@ export function workFromCollectTitle(item: ManjuCollectTitle, workId: string): W
     release_date: null,
     release_date_conflict: false,
     actors: [],
-    tags: [...item.tags],
+    tags,
     magnet_hint: 'unavailable',
     cover: coverUrl
-      ? { source_id: item.site_id, kind: 'cover', url: coverUrl, thumbnail_url: null, width: null, height: null }
+      ? { source_id: primary.site_id, kind: 'cover', url: coverUrl, thumbnail_url: null, width: null, height: null }
       : null,
-    sources: [
-      {
-        source_id: item.site_id,
-        title,
-        detail_url: item.detail_url.trim() || null,
-        raw_code: code,
-        release_date: null,
-        images,
-        details: {
-          duration_minutes: null,
-          duration_text: null,
-          rating: null,
-          makers: [],
-          publishers: [],
-          series: [],
-          directors: [],
-          actors: [],
-          tags: item.tags.map((tag) => ({ kind: 'tag' as const, label: tag, url: null })),
-        },
-        magnet_hint: 'unavailable',
-        parse_status: 'summary',
-        error: null,
-        details_error: null,
-        image_error: null,
-        magnet_error: null,
-        field_sources: {},
-        detail_provider: null,
-        detail_identity_verified: false,
-        description,
-      },
-    ],
+    sources: unique.map((item) => collectSourceFromTitle(item)),
     magnets: [],
     excluded_torrents: [],
   }

@@ -17,7 +17,7 @@ import { CONTENT_TYPES, type ContentType } from '../lib/contentTypes'
 import {
   metaFallbackWorkId,
   takeStashedMetaSeed,
-  workFromCollectTitle,
+  workFromCollectTitles,
   workFromMetaSeed,
   type MetaDetailSeed,
 } from '../lib/metaCatalog'
@@ -448,30 +448,25 @@ function seedString(seed: Record<string, unknown> | null | undefined, key: strin
   return typeof value === 'string' ? value.trim() : ''
 }
 
-async function loadCollectTitle(
+async function loadCollectTitles(
   kind: ContentType,
   key: string,
   seed: Record<string, unknown>,
-): Promise<ManjuCollectTitle | null> {
+): Promise<ManjuCollectTitle[]> {
   const title = seedString(seed, 'title') || key
   try {
     const payload = await api.manjuCollectTitles({
       content_type: kind,
       title,
-      limit: 5,
+      limit: 50,
       offset: 0,
     })
     const items = payload.items as ManjuCollectTitle[]
-    if (!items.length) return null
-    const detailUrl = seedString(seed, 'detail_url')
-    const sourceId = seedString(seed, 'source')
-    return items.find((item) => {
-      if (detailUrl && item.detail_url.trim() === detailUrl) return true
-      if (sourceId && item.site_id === sourceId && item.title.trim() === title) return true
-      return item.title.trim() === title
-    }) || items[0]
+    const wanted = title.trim().normalize('NFKC')
+    const exact = items.filter((item) => item.title.trim().normalize('NFKC') === wanted)
+    return exact.length ? exact : items
   } catch {
-    return null
+    return []
   }
 }
 
@@ -480,11 +475,14 @@ async function loadWorkFromCollectLibrary(
   key: string,
   seed: Record<string, unknown>,
 ): Promise<{ work: WorkResult; episodeText: string } | null> {
-  const matched = await loadCollectTitle(kind, key, seed)
-  if (!matched) return null
+  const matched = await loadCollectTitles(kind, key, seed)
+  if (!matched.length) return null
+  const episodeText = matched
+    .map((item) => item.episode_text.trim())
+    .find(Boolean) || ''
   return {
-    work: workFromCollectTitle(matched, metaFallbackWorkId(kind, key)),
-    episodeText: matched.episode_text.trim(),
+    work: workFromCollectTitles(matched, metaFallbackWorkId(kind, key)),
+    episodeText,
   }
 }
 
@@ -553,8 +551,8 @@ export function DetailPage() {
         return api.work(workId, detailSearchParams, signal, publish)
       }
 
-      // Prefer catalog / collect snapshots. Live site enrichment is optional and
-      // must not blank the page when resource-library data already exists.
+      // Prefer collect multi-site snapshots, then catalog. Live enrichment is
+      // optional and must not blank the page when library data already exists.
       let seed: Record<string, unknown> = { ...(routeMetaSeed || {}) }
       const forceRefresh = refreshNonce > 0
       let catalogWork: WorkResult | null = null
@@ -562,12 +560,10 @@ export function DetailPage() {
       if (catalog.seed) seed = { ...catalog.seed, ...seed }
       if (catalog.found && catalog.work) {
         catalogWork = catalog.work
-        if (!forceRefresh && catalog.complete) return catalog.work
         if (!forceRefresh) publish(catalog.work)
       }
 
-      // Resource library entries live in manju-collect; reopen by title without
-      // calling remote metadata sites.
+      // Same-title collect rows from every site become sources on this page.
       if (!forceRefresh && metaKind !== 'jav') {
         const collect = await loadWorkFromCollectLibrary(metaKind, metaKey, seed)
         if (collect) {
@@ -593,6 +589,8 @@ export function DetailPage() {
           return collect.work
         }
         if (catalogWork) return catalogWork
+      } else if (!forceRefresh && catalogWork && catalog.complete) {
+        return catalogWork
       }
 
       const resolvedWorkId = (
@@ -851,10 +849,10 @@ export function DetailPage() {
     || routeMetaSeed?.detail_url
     || ''
   ).trim()
-  const collectTitleQuery = useQuery({
-    queryKey: ['meta-collect-title', metaKind, metaKey],
+  const collectTitlesQuery = useQuery({
+    queryKey: ['meta-collect-titles', metaKind, metaKey],
     enabled: Boolean(isMeta && metaKind && metaKind !== 'jav' && metaKey),
-    queryFn: () => loadCollectTitle(metaKind!, metaKey, {
+    queryFn: () => loadCollectTitles(metaKind!, metaKey, {
       title: routeMetaSeed?.title || metaKey,
       detail_url: routeMetaSeed?.detail_url || '',
       source: routeMetaSeed?.source || '',
@@ -874,7 +872,7 @@ export function DetailPage() {
     retry: false,
   })
   const episodeText = (
-    collectTitleQuery.data?.episode_text?.trim()
+    collectTitlesQuery.data?.map((item) => item.episode_text.trim()).find(Boolean)
     || routeMetaSeed?.episode_text?.trim()
     || ''
   )

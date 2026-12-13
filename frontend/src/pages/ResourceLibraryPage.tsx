@@ -12,7 +12,7 @@ import {
   metaCatalogPath,
   metaFallbackWorkId,
   stashMetaSeed,
-  workFromCollectTitle,
+  workFromCollectTitles,
   type MetaDetailSeed,
 } from '../lib/metaCatalog'
 import type { ContentType } from '../lib/contentTypes'
@@ -97,6 +97,7 @@ type MergedResource = {
   key: string
   primary: ManjuCollectTitle
   siteIds: string[]
+  variants: ManjuCollectTitle[]
 }
 
 function mergeTitlesByName(items: readonly ManjuCollectTitle[]): MergedResource[] {
@@ -105,9 +106,15 @@ function mergeTitlesByName(items: readonly ManjuCollectTitle[]): MergedResource[
     const key = titleMergeKey(item)
     const existing = groups.get(key)
     if (!existing) {
-      groups.set(key, { key, primary: item, siteIds: [item.site_id] })
+      groups.set(key, {
+        key,
+        primary: item,
+        siteIds: [item.site_id],
+        variants: [item],
+      })
       continue
     }
+    existing.variants.push(item)
     existing.primary = preferTitle(existing.primary, item)
     if (!existing.siteIds.includes(item.site_id)) {
       existing.siteIds.push(item.site_id)
@@ -167,10 +174,12 @@ function resourceDetailTarget(item: ManjuCollectTitle): {
 function ResourceCard({
   item,
   siteIds,
+  variants,
   sites,
 }: {
   item: ManjuCollectTitle
   siteIds: readonly string[]
+  variants: readonly ManjuCollectTitle[]
   sites: readonly SiteSettings[]
 }) {
   const navigate = useNavigate()
@@ -181,6 +190,7 @@ function ResourceCard({
   const detail = resourceDetailTarget(item)
   const label = item.title || item.external_id
   const siteLabels = siteIds.map((siteId) => siteDisplayName(sites, siteId))
+  const snapshotItems = variants.length ? variants : [item]
   const body = (
     <>
       <div className="resource-card-cover">
@@ -262,7 +272,7 @@ function ResourceCard({
           void api.metaCatalogSave({
             kind,
             key,
-            work: workFromCollectTitle(item, metaFallbackWorkId(kind, key)),
+            work: workFromCollectTitles(snapshotItems, metaFallbackWorkId(kind, key)),
             seed: detail.seed,
           }).catch(() => undefined)
           return
@@ -275,7 +285,7 @@ function ResourceCard({
         void api.metaCatalogSave({
           kind,
           key,
-          work: workFromCollectTitle(item, workId),
+          work: workFromCollectTitles(snapshotItems, workId),
           seed: detail.seed,
         }).catch(() => undefined).finally(() => {
           navigate(detail.href, {
@@ -328,12 +338,14 @@ export function ResourceLibraryPage() {
         key: row.key,
         item: row.primary,
         siteIds: row.siteIds,
+        variants: row.variants,
       }))
     }
     return (titles.data?.items ?? []).map((item) => ({
       key: String(item.id),
       item,
       siteIds: [item.site_id],
+      variants: [item],
     }))
   }, [mergeMode, merged, offset, titles.data?.items])
 
@@ -465,6 +477,7 @@ export function ResourceLibraryPage() {
               key={row.key}
               item={row.item}
               siteIds={row.siteIds}
+              variants={row.variants}
               sites={sites}
             />
           ))}
