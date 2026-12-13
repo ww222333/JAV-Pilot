@@ -1,0 +1,328 @@
+"""Background runner for manju list/detail collection jobs."""
+
+from __future__ import annotations
+
+import logging
+import random
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from .parser import DEFAULT_LIST_ORIGIN, list_page_url, parse_detail_html, parse_list_html
+from .store import ManjuCollectError, ManjuCollectStore, manju_collect_store
+
+LOGGER = logging.getLogger(__name__)
+_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+_LOCK = threading.Lock()
+_ACTIVE: dict[str, ManjuCollectRunner] = {}
+
+
+class ManjuCollectRunner:
+    def __init__(
+        self,
+        job_id: str,
+        *,
+        store: ManjuCollectStore | None = None,
+        list_origin: str = DEFAULT_LIST_ORIGIN,
+    ) -> None:
+        self.job_id = job_id
+        self.store = store or manju_collect_store()
+        self.list_origin = list_origin.rstrip("/")
+        self._cancel = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(
+            target=self._run_safe, name=f"manju-collect-{self.job_id[:8]}", daemon=True
+        )
+        self._thread.start()
+
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    def _run_safe(self) -> None:
+        try:
+            self._run()
+        except Exception as exc:  # noqa: BLE001 - surface any worker failure
+            LOGGER.exception("manju collect job %s failed", self.job_id)
+            try:
+                self.store.update_job(
+                    self.job_id, status="failed", error=str(exc)[:400]
+                )
+            except ManjuCollectError:
+                pass
+        finally:
+            with _LOCK:
+                _ACTIVE.pop(self.job_id, None)
+
+    def _run(self) -> None:
+        job = self.store.update_job(self.job_id, status="running", progress_message="启动中")
+        request_count = 0
+        if job["mode"] == "list":
+            request_count = self._run_list(job, request_count)
+        else:
+            request_count = self._run_detail(job, request_count)
+        if self._cancel.is_set():
+            self.store.update_job(
+                self.job_id,
+                status="cancelled",
+                progress_message=f"已取消（请求 {request_count} 次）",
+            )
+            return
+        self.store.update_job(
+            self.job_id,
+            status="completed",
+            progress_message=f"完成（请求 {request_count} 次）",
+        )
+
+    def _run_list(self, job: dict[str, object], request_count: int) -> int:
+        channels = list(job["channels"])  # type: ignore[arg-type]
+        max_pages = int(job["max_pages"] or 0)
+        done = 0
+        # Unknown total: estimate one page per channel until we learn more.
+        total_estimate = max(1, len(channels))
+        self.store.update_job(self.job_id, progress_total=total_estimate, progress_done=0)
+        for channel in channels:
+            if self._cancel.is_set():
+                break
+            page = 1
+            seen_ids: set[str] = set()
+            while True:
+                if self._cancel.is_set():
+                    break
+                if max_pages and page > max_pages:
+                    break
+                url = list_page_url(channel, page, origin=self.list_origin)
+                self.store.update_job(
+                    self.job_id,
+                    progress_message=f"列表 {channel} 第 {page} 页",
+                    progress_total=max(total_estimate, done + 1),
+                )
+                html = self._fetch_text(url)
+                request_count = self._after_request(job, request_count)
+                parsed = parse_list_html(html, channel=channel, origin=self.list_origin)
+                items = list(parsed["items"])
+                if not items:
+                    break
+                new_on_page = 0
+                for item in items:
+                    external_id = str(item.get("external_id") or "")
+                    if not external_id or external_id in seen_ids:
+                        continue
+                    seen_ids.add(external_id)
+                    new_on_page += 1
+                    cover_local = ""
+                    if bool(job["save_images"]) and item.get("cover_url"):
+                        cover_local = self._save_cover(
+                            str(job["site_id"]),
+                            channel,
+                            external_id,
+                            str(item["cover_url"]),
+                        )
+                        request_count = self._after_request(job, request_count)
+                    self.store.upsert_title(
+                        site_id=str(job["site_id"]),
+                        content_kind=channel,
+                        external_id=external_id,
+                        title=str(item.get("title") or ""),
+                        cover_url=str(item.get("cover_url") or ""),
+                        cover_local_path=cover_local,
+                        score=str(item.get("score") or ""),
+                        episode_text=str(item.get("episode_text") or ""),
+                        views=str(item.get("views") or ""),
+                        tags=list(item.get("tags") or ()),  # type: ignore[arg-type]
+                        detail_url=str(item.get("detail_url") or ""),
+                        list_payload=dict(item),
+                    )
+                    done += 1
+                    self.store.update_job(self.job_id, progress_done=done)
+                next_hint = parsed.get("next_page")
+                if new_on_page == 0:
+                    break
+                page += 1
+                if max_pages and page > max_pages:
+                    break
+                if isinstance(next_hint, int) and page > int(next_hint):
+                    break
+                total_estimate = max(total_estimate, done + len(channels))
+        self.store.update_job(self.job_id, progress_done=done, progress_total=max(done, 1))
+        return request_count
+
+    def _run_detail(self, job: dict[str, object], request_count: int) -> int:
+        channels = list(job["channels"])  # type: ignore[arg-type]
+        rows = self.store.titles_for_detail(
+            site_id=str(job["site_id"]),
+            channels=channels,
+            force=bool(job["force_detail"]),
+        )
+        total = len(rows)
+        self.store.update_job(
+            self.job_id,
+            progress_total=total,
+            progress_done=0,
+            progress_message=f"详情待采 {total} 条",
+        )
+        done = 0
+        for row in rows:
+            if self._cancel.is_set():
+                break
+            detail_url = str(row.get("detail_url") or "")
+            if not detail_url:
+                continue
+            self.store.update_job(
+                self.job_id,
+                progress_message=f"详情 {row.get('title') or row.get('external_id')}",
+            )
+            # Prefer CloudFront origin for detail when list used CF; fall back to stored URL.
+            fetch_url = detail_url
+            path = urlsplit(detail_url).path
+            if path.startswith("/video/"):
+                fetch_url = f"{self.list_origin}{path}"
+            html = self._fetch_text(fetch_url)
+            request_count = self._after_request(job, request_count)
+            detail = parse_detail_html(html, detail_url=fetch_url)
+            cover_local = str(row.get("cover_local_path") or "")
+            cover_url = str(detail.get("cover_url") or row.get("cover_url") or "")
+            if bool(job["save_images"]) and cover_url and not cover_local:
+                cover_local = self._save_cover(
+                    str(job["site_id"]),
+                    str(row["content_kind"]),
+                    str(row["external_id"]),
+                    cover_url,
+                )
+                request_count = self._after_request(job, request_count)
+            self.store.upsert_title(
+                site_id=str(job["site_id"]),
+                content_kind=str(row["content_kind"]),
+                external_id=str(row["external_id"]),
+                title=str(detail.get("title") or row.get("title") or ""),
+                cover_url=cover_url,
+                cover_local_path=cover_local,
+                tags=list(detail.get("tags") or row.get("tags") or []),  # type: ignore[arg-type]
+                detail_url=fetch_url,
+                description=str(detail.get("description") or ""),
+                detail_payload=dict(detail),
+                mark_detail=True,
+            )
+            done += 1
+            self.store.update_job(self.job_id, progress_done=done)
+        return request_count
+
+    def _after_request(self, job: dict[str, object], request_count: int) -> int:
+        request_count += 1
+        low = float(job["interval_min"])
+        high = float(job["interval_max"])
+        delay = random.uniform(low, high) if high > 0 else 0.0
+        if delay > 0 and not self._cancel.wait(delay):
+            pass
+        pause_every = int(job["pause_every"] or 0)
+        pause_seconds = float(job["pause_seconds"] or 0)
+        if (
+            pause_every > 0
+            and pause_seconds > 0
+            and request_count % pause_every == 0
+            and not self._cancel.is_set()
+        ):
+            self.store.update_job(
+                self.job_id,
+                status="paused",
+                progress_message=f"限速暂停 {pause_seconds:.0f}s（已请求 {request_count}）",
+            )
+            self._cancel.wait(pause_seconds)
+            if not self._cancel.is_set():
+                self.store.update_job(self.job_id, status="running")
+        return request_count
+
+    def _fetch_text(self, url: str) -> str:
+        request = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": _UA,
+                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+                "Referer": f"{self.list_origin}/",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                raw = response.read(8 * 1024 * 1024)
+                charset = response.headers.get_content_charset() or "utf-8"
+        except urllib.error.HTTPError as exc:
+            raise ManjuCollectError(f"upstream HTTP {exc.code} for {url}") from exc
+        except urllib.error.URLError as exc:
+            raise ManjuCollectError(f"upstream request failed: {exc.reason}") from exc
+        return raw.decode(charset, errors="replace")
+
+    def _save_cover(
+        self, site_id: str, channel: str, external_id: str, cover_url: str
+    ) -> str:
+        request = urllib.request.Request(
+            cover_url,
+            headers={
+                "User-Agent": _UA,
+                "Accept": "image/*,*/*;q=0.8",
+                "Referer": f"{self.list_origin}/",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                body = response.read(6 * 1024 * 1024)
+                content_type = str(response.headers.get("Content-Type") or "")
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError):
+            return ""
+        suffix = ".jpg"
+        if "png" in content_type:
+            suffix = ".png"
+        elif "webp" in content_type:
+            suffix = ".webp"
+        folder = self.store.covers_dir / site_id / channel
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{external_id}{suffix}"
+        path.write_bytes(body)
+        return str(path)
+
+
+def start_job(job_id: str, *, list_origin: str = DEFAULT_LIST_ORIGIN) -> ManjuCollectRunner:
+    with _LOCK:
+        existing = _ACTIVE.get(job_id)
+        if existing is not None:
+            return existing
+        runner = ManjuCollectRunner(job_id, list_origin=list_origin)
+        _ACTIVE[job_id] = runner
+    runner.start()
+    return runner
+
+
+def cancel_job(job_id: str) -> bool:
+    with _LOCK:
+        runner = _ACTIVE.get(job_id)
+    if runner is None:
+        store = manju_collect_store()
+        job = store.get_job(job_id)
+        if job["status"] in {"pending", "running", "paused"}:
+            store.update_job(job_id, status="cancelled", progress_message="已取消")
+            return True
+        return False
+    runner.cancel()
+    return True
+
+
+def get_runner(job_id: str) -> ManjuCollectRunner | None:
+    with _LOCK:
+        return _ACTIVE.get(job_id)
+
+
+__all__ = [
+    "ManjuCollectRunner",
+    "cancel_job",
+    "get_runner",
+    "start_job",
+]

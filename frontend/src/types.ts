@@ -92,6 +92,7 @@ export type SiteCapability =
   | 'web_download'
   | 'description'
   | 'subtitle'
+  | 'collection'
 
 export interface SiteSettings {
   id: string
@@ -1013,6 +1014,72 @@ export interface OrganizerHistoryPayload {
   offset: number
   limit: number
   has_more: boolean
+}
+
+export interface ManjuCollectJob {
+  id: string
+  site_id: string
+  mode: 'list' | 'detail' | string
+  channels: string[]
+  interval_min: number
+  interval_max: number
+  pause_every: number
+  pause_seconds: number
+  save_images: boolean
+  force_detail: boolean
+  max_pages: number
+  status: string
+  progress_done: number
+  progress_total: number
+  progress_message: string
+  error: string
+  created_at: number
+  updated_at: number
+}
+
+export interface ManjuCollectJobsPayload {
+  total: number
+  limit: number
+  offset: number
+  items: ManjuCollectJob[]
+}
+
+export interface ManjuCollectTitle {
+  id: number
+  site_id: string
+  content_kind: string
+  external_id: string
+  title: string
+  cover_url: string
+  cover_local_path: string
+  score: string
+  episode_text: string
+  views: string
+  tags: string[]
+  detail_url: string
+  description: string
+  collected_at: number
+  detail_collected_at: number
+}
+
+export interface ManjuCollectTitlesPayload {
+  total: number
+  limit: number
+  offset: number
+  items: ManjuCollectTitle[]
+}
+
+export interface ManjuCollectJobCreate {
+  site_id: string
+  mode: 'list' | 'detail'
+  channels: string[]
+  interval_min: number
+  interval_max: number
+  pause_every: number
+  pause_seconds: number
+  save_images: boolean
+  force_detail?: boolean
+  max_pages?: number
 }
 
 export interface FailedDownloadDispositionPreviewPayload {

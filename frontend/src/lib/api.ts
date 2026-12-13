@@ -18,6 +18,10 @@ import type {
   DownloadReplacementSourceKind,
   FailedDownloadArchivePayload,
   OrganizerHistoryPayload,
+  ManjuCollectJob,
+  ManjuCollectJobCreate,
+  ManjuCollectJobsPayload,
+  ManjuCollectTitlesPayload,
   FailedDownloadDispositionPayload,
   FailedDownloadDispositionPreviewPayload,
   DownloadRequest,
@@ -1038,6 +1042,35 @@ export const api = {
   },
   organizerHistoryAction: (payload: { action: 'clear' } | { action: 'delete'; id: number }) =>
     requestJson<{ ok: boolean; cleared?: number; removed?: number }>('/api/organizer/history/action', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  manjuCollectJobs: (limit = 30, offset = 0) => {
+    const search = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+    return requestJson<ManjuCollectJobsPayload>(`/api/manju-collect/jobs?${search.toString()}`)
+  },
+  manjuCollectTitles: (params: {
+    site_id?: string
+    content_kind?: string
+    missing_detail?: boolean
+    limit?: number
+    offset?: number
+  } = {}) => {
+    const search = new URLSearchParams()
+    if (params.site_id) search.set('site_id', params.site_id)
+    if (params.content_kind) search.set('content_kind', params.content_kind)
+    if (params.missing_detail) search.set('missing_detail', '1')
+    search.set('limit', String(params.limit ?? 50))
+    search.set('offset', String(params.offset ?? 0))
+    return requestJson<ManjuCollectTitlesPayload>(`/api/manju-collect/titles?${search.toString()}`)
+  },
+  manjuCollectCreateJob: (payload: ManjuCollectJobCreate) =>
+    requestJson<{ ok: boolean; job: ManjuCollectJob }>('/api/manju-collect/jobs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  manjuCollectJobAction: (payload: { action: 'cancel' | 'get'; id: string }) =>
+    requestJson<{ ok: boolean; job: ManjuCollectJob }>('/api/manju-collect/jobs/action', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

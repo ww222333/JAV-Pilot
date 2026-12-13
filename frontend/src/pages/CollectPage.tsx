@@ -1,0 +1,403 @@
+import '../styles/collect.css'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus, RefreshCw, Square } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+import { useToast } from '../components/ToastProvider'
+import { Button, EmptyState, Field, PageHeader, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
+import { api } from '../lib/api'
+import { t } from '../lib/i18n'
+import type { ManjuCollectJob, ManjuCollectJobCreate, SiteSettings } from '../types'
+
+const CHANNEL_OPTIONS = [
+  { id: 'ai-duanju', label: '短剧' },
+  { id: 'ai-manju', label: '漫剧' },
+] as const
+
+function jobStatusTone(status: string): 'neutral' | 'success' | 'warning' | 'danger' | 'info' {
+  if (status === 'completed') return 'success'
+  if (status === 'failed' || status === 'cancelled') return 'danger'
+  if (status === 'paused' || status === 'pending') return 'warning'
+  if (status === 'running') return 'info'
+  return 'neutral'
+}
+
+function formatTime(value: number): string {
+  if (!value) return '—'
+  try {
+    return new Date(value * 1000).toLocaleString()
+  } catch {
+    return '—'
+  }
+}
+
+function collectionSites(sites: readonly SiteSettings[]): SiteSettings[] {
+  return sites.filter((site) => site.enabled && site.capabilities.includes('collection'))
+}
+
+export function CollectPage() {
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
+  const jobs = useQuery({
+    queryKey: ['manju-collect-jobs'],
+    queryFn: () => api.manjuCollectJobs(30, 0),
+    refetchInterval: (query) => {
+      const items = query.state.data?.items ?? []
+      return items.some((job) => ['running', 'paused', 'pending'].includes(job.status))
+        ? 2000
+        : false
+    },
+  })
+  const titles = useQuery({
+    queryKey: ['manju-collect-titles'],
+    queryFn: () => api.manjuCollectTitles({ limit: 50, offset: 0 }),
+  })
+
+  const sites = useMemo(
+    () => collectionSites(settings.data?.settings.sites ?? []),
+    [settings.data?.settings.sites],
+  )
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: string) => api.manjuCollectJobAction({ action: 'cancel', id }),
+    onSuccess: async () => {
+      toast.push(t('已请求取消'), 'success')
+      await queryClient.invalidateQueries({ queryKey: ['manju-collect-jobs'] })
+    },
+    onError: (error: Error) => toast.push(error.message, 'error'),
+  })
+
+  return (
+    <section className="page">
+      <PageHeader
+        title={t('采集')}
+        description={t('采集漫剧 / 短剧列表或详情到本地库；支持随机间隔与限速暂停。')}
+        actions={(
+          <>
+            <Button
+              onClick={() => {
+                void jobs.refetch()
+                void titles.refetch()
+              }}
+            >
+              <RefreshCw aria-hidden="true" />
+              {t('刷新')}
+            </Button>
+            <Button variant="primary" onClick={() => setDialogOpen(true)} disabled={!sites.length}>
+              <Plus aria-hidden="true" />
+              {t('新建采集')}
+            </Button>
+          </>
+        )}
+      />
+
+      {!sites.length ? (
+        <EmptyState
+          title={t('没有可用的采集站点')}
+          description={t('请先在「站点」启用带「采集」能力的漫剧站点。')}
+        />
+      ) : null}
+
+      <div className="section-toolbar compact-toolbar">
+        <div>
+          <h2>{t('采集任务')}</h2>
+          <span>{t('{count} 项', { count: jobs.data?.total ?? 0 })}</span>
+        </div>
+      </div>
+      {jobs.isLoading ? <SkeletonRows count={4} /> : null}
+      {jobs.isError ? (
+        <EmptyState title={t('无法加载任务')} description={(jobs.error as Error).message} />
+      ) : null}
+      {!jobs.isLoading && !jobs.isError && !(jobs.data?.items.length) ? (
+        <EmptyState title={t('暂无采集任务')} description={t('点击「新建采集」开始。')} />
+      ) : null}
+      {jobs.data?.items.length ? (
+        <div className="surface-panel">
+          <table className="collect-table">
+            <thead>
+              <tr>
+                <th>{t('时间')}</th>
+                <th>{t('站点')}</th>
+                <th>{t('模式')}</th>
+                <th>{t('频道')}</th>
+                <th>{t('进度')}</th>
+                <th>{t('状态')}</th>
+                <th>{t('操作')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {jobs.data.items.map((job) => (
+                <JobRow
+                  key={job.id}
+                  job={job}
+                  cancelling={cancelMutation.isPending}
+                  onCancel={() => cancelMutation.mutate(job.id)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      <div className="section-toolbar compact-toolbar" style={{ marginTop: '1.5rem' }}>
+        <div>
+          <h2>{t('最近入库')}</h2>
+          <span>{t('{count} 项', { count: titles.data?.total ?? 0 })}</span>
+        </div>
+      </div>
+      {titles.isLoading ? <SkeletonRows count={4} /> : null}
+      {!titles.isLoading && !(titles.data?.items.length) ? (
+        <EmptyState title={t('库中还没有条目')} description={t('先跑一轮列表采集。')} />
+      ) : null}
+      {titles.data?.items.length ? (
+        <div className="surface-panel">
+          <table className="collect-table">
+            <thead>
+              <tr>
+                <th>{t('标题')}</th>
+                <th>{t('类型')}</th>
+                <th>{t('站点')}</th>
+                <th>{t('评分')}</th>
+                <th>{t('集数')}</th>
+                <th>{t('采集时间')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {titles.data.items.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <div className="collect-stack">
+                      <strong>{item.title || item.external_id}</strong>
+                      {item.cover_url ? (
+                        <span className="collect-muted" title={item.cover_url}>
+                          {item.cover_url.slice(0, 64)}
+                          {item.cover_url.length > 64 ? '…' : ''}
+                        </span>
+                      ) : null}
+                    </div>
+                  </td>
+                  <td>{item.content_kind === 'ai-manju' ? t('漫剧') : t('短剧')}</td>
+                  <td>{item.site_id}</td>
+                  <td>{item.score || '—'}</td>
+                  <td>{item.episode_text || '—'}</td>
+                  <td>{formatTime(item.collected_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      <CollectDialog
+        open={dialogOpen}
+        sites={sites}
+        onClose={() => setDialogOpen(false)}
+        onCreated={async () => {
+          setDialogOpen(false)
+          await queryClient.invalidateQueries({ queryKey: ['manju-collect-jobs'] })
+          await queryClient.invalidateQueries({ queryKey: ['manju-collect-titles'] })
+        }}
+      />
+    </section>
+  )
+}
+
+function JobRow({
+  job,
+  onCancel,
+  cancelling,
+}: {
+  job: ManjuCollectJob
+  onCancel: () => void
+  cancelling: boolean
+}) {
+  const active = ['running', 'paused', 'pending'].includes(job.status)
+  return (
+    <tr>
+      <td>{formatTime(job.created_at)}</td>
+      <td>{job.site_id}</td>
+      <td>{job.mode === 'detail' ? t('详情') : t('列表')}</td>
+      <td>{job.channels.map((channel) => (channel === 'ai-manju' ? t('漫剧') : t('短剧'))).join(' / ')}</td>
+      <td>
+        <div className="collect-stack">
+          <span>
+            {job.progress_done}
+            {job.progress_total ? ` / ${job.progress_total}` : ''}
+          </span>
+          {job.progress_message ? <span className="collect-muted">{job.progress_message}</span> : null}
+          {job.error ? <span className="collect-muted collect-error">{job.error}</span> : null}
+        </div>
+      </td>
+      <td><StatusBadge tone={jobStatusTone(job.status)}>{job.status}</StatusBadge></td>
+      <td>
+        {active ? (
+          <Button size="small" onClick={onCancel} disabled={cancelling}>
+            <Square aria-hidden="true" />
+            {t('取消')}
+          </Button>
+        ) : '—'}
+      </td>
+    </tr>
+  )
+}
+
+function CollectDialog({
+  open,
+  sites,
+  onClose,
+  onCreated,
+}: {
+  open: boolean
+  sites: SiteSettings[]
+  onClose: () => void
+  onCreated: () => Promise<void>
+}) {
+  const toast = useToast()
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const [mode, setMode] = useState<'list' | 'detail'>('list')
+  const [siteId, setSiteId] = useState(sites[0]?.id ?? '')
+  const [channels, setChannels] = useState<string[]>(['ai-duanju', 'ai-manju'])
+  const [intervalMin, setIntervalMin] = useState(1)
+  const [intervalMax, setIntervalMax] = useState(3)
+  const [pauseEvery, setPauseEvery] = useState(20)
+  const [pauseSeconds, setPauseSeconds] = useState(30)
+  const [maxPages, setMaxPages] = useState(0)
+  const [saveImages, setSaveImages] = useState(false)
+  const [forceDetail, setForceDetail] = useState(false)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (open && !dialog.open) dialog.showModal()
+    if (!open && dialog.open) dialog.close()
+  }, [open])
+
+  useEffect(() => {
+    if (open && sites[0] && !sites.some((site) => site.id === siteId)) {
+      setSiteId(sites[0].id)
+    }
+  }, [open, siteId, sites])
+
+  const createMutation = useMutation({
+    mutationFn: (payload: ManjuCollectJobCreate) => api.manjuCollectCreateJob(payload),
+    onSuccess: async () => {
+      toast.push(t('采集任务已创建'), 'success')
+      await onCreated()
+    },
+    onError: (error: Error) => toast.push(error.message, 'error'),
+  })
+
+  function toggleChannel(id: string) {
+    setChannels((current) => (
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+    ))
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="collect-dialog"
+      aria-label={t('新建采集')}
+      onClose={onClose}
+    >
+      <div className="collect-dialog-body">
+        <header className="collect-dialog-header">
+          <h2>{t('新建采集')}</h2>
+          <Button size="small" onClick={onClose}>{t('关闭')}</Button>
+        </header>
+        <div className="site-form-grid">
+          <Field label={t('模式')}>
+            <select value={mode} onChange={(event) => setMode(event.target.value as 'list' | 'detail')}>
+              <option value="list">{t('列表采集')}</option>
+              <option value="detail">{t('详情采集')}</option>
+            </select>
+          </Field>
+          <Field label={t('站点')}>
+            <select value={siteId} onChange={(event) => setSiteId(event.target.value)}>
+              {sites.map((site) => (
+                <option key={site.id} value={site.id}>{site.name || site.id}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t('频道')} className="field-span-full" hint={t('首期支持黄果 CloudFront 短剧 / 漫剧列表')}>
+            <div className="site-content-type-options" role="group">
+              {CHANNEL_OPTIONS.map((option) => (
+                <label key={option.id}>
+                  <input
+                    type="checkbox"
+                    checked={channels.includes(option.id)}
+                    onChange={() => toggleChannel(option.id)}
+                  />
+                  <span>{t(option.label)}</span>
+                </label>
+              ))}
+            </div>
+          </Field>
+          <Field label={t('随机间隔最小（秒）')}>
+            <input type="number" min={0} step={0.5} value={intervalMin} onChange={(event) => setIntervalMin(Number(event.target.value))} />
+          </Field>
+          <Field label={t('随机间隔最大（秒）')}>
+            <input type="number" min={0} step={0.5} value={intervalMax} onChange={(event) => setIntervalMax(Number(event.target.value))} />
+          </Field>
+          <Field label={t('每 N 次请求后暂停')} hint={t('0 表示不暂停')}>
+            <input type="number" min={0} value={pauseEvery} onChange={(event) => setPauseEvery(Number(event.target.value))} />
+          </Field>
+          <Field label={t('暂停时长（秒）')}>
+            <input type="number" min={0} value={pauseSeconds} onChange={(event) => setPauseSeconds(Number(event.target.value))} />
+          </Field>
+          {mode === 'list' ? (
+            <Field label={t('最大页数')} hint={t('0 表示跟到最后一页')}>
+              <input type="number" min={0} value={maxPages} onChange={(event) => setMaxPages(Number(event.target.value))} />
+            </Field>
+          ) : null}
+          <Field label={t('保存封面到本地')} className="field-span-full">
+            <Toggle
+              label={t('勾选后下载封面文件；默认只存链接')}
+              checked={saveImages}
+              onChange={(event) => setSaveImages(event.target.checked)}
+            />
+          </Field>
+          {mode === 'detail' ? (
+            <Field label={t('强制重采详情')} className="field-span-full">
+              <Toggle
+                label={t('已有详情的条目也重新抓取')}
+                checked={forceDetail}
+                onChange={(event) => setForceDetail(event.target.checked)}
+              />
+            </Field>
+          ) : null}
+        </div>
+        <footer className="collect-dialog-actions">
+          <Button onClick={onClose}>{t('取消')}</Button>
+          <Button
+            variant="primary"
+            disabled={createMutation.isPending || !siteId || !channels.length}
+            onClick={() => {
+              if (intervalMax < intervalMin) {
+                toast.push(t('最大间隔不能小于最小间隔'), 'error')
+                return
+              }
+              createMutation.mutate({
+                site_id: siteId,
+                mode,
+                channels,
+                interval_min: intervalMin,
+                interval_max: intervalMax,
+                pause_every: pauseEvery,
+                pause_seconds: pauseSeconds,
+                save_images: saveImages,
+                force_detail: forceDetail,
+                max_pages: maxPages,
+              })
+            }}
+          >
+            {t('开始')}
+          </Button>
+        </footer>
+      </div>
+    </dialog>
+  )
+}

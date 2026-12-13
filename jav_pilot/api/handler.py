@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from .request import request_has_https_origin, request_peer_host, same_origin_request
 from .routes.collection import CollectionRoutes
+from .routes.manju_collect import ManjuCollectRoutes
 from .routes.assets import AssetRoutes
 from .routes.auth import AuthRoutes
 from .routes.diagnostics import DiagnosticRoutes
@@ -40,6 +41,7 @@ LOGGER = logging.getLogger(__name__)
 
 class JavPilotHandler(
     CollectionRoutes,
+    ManjuCollectRoutes,
     LocalPlaybackRoutes,
     PlaybackHistoryRoutes,
     WatchingRoutes,

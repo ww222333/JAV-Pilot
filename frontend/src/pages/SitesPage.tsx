@@ -70,6 +70,7 @@ const CAPABILITY_LABELS: Record<SiteCapability, string> = {
   web_download: t('Web 下载'),
   description: t('简介'),
   subtitle: t('字幕'),
+  collection: t('采集'),
 }
 
 const BUILTIN_DIAGNOSTIC_SITES: Array<{ id: SiteDiagnosticSite; label: string; stages: SiteDiagnosticStage[] }> = [

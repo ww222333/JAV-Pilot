@@ -83,6 +83,7 @@ WEB_DOWNLOAD_CAPABILITY = "web_download"
 DESCRIPTION_CAPABILITY = "description"
 SUBTITLE_CAPABILITY = "subtitle"
 ONLINE_WATCH_CAPABILITY = "online_watch"
+COLLECTION_CAPABILITY = "collection"
 SITE_CAPABILITY_ORDER = (
     METADATA_SEARCH_CAPABILITY,
     METADATA_DETAIL_CAPABILITY,
@@ -92,6 +93,7 @@ SITE_CAPABILITY_ORDER = (
     DESCRIPTION_CAPABILITY,
     SUBTITLE_CAPABILITY,
     ONLINE_WATCH_CAPABILITY,
+    COLLECTION_CAPABILITY,
 )
 SITE_CAPABILITIES = frozenset(SITE_CAPABILITY_ORDER)
 MISSAV_CAPABILITIES = (
@@ -1274,6 +1276,10 @@ def _normalize_sites(
             if parser_profile in MANJU_WEB_SITE_IDS:
                 capabilities = list(
                     dict.fromkeys([*capabilities, *WEB_RESOURCE_CAPABILITIES])
+                )
+            if parser_profile in MANJU_METADATA_IDS:
+                capabilities = list(
+                    dict.fromkeys([*capabilities, COLLECTION_CAPABILITY])
                 )
             normalized_site["capabilities"] = capabilities
         if parser_profile in MANJU_METADATA_IDS:

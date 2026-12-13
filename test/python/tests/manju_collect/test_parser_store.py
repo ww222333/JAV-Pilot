@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from jav_pilot.manju_collect.parser import list_page_url, parse_detail_html, parse_list_html
+from jav_pilot.manju_collect.store import ManjuCollectError, ManjuCollectStore
+
+SAMPLE_LIST = """
+<html><body>
+<a class="hg-drama-card__cover-link" href="/video/123/">
+  <img alt="测试短剧" data-src="https://pic.example/cover.jpg" />
+  <span class="hg-drama-card__score">9.5分</span>
+  <span class="hg-drama-card__episode">更新至12集</span>
+  <span class="hg-drama-card__views"><img src="/x.svg"/>36.8w</span>
+</a>
+<a class="hg-drama-card__title" href="/video/123/">测试短剧</a>
+<a class="hg-drama-card__cover-link" href="/video/456/">
+  <img alt="另一部" data-src="https://pic.example/b.jpg" />
+  <span class="hg-drama-card__score">8.0分</span>
+  <span class="hg-drama-card__episode">全10集</span>
+</a>
+<a href="/ai-duanju/hot/2/">下一页</a>
+<a href="/ai-duanju/hot/5/">5</a>
+</body></html>
+"""
+
+SAMPLE_DETAIL = """
+<html><head>
+<meta property="og:title" content="详情标题 - 黄果短剧" />
+<meta property="og:description" content="这是简介" />
+<meta property="og:image" content="https://pic.example/d.jpg" />
+</head><body>
+<a href="/tag/xiandai/">现代</a>
+</body></html>
+"""
+
+
+@pytest.mark.parametrize(
+    ("channel", "page", "expected"),
+    [
+        ("ai-duanju", 1, "https://d2f1636icqru0f.cloudfront.net/ai-duanju/"),
+        ("ai-manju", 2, "https://d2f1636icqru0f.cloudfront.net/ai-manju/hot/2/"),
+        ("ai-duanju", 0, "https://d2f1636icqru0f.cloudfront.net/ai-duanju/"),
+    ],
+)
+def test_list_page_url(channel: str, page: int, expected: str) -> None:
+    assert list_page_url(channel, page) == expected
+
+
+def test_list_page_url_rejects_unknown_channel() -> None:
+    with pytest.raises(ValueError, match="unsupported"):
+        list_page_url("other")
+
+
+def test_parse_list_html_cards() -> None:
+    parsed = parse_list_html(SAMPLE_LIST, channel="ai-duanju")
+    assert parsed["count"] == 2
+    assert parsed["next_page"] == 5
+    first = parsed["items"][0]
+    assert first["external_id"] == "123"
+    assert first["title"] == "测试短剧"
+    assert first["cover_url"].startswith("https://pic.example/")
+    assert "9.5" in str(first["score"])
+    assert "12" in str(first["episode_text"])
+
+
+def test_parse_detail_html() -> None:
+    detail = parse_detail_html(SAMPLE_DETAIL, detail_url="https://x/video/123/")
+    assert detail["title"] == "详情标题"
+    assert detail["description"] == "这是简介"
+    assert detail["cover_url"].endswith("d.jpg")
+    assert detail["external_id"] == "123"
+    assert "现代" in detail["tags"]
+
+
+def test_store_upsert_and_jobs(tmp_path: Path) -> None:
+    store = ManjuCollectStore(tmp_path / "collect.sqlite3")
+    job = store.create_job(
+        site_id="huangguoai",
+        mode="list",
+        channels=["ai-duanju"],
+        interval_min=1,
+        interval_max=2,
+        pause_every=10,
+        pause_seconds=5,
+        save_images=False,
+        max_pages=3,
+    )
+    assert job["status"] == "pending"
+    assert job["channels"] == ["ai-duanju"]
+
+    title = store.upsert_title(
+        site_id="huangguoai",
+        content_kind="ai-duanju",
+        external_id="123",
+        title="测试短剧",
+        cover_url="https://pic.example/cover.jpg",
+        score="9.5分",
+        episode_text="更新至12集",
+        tags=["现代"],
+        detail_url="https://x/video/123/",
+        list_payload={"external_id": "123"},
+    )
+    assert title["title"] == "测试短剧"
+    again = store.upsert_title(
+        site_id="huangguoai",
+        content_kind="ai-duanju",
+        external_id="123",
+        title="测试短剧改",
+        description="简介",
+        mark_detail=True,
+    )
+    assert again["title"] == "测试短剧改"
+    assert again["detail_collected_at"] > 0
+
+    listed = store.list_titles(site_id="huangguoai", content_kind="ai-duanju")
+    assert listed["total"] == 1
+
+    with pytest.raises(ManjuCollectError):
+        store.create_job(site_id="huangguoai", mode="list", channels=["nope"])

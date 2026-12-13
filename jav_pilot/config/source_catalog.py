@@ -76,6 +76,8 @@ def additional_sites() -> list[dict]:
                 "web_download",
                 "online_watch",
             ]
+        if source_id in MANJU_METADATA_IDS:
+            capabilities = [*capabilities, "collection"]
         site = {
             "id": source_id, "name": name, "base_url": origin,
             "parser_profile": source_id, "enabled": False,

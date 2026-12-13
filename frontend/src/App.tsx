@@ -18,6 +18,7 @@ const LibraryPage = lazy(() => recoverableImport('src/pages/LibraryPage.tsx', 'L
 const LoginPage = lazy(() => recoverableImport('src/pages/LoginPage.tsx', 'LoginPage', () => import('./pages/LoginPage')).then((module) => ({ default: module.LoginPage })))
 const MetadataPage = lazy(() => recoverableImport('src/pages/MetadataPage.tsx', 'MetadataPage', () => import('./pages/MetadataPage')).then((module) => ({ default: module.MetadataPage })))
 const OrganizerPage = lazy(() => recoverableImport('src/pages/OrganizerPage.tsx', 'OrganizerPage', () => import('./pages/OrganizerPage')).then((module) => ({ default: module.OrganizerPage })))
+const CollectPage = lazy(() => recoverableImport('src/pages/CollectPage.tsx', 'CollectPage', () => import('./pages/CollectPage')).then((module) => ({ default: module.CollectPage })))
 const SearchPage = lazy(() => recoverableImport('src/pages/SearchPage.tsx', 'SearchPage', () => import('./pages/SearchPage')).then((module) => ({ default: module.SearchPage })))
 const SettingsPage = lazy(() => recoverableImport('src/pages/SettingsPage.tsx', 'SettingsPage', () => import('./pages/SettingsPage')).then((module) => ({ default: module.SettingsPage })))
 const WorkflowDefaultsPage = lazy(() => recoverableImport('src/pages/WorkflowDefaultsPage.tsx', 'WorkflowDefaultsPage', () => import('./pages/WorkflowDefaultsPage')).then((module) => ({ default: module.WorkflowDefaultsPage })))
@@ -134,6 +135,7 @@ export default function App() {
             <Route path="/metadata" element={lazyRoute(<MetadataPage />)} />
             <Route path="/subtitles" element={lazyRoute(<SubtitlesPage />)} />
             <Route path="/organizer" element={lazyRoute(<OrganizerPage />)} />
+            <Route path="/collect" element={lazyRoute(<CollectPage />)} />
             <Route path="/history" element={lazyRoute(<PlaybackHistoryPage />)} />
             <Route path="/sites" element={lazyRoute(<SitesPage />)} />
             <Route path="/workflow-defaults" element={lazyRoute(<WorkflowDefaultsPage />)} />

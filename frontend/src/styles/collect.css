@@ -1,0 +1,72 @@
+.collect-dialog {
+  width: min(720px, calc(100vw - 32px));
+  max-height: min(780px, calc(100dvh - 32px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-float);
+  color: var(--ink);
+  padding: 0;
+}
+
+.collect-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.collect-dialog-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.collect-dialog-header,
+.collect-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.collect-dialog-header h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.collect-dialog-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.collect-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.collect-table th,
+.collect-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.collect-table th {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.collect-stack {
+  display: grid;
+  gap: 4px;
+}
+
+.collect-muted {
+  color: var(--ink-soft);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.collect-error {
+  color: var(--danger, #c0392b);
+}

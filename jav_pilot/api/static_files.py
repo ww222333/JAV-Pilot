@@ -21,6 +21,7 @@ APP_ROUTES = {
     "/library",
     "/metadata",
     "/organizer",
+    "/collect",
     "/sites",
     "/subtitles",
     "/settings",
