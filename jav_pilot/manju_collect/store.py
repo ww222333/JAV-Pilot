@@ -62,8 +62,6 @@ class ManjuCollectStore:
                 );
                 CREATE INDEX IF NOT EXISTS manju_titles_site_kind
                     ON manju_titles(site_id, content_kind, collected_at DESC);
-                CREATE INDEX IF NOT EXISTS manju_titles_content_type
-                    ON manju_titles(content_type, collected_at DESC);
                 CREATE INDEX IF NOT EXISTS manju_titles_title
                     ON manju_titles(title);
                 CREATE TABLE IF NOT EXISTS manju_collect_jobs (
@@ -91,9 +89,14 @@ class ManjuCollectStore:
                     ON manju_collect_jobs(created_at DESC);
                 """
             )
+            # Old DBs lack content_type; add columns before indexes that reference them.
             _ensure_column(connection, "manju_titles", "content_type", "TEXT NOT NULL DEFAULT 'tv'")
             _ensure_column(
                 connection, "manju_collect_jobs", "content_type", "TEXT NOT NULL DEFAULT 'tv'"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS manju_titles_content_type "
+                "ON manju_titles(content_type, collected_at DESC)"
             )
             connection.commit()
 

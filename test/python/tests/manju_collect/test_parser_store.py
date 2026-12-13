@@ -4,6 +4,9 @@ from pathlib import Path
 
 import pytest
 
+import sqlite3
+from contextlib import closing
+
 from jav_pilot.manju_collect.parser import list_page_url, parse_detail_html, parse_list_html
 from jav_pilot.manju_collect.store import ManjuCollectError, ManjuCollectStore
 
@@ -145,3 +148,68 @@ def test_store_upsert_and_jobs(tmp_path: Path) -> None:
     assert resolved == cover.resolve()
     with pytest.raises(ManjuCollectError):
         store.resolve_cover_path(999999)
+
+
+def test_store_migrates_legacy_schema_without_content_type(tmp_path: Path) -> None:
+    db = tmp_path / "legacy.sqlite3"
+    with closing(sqlite3.connect(db)) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE manju_titles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                site_id TEXT NOT NULL,
+                content_kind TEXT NOT NULL,
+                external_id TEXT NOT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                cover_url TEXT NOT NULL DEFAULT '',
+                cover_local_path TEXT NOT NULL DEFAULT '',
+                score TEXT NOT NULL DEFAULT '',
+                episode_text TEXT NOT NULL DEFAULT '',
+                views TEXT NOT NULL DEFAULT '',
+                tags TEXT NOT NULL DEFAULT '[]',
+                detail_url TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                list_payload TEXT NOT NULL DEFAULT '{}',
+                detail_payload TEXT NOT NULL DEFAULT '{}',
+                collected_at REAL NOT NULL DEFAULT 0,
+                detail_collected_at REAL NOT NULL DEFAULT 0,
+                UNIQUE(site_id, content_kind, external_id)
+            );
+            CREATE TABLE manju_collect_jobs (
+                id TEXT PRIMARY KEY,
+                site_id TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                channels TEXT NOT NULL,
+                interval_min REAL NOT NULL DEFAULT 1,
+                interval_max REAL NOT NULL DEFAULT 3,
+                pause_every INTEGER NOT NULL DEFAULT 0,
+                pause_seconds REAL NOT NULL DEFAULT 0,
+                save_images INTEGER NOT NULL DEFAULT 0,
+                force_detail INTEGER NOT NULL DEFAULT 0,
+                max_pages INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL,
+                progress_done INTEGER NOT NULL DEFAULT 0,
+                progress_total INTEGER NOT NULL DEFAULT 0,
+                progress_message TEXT NOT NULL DEFAULT '',
+                error TEXT NOT NULL DEFAULT '',
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            INSERT INTO manju_titles (
+                site_id, content_kind, external_id, title, collected_at
+            ) VALUES ('huangguoai', 'ai-manju', '1', '旧条目', 1);
+            """
+        )
+        connection.commit()
+
+    store = ManjuCollectStore(db)
+    listed = store.list_titles()
+    assert listed["total"] == 1
+    assert listed["items"][0]["content_type"] == "tv"
+    job = store.create_job(
+        site_id="huangguoai",
+        mode="list",
+        content_type="domestic",
+        channels=["ai-manju"],
+    )
+    assert job["content_type"] == "domestic"
