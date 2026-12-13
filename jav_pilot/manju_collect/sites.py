@@ -27,6 +27,8 @@ ALL_COLLECT_CHANNELS = frozenset(
 )
 # JAVDAY pages are Traditional Chinese; store / show Simplified for the UI.
 SIMPLIFY_TEXT_SITE_IDS = frozenset({"javday-manju"})
+# JAVDAY detail pages have no real plot text; og:description is site chrome.
+SKIP_DESCRIPTION_SITE_IDS = frozenset({"javday-manju"})
 
 _CRDJ91_HOSTS = frozenset(
     {"91crdjai.com", "www.91crdjai.com", "crdj91.com", "www.crdj91.com"}
@@ -69,6 +71,7 @@ __all__ = [
     "ALL_COLLECT_CHANNELS",
     "COLLECT_CHANNELS_BY_SITE",
     "SIMPLIFY_TEXT_SITE_IDS",
+    "SKIP_DESCRIPTION_SITE_IDS",
     "channels_for_site",
     "resolve_collect_origin",
 ]

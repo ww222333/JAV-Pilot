@@ -123,7 +123,17 @@ def test_store_upsert_and_jobs(tmp_path: Path) -> None:
     )
     assert again["title"] == "测试短剧改"
     assert again["content_type"] == "domestic"
+    assert again["description"] == "简介"
     assert again["detail_collected_at"] > 0
+    cleared = store.upsert_title(
+        site_id="huangguoai",
+        content_type="domestic",
+        content_kind="ai-duanju",
+        external_id="123",
+        description="",
+        mark_detail=True,
+    )
+    assert cleared["description"] == ""
 
     listed = store.list_titles(
         site_id="huangguoai", content_type="domestic", content_kind="ai-duanju"

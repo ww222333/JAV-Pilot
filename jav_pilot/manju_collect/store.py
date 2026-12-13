@@ -380,7 +380,9 @@ class ManjuCollectStore:
                 "tags = CASE WHEN excluded.tags != '[]' THEN excluded.tags ELSE manju_titles.tags END, "
                 "detail_url = CASE WHEN excluded.detail_url != '' "
                 "THEN excluded.detail_url ELSE manju_titles.detail_url END, "
-                "description = CASE WHEN excluded.description != '' "
+                # Detail scrape is authoritative for plot (including clearing junk).
+                "description = CASE WHEN ? THEN excluded.description "
+                "WHEN excluded.description != '' "
                 "THEN excluded.description ELSE manju_titles.description END, "
                 "list_payload = CASE WHEN excluded.list_payload != '{}' "
                 "THEN excluded.list_payload ELSE manju_titles.list_payload END, "
@@ -407,6 +409,7 @@ class ManjuCollectStore:
                     detail_json,
                     now,
                     now if mark_detail else 0.0,
+                    1 if mark_detail else 0,
                     1 if mark_detail else 0,
                 ),
             )

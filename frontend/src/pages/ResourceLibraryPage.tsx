@@ -29,27 +29,11 @@ const MERGE_FETCH_MAX = 2000
 function siteDisplayName(sites: readonly SiteSettings[], siteId: string): string {
   const match = sites.find((site) => site.id === siteId)
   const name = match?.name?.trim()
-  if (!name) return siteId
-  return name === siteId ? name : `${name}（${siteId}）`
+  return name || siteId
 }
 
 function collectionSites(sites: readonly SiteSettings[]): SiteSettings[] {
   return sites.filter((site) => site.enabled && site.capabilities.includes('collection'))
-}
-
-function contentTypeLabel(value: string): string {
-  if (value === 'jav') return t('JAV')
-  if (value === 'domestic') return t('国产')
-  if (value === 'tv') return t('电视剧')
-  return value
-}
-
-function channelLabel(kind: string): string {
-  if (kind === 'ai-manju' || kind === 'manju') return t('漫剧')
-  if (kind === 'ai-duanju' || kind === 'duanju') return t('短剧')
-  if (kind === 'library') return t('剧库')
-  if (kind === 'aiav') return t('AI换脸')
-  return kind
 }
 
 function coverSrc(item: ManjuCollectTitle): string {
@@ -217,18 +201,20 @@ function ResourceCard({
         ) : (
           <span className="resource-card-cover-empty" aria-hidden="true" />
         )}
+        {item.score ? (
+          <span className="resource-card-score" title={t('评分')}>
+            {item.score}
+          </span>
+        ) : null}
       </div>
       <div className="resource-card-body">
         <h3 title={label}>{label}</h3>
         <div className="resource-card-meta">
-          <span>{contentTypeLabel(item.content_type)}</span>
-          <span>{channelLabel(item.content_kind)}</span>
           <span title={siteLabels.join(' · ')}>
             {siteIds.length > 1
               ? t('{count} 个站点', { count: siteIds.length })
               : siteLabels[0]}
           </span>
-          {item.score ? <span>{item.score}</span> : null}
           {item.episode_text ? <span>{item.episode_text}</span> : null}
         </div>
         {siteIds.length > 1 ? (

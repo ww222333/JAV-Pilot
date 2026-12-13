@@ -101,3 +101,18 @@
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+.source-merged-cover {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.source-merged-cover img {
+  width: 96px;
+  height: 128px;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}

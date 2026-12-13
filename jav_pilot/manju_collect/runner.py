@@ -28,7 +28,7 @@ from .parser import (
     parse_detail_html,
     parse_list_html,
 )
-from .sites import SIMPLIFY_TEXT_SITE_IDS
+from .sites import SIMPLIFY_TEXT_SITE_IDS, SKIP_DESCRIPTION_SITE_IDS
 from .store import ManjuCollectError, ManjuCollectStore, manju_collect_store
 
 LOGGER = logging.getLogger(__name__)
@@ -281,6 +281,10 @@ class ManjuCollectRunner:
             site_id = str(job["site_id"])
             title = str(detail.get("title") or row.get("title") or "")
             description = str(detail.get("description") or "")
+            # JAVDAY has no real plot; do not keep og:description chrome.
+            if site_id in SKIP_DESCRIPTION_SITE_IDS:
+                description = ""
+                detail = {**detail, "description": ""}
             episode_text = str(
                 detail.get("episode_text") or row.get("episode_text") or ""
             )

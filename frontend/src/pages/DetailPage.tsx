@@ -1,11 +1,12 @@
 import '../styles/downloadLayout.css'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, ExternalLink, LoaderCircle, RadioTower, RotateCcw, WandSparkles, X } from 'lucide-react'
+import { Columns2, Download, ExternalLink, LoaderCircle, RadioTower, RotateCcw, WandSparkles, X } from 'lucide-react'
 import { BackLink } from '../components/BackLink'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { DownloadConfirmDialog } from '../components/DownloadConfirmDialog'
+import { SourceCompareModal } from '../components/SourceCompareModal'
 import { useDownloadTarget } from '../components/DownloadTargetSelect'
 import { useToast } from '../components/ToastProvider'
 import { BookmarkButton, WatchLink } from '../components/WatchActions'
@@ -22,6 +23,13 @@ import {
   type MetaDetailSeed,
 } from '../lib/metaCatalog'
 import { isManjuWatchSource, watching, watchHref, type WatchEpisode } from '../lib/watching'
+import {
+  buildMergedSource,
+  loadMergeMap,
+  MERGED_SOURCE_ID,
+  saveMergeMap,
+  type SourceMergeMap,
+} from '../lib/sourceMerge'
 import { externalHttpUrl, formatBytes, formatEta } from '../lib/format'
 import { downloadHistorySummary } from '../lib/downloadHistory'
 import { useTranslationPreferences, useTranslations } from '../lib/translation'
@@ -660,6 +668,8 @@ export function DetailPage() {
   }, [workId, lookupCode, metaKey, routeMetaSeed?.title, routeMetaSeed?.source, routeMetaSeed?.detail_url])
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
   const [activeSourceSelection, setActiveSourceSelection] = useState({ workId: '', sourceId: '' })
+  const [mergeMap, setMergeMap] = useState<SourceMergeMap>({})
+  const [compareOpen, setCompareOpen] = useState(false)
   const [imageRetry, setImageRetry] = useState(0)
   const [downloadStates, setDownloadStates] = useState<Record<string, DownloadState>>({})
   const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
@@ -815,6 +825,27 @@ export function DetailPage() {
     () => new Map((work?.sources ?? []).map((source) => [source.source_id, sourceGalleryImages(source.images)])),
     [work?.sources],
   )
+  const canCompareSources = (work?.sources.length ?? 0) >= 2
+  useEffect(() => {
+    if (!workId || !work?.sources.length) {
+      setMergeMap({})
+      return
+    }
+    if (work.sources.length < 2) {
+      setMergeMap({})
+      return
+    }
+    setMergeMap(loadMergeMap(workId, work.sources))
+  }, [workId, work?.sources])
+  const mergedSource = useMemo(() => {
+    if (!work || work.sources.length < 2) return null
+    return buildMergedSource(work, mergeMap)
+  }, [work, mergeMap])
+  const sourceTabs = useMemo(() => {
+    if (!work?.sources.length) return [] as WorkSource[]
+    if (mergedSource) return [mergedSource, ...work.sources]
+    return work.sources
+  }, [work?.sources, mergedSource])
   const manuallySelectedSourceId = activeSourceSelection.workId === workId
     ? activeSourceSelection.sourceId
     : ''
@@ -830,17 +861,32 @@ export function DetailPage() {
   ].filter(id => allowedIds.has(id))
   const artworkPending = workQuery.isFetching && (workQuery.isPlaceholderData || !workQuery.data)
   const artworkReady = settings.isPending ? [] : readyArtworkSources(work, artworkOrder, artworkPending)
-  const galleryReady = manuallySelectedSourceId && !settings.isPending
-    ? readyArtworkSources(work, [manuallySelectedSourceId, ...artworkOrder], artworkPending)
+  const gallerySourceId = manuallySelectedSourceId === MERGED_SOURCE_ID
+    ? ''
+    : manuallySelectedSourceId
+  const galleryReady = gallerySourceId && !settings.isPending
+    ? readyArtworkSources(work, [gallerySourceId, ...artworkOrder], artworkPending)
     : artworkReady
   const gallerySamples = new Map(galleryReady.map(source => [source.source_id, sourceScreenshots.get(source.source_id) ?? []]))
-  const activeSource = work?.sources.find((source) => source.source_id === manuallySelectedSourceId)
+  const preferMerged = canCompareSources && !manuallySelectedSourceId && Boolean(mergedSource)
+  const activeSource = (
+    (manuallySelectedSourceId === MERGED_SOURCE_ID || preferMerged) && mergedSource
+      ? mergedSource
+      : null
+  )
+    || work?.sources.find((source) => source.source_id === manuallySelectedSourceId)
     || work?.sources.find((source) => source.source_id === defaultDetailSourceId)
     || artworkReady[0]
     || work?.sources[0]
   const activeSourceDetailUrl = externalHttpUrl(activeSource?.detail_url)
   const tvWatchSource = (
-    activeSource?.source_id
+    (
+      activeSource?.source_id === MERGED_SOURCE_ID
+        ? work?.sources.find((source) => source.detail_url && source.detail_url === activeSource.detail_url)?.source_id
+          || work?.sources.find((source) => source.detail_url)?.source_id
+          || ''
+        : activeSource?.source_id
+    )
     || routeMetaSeed?.source
     || ''
   ).trim()
@@ -1162,15 +1208,15 @@ export function DetailPage() {
   }
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (!work?.sources.length) return
+    if (!sourceTabs.length) return
     let nextIndex: number | null = null
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % work.sources.length
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index - 1 + work.sources.length) % work.sources.length
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % sourceTabs.length
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index - 1 + sourceTabs.length) % sourceTabs.length
     if (event.key === 'Home') nextIndex = 0
-    if (event.key === 'End') nextIndex = work.sources.length - 1
+    if (event.key === 'End') nextIndex = sourceTabs.length - 1
     if (nextIndex === null) return
     event.preventDefault()
-    const nextSource = work.sources[nextIndex]
+    const nextSource = sourceTabs[nextIndex]
     activateSource(nextSource)
     document.getElementById(`work-source-tab-${nextSource.source_id}`)?.focus()
   }
@@ -1238,13 +1284,38 @@ export function DetailPage() {
 
   const displayCode = work.code || work.canonical_code || lookupCode || t('未知番号')
   const cover = workCover(work, true)
-  const covers = artworkUrls(artworkReady, work.cover, 'cover')
+  const mergedCoverUrls = activeSource?.source_id === MERGED_SOURCE_ID
+    ? activeSource.images
+      .filter((image) => image.kind === 'cover' && image.url.trim())
+      .map((image) => image.url)
+    : []
+  const covers = mergedCoverUrls.length
+    ? mergedCoverUrls
+    : artworkUrls(artworkReady, work.cover, 'cover')
   const backdrops = artworkUrls(artworkReady, work.cover, 'backdrop')
   const synopsis = (
     activeSource?.description?.trim()
     || work.sources.map((source) => source.description?.trim()).find(Boolean)
     || ''
   )
+  const overviewEpisodeText = (
+    (activeSource?.source_id === MERGED_SOURCE_ID ? activeSource.episode_text?.trim() : '')
+    || episodeText
+  )
+  const overviewTags = activeSource?.source_id === MERGED_SOURCE_ID
+    ? (activeSource.details?.tags || []).map((item) => item.label.trim()).filter(Boolean)
+    : work.tags
+  const overviewActors = activeSource?.source_id === MERGED_SOURCE_ID
+    ? (activeSource.details?.actors || []).map((item) => item.label.trim()).filter(Boolean)
+    : work.actors
+  const watchEntrySource = tvWatchSource && tvWatchSource !== MERGED_SOURCE_ID
+    ? tvWatchSource
+    : ''
+  const watchEntry = tvWatchUrl && watchEntrySource
+    ? { source: watchEntrySource, url: tvWatchUrl }
+    : activeSource?.detail_url && activeSource.source_id !== MERGED_SOURCE_ID
+      ? { source: activeSource.source_id, url: activeSource.detail_url }
+      : null
   const metaTypeLabel = contentTypeLabel(metaKind)
   const metaTypeTone = contentTypeTone(metaKind)
   // Only allocate a second slot when the metadata describes a separate backdrop.
@@ -1262,13 +1333,20 @@ export function DetailPage() {
             <WatchLink
               code={displayCode}
               resources="#work-magnets-title"
-              watch={tvWatchUrl && tvWatchSource
-                ? { source: tvWatchSource, url: tvWatchUrl }
-                : activeSource?.detail_url
-                  ? { source: activeSource.source_id, url: activeSource.detail_url }
-                  : null}
+              watch={watchEntry}
             />
             <BookmarkButton kind="detail" entry={{ source: '', url: location.pathname + location.search, code: displayCode, title: work.title, cover: cover?.url || '', editions: [] }} />
+            {canCompareSources ? (
+              <Button
+                type="button"
+                size="small"
+                variant="secondary"
+                onClick={() => setCompareOpen(true)}
+              >
+                <Columns2 aria-hidden="true" />
+                {t('对比来源')}
+              </Button>
+            ) : null}
             {workQuery.isFetching ? (
               <StatusBadge tone="info">
                 <span role="status">{t('正在补充截图与磁链')}</span>
@@ -1329,7 +1407,11 @@ export function DetailPage() {
           <div className="work-overview-heading">
             <div>
               <span className="work-code">{displayCode}</span>
-              <h2>{translatedTitle || work.title}</h2>
+              <h2>
+                {(activeSource?.source_id === MERGED_SOURCE_ID ? activeSource.title.trim() : '')
+                  || translatedTitle
+                  || work.title}
+              </h2>
               {translatedTitle && translation.preferences.showOriginal ? <p className="work-original-title">{work.title}</p> : null}
               <AiTranslationLine text={aiTitles.translate(work.title)} className="work-ai-title" />
               <div className="work-translate-actions">
@@ -1351,13 +1433,20 @@ export function DetailPage() {
           </div>
           <dl className="work-facts">
             {metaTypeLabel ? <div><dt>{t('内容类型')}</dt><dd>{metaTypeLabel}</dd></div> : null}
-            <div><dt>{t('发行日期')}</dt><dd>{work.release_date || t('未知')}</dd></div>
+            <div>
+              <dt>{t('发行日期')}</dt>
+              <dd>
+                {(activeSource?.source_id === MERGED_SOURCE_ID ? activeSource.release_date : null)
+                  || work.release_date
+                  || t('未知')}
+              </dd>
+            </div>
             <div><dt>{t('站点来源')}</dt><dd>{work.sources.length}</dd></div>
             {metaKind === 'tv' ? (
               <div>
                 <dt>{t('剧集')}</dt>
                 <dd>
-                  {episodeText
+                  {overviewEpisodeText
                     || (tvEpisodes.length ? t('{count} 集', { count: tvEpisodes.length }) : null)
                     || (tvEpisodesQuery.isFetching ? t('加载中…') : t('未知'))}
                 </dd>
@@ -1371,17 +1460,17 @@ export function DetailPage() {
               <div className="watch-episode-heading">
                 <strong>{t('剧集')}</strong>
                 <span>
-                  {episodeText
+                  {overviewEpisodeText
                     || (tvEpisodes.length ? t('共 {count} 集', { count: tvEpisodes.length }) : null)
                     || (tvEpisodesQuery.isFetching ? t('正在加载剧集…') : null)
                     || (tvEpisodesQuery.isError ? t('剧集列表暂时无法加载') : null)}
                 </span>
               </div>
-              {tvEpisodes.length > 0 && tvWatchSource && tvWatchUrl ? (
+              {tvEpisodes.length > 0 && watchEntrySource && tvWatchUrl ? (
                 <div className="watch-episode-list" role="list">
                   {tvEpisodes.map((item, index) => {
                     const title = item.name?.trim() || t('第 {n} 集', { n: index + 1 })
-                    const href = watchHref({ source: tvWatchSource, url: tvWatchUrl }, true, '', index)
+                    const href = watchHref({ source: watchEntrySource, url: tvWatchUrl }, true, '', index)
                     return (
                       <Link
                         key={`${item.id}:${index}`}
@@ -1404,17 +1493,17 @@ export function DetailPage() {
               <span>{t('可在下方站点标签中核对各来源记录。')}</span>
             </InlineNotice>
           ) : null}
-          {work.actors.length ? (
+          {overviewActors.length ? (
             <div className="work-terms" role="group" aria-label={t('演员')}>
-              {work.actors.map((actor) => {
+              {overviewActors.map((actor) => {
                 const item = relatedRefForLabel('actor', actor)
                 return <Link key={actor} to={relatedSearchHref(item)}>{actor}</Link>
               })}
             </div>
           ) : null}
-          {work.tags.length ? (
+          {overviewTags.length ? (
             <div className="work-terms muted" role="group" aria-label={t('标签')}>
-              {work.tags.map((tag) => {
+              {overviewTags.map((tag) => {
                 const item = relatedRefForLabel('tag', tag)
                 return <Link to={relatedSearchHref(item)} key={tag}>{tag}</Link>
               })}
@@ -1548,8 +1637,11 @@ export function DetailPage() {
         {work.sources.length ? (
           <>
             <div className="source-tabs" role="tablist" aria-label={t('作品来源')}>
-              {work.sources.map((source, index) => {
+              {sourceTabs.map((source, index) => {
                 const selected = source.source_id === activeSource?.source_id
+                const screenshotCount = source.source_id === MERGED_SOURCE_ID
+                  ? source.images.length
+                  : (sourceScreenshots.get(source.source_id)?.length ?? 0)
                 return (
                   <button
                     type="button"
@@ -1564,7 +1656,7 @@ export function DetailPage() {
                     key={source.source_id}
                   >
                     {sourceName(source.source_id, sites)}
-                    <span>{sourceScreenshots.get(source.source_id)?.length ?? 0}</span>
+                    <span>{screenshotCount}</span>
                   </button>
                 )
               })}
@@ -1586,7 +1678,18 @@ export function DetailPage() {
                     </a>
                   ) : null}
                 </div>
-                {activeSourceError ? <InlineNotice tone="warning">{serviceErrorMessage(activeSourceError, t('该来源的部分详情暂时无法加载'))} <Button disabled={retrySource.isPending || workQuery.isFetching} onClick={()=>activeSource && retrySource.mutate(activeSource)}>{t('仅重试此来源')}</Button></InlineNotice> : null}
+                {activeSource.source_id !== MERGED_SOURCE_ID && activeSourceError ? (
+                  <InlineNotice tone="warning">
+                    {serviceErrorMessage(activeSourceError, t('该来源的部分详情暂时无法加载'))}
+                    {' '}
+                    <Button
+                      disabled={retrySource.isPending || workQuery.isFetching}
+                      onClick={() => activeSource && retrySource.mutate(activeSource)}
+                    >
+                      {t('仅重试此来源')}
+                    </Button>
+                  </InlineNotice>
+                ) : null}
                 {hasSourceDetails(activeSource.details) || Boolean(activeSource.description?.trim()) ? (
                   <SourceDetailsView
                     details={activeSource.details || {
@@ -1602,18 +1705,39 @@ export function DetailPage() {
                     }}
                     fieldSources={activeSource.field_sources}
                     description={activeSource.description}
-                    hrefFor={(item) => relatedSearchHref(item, activeSource.source_id)}
+                    hrefFor={(item) => relatedSearchHref(
+                      item,
+                      activeSource.source_id === MERGED_SOURCE_ID
+                        ? ''
+                        : activeSource.source_id,
+                    )}
                   />
                 ) : null}
 
-                <DetailGalleries
-                  key={detailScope}
-                  active={activeSource}
-                  samples={gallerySamples}
-                  sites={sites}
-                  pending={artworkPending || settings.isPending}
-                  retry={imageRetry}
-                />
+                {activeSource.source_id === MERGED_SOURCE_ID ? (
+                  activeSource.images.length ? (
+                    <div className="source-merged-cover">
+                      {activeSource.images.map((image) => (
+                        <img
+                          key={image.url}
+                          src={image.thumbnail_url || image.url}
+                          alt=""
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                        />
+                      ))}
+                    </div>
+                  ) : null
+                ) : (
+                  <DetailGalleries
+                    key={detailScope}
+                    active={activeSource}
+                    samples={gallerySamples}
+                    sites={sites}
+                    pending={artworkPending || settings.isPending}
+                    retry={imageRetry}
+                  />
+                )}
               </div>
             ) : null}
           </>
@@ -1712,7 +1836,7 @@ export function DetailPage() {
           if (!confirmingMagnet) setPendingMagnet(null)
         }}
       />
-            <DownloadConfirmDialog
+      <DownloadConfirmDialog
         open={pendingWebDownload}
         title={t('下载确认')}
         summary={canonicalCode || displayCode}
@@ -1729,6 +1853,20 @@ export function DetailPage() {
           if (!startWebDownload.isPending && !checkingWebHistory) setPendingWebDownload(false)
         }}
       />
+      {canCompareSources ? (
+        <SourceCompareModal
+          open={compareOpen}
+          work={work}
+          sites={sites}
+          appliedMap={mergeMap}
+          onApply={(next) => {
+            setMergeMap(next)
+            saveMergeMap(workId, next)
+            setActiveSourceSelection({ workId, sourceId: MERGED_SOURCE_ID })
+          }}
+          onClose={() => setCompareOpen(false)}
+        />
+      ) : null}
     </div>
   )
 }

@@ -111,6 +111,22 @@ function collectCoverUrl(item: ManjuCollectTitle): string {
   return item.cover_url.trim()
 }
 
+function ratingFromCollectScore(score: string): {
+  value: number | null
+  votes: number | null
+  text: string | null
+} | null {
+  const raw = score.trim()
+  if (!raw) return null
+  const match = raw.match(/(\d+(?:\.\d+)?)/)
+  const parsed = match ? Number(match[1]) : NaN
+  return {
+    value: Number.isFinite(parsed) ? parsed : null,
+    votes: null,
+    text: raw,
+  }
+}
+
 function collectSourceFromTitle(item: ManjuCollectTitle) {
   const title = item.title.trim() || item.external_id.trim()
   const code = item.external_id.trim() || null
@@ -118,6 +134,8 @@ function collectSourceFromTitle(item: ManjuCollectTitle) {
   const images = coverUrl
     ? [{ kind: 'cover' as const, url: coverUrl, thumbnail_url: null, width: null, height: null }]
     : []
+  const rating = ratingFromCollectScore(item.score)
+  const episodeText = item.episode_text.trim() || null
   return {
     source_id: item.site_id,
     title,
@@ -128,7 +146,7 @@ function collectSourceFromTitle(item: ManjuCollectTitle) {
     details: {
       duration_minutes: null,
       duration_text: null,
-      rating: null,
+      rating,
       makers: [],
       publishers: [],
       series: [],
@@ -146,6 +164,7 @@ function collectSourceFromTitle(item: ManjuCollectTitle) {
     detail_provider: null,
     detail_identity_verified: false,
     description: item.description.trim() || null,
+    episode_text: episodeText,
   }
 }
 

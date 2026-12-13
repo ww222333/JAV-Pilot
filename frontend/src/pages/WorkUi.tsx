@@ -6,6 +6,7 @@ import { useToast } from '../components/ToastProvider'
 import { Button, StatusBadge } from '../components/ui'
 import { api } from '../lib/api'
 import { formatBytes } from '../lib/format'
+import { MERGED_SOURCE_ID } from '../lib/sourceMerge'
 import type { DownloadRequest, DownloadResult, ExcludedTorrent, MagnetProbeItem, MagnetSelectionItem, SiteSettings, WorkImage, WorkMagnet, WorkResult } from '../types'
 import { t, tc } from '../lib/i18n'
 
@@ -255,6 +256,7 @@ export function magnetDownloadAddedMessage(added: DownloadResult, work: WorkResu
 }
 
 export function sourceName(sourceId: string, sites: readonly SiteSettings[]): string {
+  if (sourceId === MERGED_SOURCE_ID) return t('合并')
   return sites.find((site) => site.id === sourceId)?.name || sourceId
 }
 

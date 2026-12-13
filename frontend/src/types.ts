@@ -615,6 +615,8 @@ export interface WorkSource {
   detail_provider?: string | null
   detail_identity_verified?: boolean
   description?: string | null
+  /** Collect-library episode summary (e.g. 更新至40集); absent on live indexers. */
+  episode_text?: string | null
 }
 
 export interface MagnetSourceRef {
