@@ -50,6 +50,7 @@ function jobStatusTone(status: string): 'neutral' | 'success' | 'warning' | 'dan
 }
 
 function collectCoverSrc(item: ManjuCollectTitle): string {
+  // Prefer local decrypted file; fall back to cover proxy (AES decrypt).
   if (item.cover_local_path) {
     return `/api/manju-collect/covers?id=${item.id}`
   }
@@ -60,6 +61,7 @@ function collectCoverSrc(item: ManjuCollectTitle): string {
 }
 
 function CollectTitleThumb({ item }: { item: ManjuCollectTitle }) {
+  const local = item.cover_local_path ? `/api/manju-collect/covers?id=${item.id}` : ''
   const remote = item.cover_url ? coverImageUrl(item.site_id, item.cover_url) : ''
   const [src, setSrc] = useState(() => collectCoverSrc(item))
 
@@ -73,8 +75,12 @@ function CollectTitleThumb({ item }: { item: ManjuCollectTitle }) {
         loading="lazy"
         referrerPolicy="no-referrer"
         onError={() => {
-          if (item.cover_local_path && remote && src !== remote) {
+          if (local && src === local && remote) {
             setSrc(remote)
+            return
+          }
+          if (remote && src === remote && local) {
+            setSrc(local)
             return
           }
           setSrc('')

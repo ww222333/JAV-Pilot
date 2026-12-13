@@ -45,6 +45,10 @@ function coverSrc(item: ManjuCollectTitle): string {
   return ''
 }
 
+function coverRemote(item: ManjuCollectTitle): string {
+  return item.cover_url ? coverImageUrl(item.site_id, item.cover_url) : ''
+}
+
 function resourceMetaKind(item: ManjuCollectTitle): ContentType {
   if (item.content_type === 'jav' || item.content_type === 'domestic' || item.content_type === 'tv') {
     return item.content_type
@@ -81,7 +85,8 @@ function ResourceCard({
   sites: readonly SiteSettings[]
 }) {
   const [src, setSrc] = useState(() => coverSrc(item))
-  const remote = item.cover_url ? coverImageUrl(item.site_id, item.cover_url) : ''
+  const local = item.cover_local_path ? `/api/manju-collect/covers?id=${item.id}` : ''
+  const remote = coverRemote(item)
   const detail = resourceDetailTarget(item)
   const label = item.title || item.external_id
   const body = (
@@ -94,8 +99,12 @@ function ResourceCard({
             loading="lazy"
             referrerPolicy="no-referrer"
             onError={() => {
-              if (item.cover_local_path && remote && src !== remote) {
+              if (local && src === local && remote) {
                 setSrc(remote)
+                return
+              }
+              if (remote && src === remote && local) {
+                setSrc(local)
                 return
               }
               setSrc('')

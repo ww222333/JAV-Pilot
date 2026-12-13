@@ -8,6 +8,8 @@ from urllib.parse import urljoin, urlsplit
 
 from jav_pilot.config.source_catalog import DEFAULT_MANJU_PIC_CDN_HOSTS
 
+from .manju_cover_crypto import is_manju_cdn_host
+
 _EP_SUFFIX_RE = re.compile(
     r"(?i)[\s._\-]*(?:第?\d{1,4}\s*集|e(?:p(?:isode)?)?\s*\d{1,4}|s\d{1,2}e\d{1,4}|全\d{1,4}集)$"
 )
@@ -134,6 +136,14 @@ def _cdn_host_list(hosts: Sequence[str] | None) -> tuple[str, ...]:
     )
 
 
+def _cover_host_allowed(host: str, allowed: Sequence[str]) -> bool:
+    clean = str(host or "").strip().lower().rstrip(".")
+    if not clean:
+        return False
+    # pic.* rotates often; treat as allowed even when whitelist is stale.
+    return is_manju_cdn_host(clean, allowed)
+
+
 def card_lazy_cover(
     html_chunk: object, *, cdn_hosts: Sequence[str] | None = None
 ) -> str:
@@ -144,7 +154,7 @@ def card_lazy_cover(
     url = match.group(1)
     host = (urlsplit(url).hostname or "").lower()
     allowed = _cdn_host_list(cdn_hosts)
-    if allowed and host not in allowed:
+    if allowed and not _cover_host_allowed(host, allowed):
         return ""
     return url
 
@@ -166,13 +176,13 @@ def pick_manju_cover(
         ordered.insert(0, lazy)
     for match in _CDN_COVER_URL_RE.finditer(html or ""):
         host = (match.group(1) or "").lower()
-        if not allowed or host in allowed:
+        if not allowed or _cover_host_allowed(host, allowed):
             ordered.append(match.group(0))
     preferred = ""
     fallback = ""
     for value in ordered:
         host = (urlsplit(value).hostname or "").lower()
-        if allowed and host in allowed and not preferred:
+        if allowed and _cover_host_allowed(host, allowed) and not preferred:
             preferred = value
         elif value.startswith("http") and not fallback:
             fallback = value

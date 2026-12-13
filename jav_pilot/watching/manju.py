@@ -11,7 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import re
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -24,6 +24,20 @@ from ..web_download.providers import (
     _bounded_page,
     _session,
 )
+
+
+def _absolute_https_cover(cover: object, origin: str = "") -> str:
+    """Normalize API/HTML cover URLs so the cover proxy can fetch them."""
+    value = str(cover or "").strip()
+    if not value:
+        return ""
+    if value.startswith("//"):
+        value = f"https:{value}"
+    elif value.startswith("/") and origin:
+        value = urljoin(origin.rstrip("/") + "/", value.lstrip("/"))
+    if not value.startswith("https://"):
+        return ""
+    return value
 
 # Keep in sync with indexers.manju_common.title_key (avoid importing indexers).
 _TITLE_KEY_RE = re.compile(
@@ -214,7 +228,7 @@ def parse_search(
                 "title": clean_title,
                 "code": clean_title,
                 "editions": ["原片"],
-                "cover": cover if str(cover).startswith("https://") else "",
+                "cover": _absolute_https_cover(cover, origin),
                 "preview": "",
             }
         )
@@ -497,8 +511,7 @@ def describe(source: str, page_url: str) -> dict:
             plot = str((meta_desc.get("content") if meta_desc else "") or "").strip()[:3000]
     if not title:
         raise WebDownloadProviderError("站点作品暂时无法解析", code="response_invalid")
-    if not cover.startswith("https://"):
-        cover = ""
+    cover = _absolute_https_cover(cover, site_origin)
     try:
         episodes = [
             {"id": item["id"], "name": item["name"]}

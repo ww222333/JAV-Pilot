@@ -12,6 +12,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from ..indexers.manju_cover_crypto import (
+    image_content_type,
+    looks_like_image,
+    maybe_decrypt_manju_cover,
+)
 from .parser import DEFAULT_LIST_ORIGIN, list_page_url, parse_detail_html, parse_list_html
 from .store import ManjuCollectError, ManjuCollectStore, manju_collect_store
 
@@ -313,8 +318,18 @@ class ManjuCollectRunner:
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 body = response.read(6 * 1024 * 1024)
-                content_type = str(response.headers.get("Content-Type") or "")
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError):
+            return ""
+        if not body:
+            return ""
+        host = urlsplit(cover_url).hostname or ""
+        decrypted = maybe_decrypt_manju_cover(body, host=host)
+        if decrypted is not None:
+            body, content_type = decrypted
+        elif looks_like_image(body):
+            content_type = image_content_type(body)
+        else:
+            # Ciphertext that failed to decrypt — do not persist unusable bytes.
             return ""
         suffix = ".jpg"
         if "png" in content_type:

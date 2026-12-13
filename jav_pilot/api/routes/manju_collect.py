@@ -5,7 +5,10 @@ from __future__ import annotations
 import mimetypes
 import sqlite3
 from http import HTTPStatus
+from urllib.parse import urlsplit
 
+from ...config.settings import COLLECTION_CAPABILITY, load_settings, site_has_capability
+from ...indexers.manju_cover_crypto import looks_like_image, maybe_decrypt_manju_cover
 from ...manju_collect import (
     ManjuCollectError,
     cancel_job,
@@ -16,7 +19,6 @@ from ...manju_collect import (
     start_job,
 )
 from ...manju_collect.parser import DEFAULT_LIST_ORIGIN
-from ...config.settings import COLLECTION_CAPABILITY, load_settings, site_has_capability
 from ..base import BaseHandler
 from ..request import int_param, query_params, single_param
 
@@ -30,13 +32,29 @@ class ManjuCollectRoutes(BaseHandler):
             title_id = int_param(params, "id", 0)
             if title_id <= 0:
                 raise ManjuCollectError("cover id is required")
-            path = manju_collect_store().resolve_cover_path(title_id)
+            store = manju_collect_store()
+            path = store.resolve_cover_path(title_id)
             size = path.stat().st_size
             if size <= 0 or size > _MAX_COVER_BYTES:
                 raise ManjuCollectError("local cover file is invalid")
+            body = path.read_bytes()
             content_type = mimetypes.guess_type(path.name)[0] or "image/jpeg"
+            if not looks_like_image(body):
+                title = store.get_title(title_id)
+                cover_url = str(title.get("cover_url") or "")
+                host = urlsplit(cover_url).hostname or "" if cover_url else ""
+                decrypted = maybe_decrypt_manju_cover(body, host=host)
+                if decrypted is None:
+                    raise ManjuCollectError(
+                        "local cover is encrypted and could not be decoded"
+                    )
+                body, content_type = decrypted
+                try:
+                    path.write_bytes(body)
+                except OSError:
+                    pass
             self._send_bytes(
-                path.read_bytes(),
+                body,
                 content_type=content_type,
                 cache_control="private, max-age=86400",
                 headers={"X-Content-Type-Options": "nosniff"},

@@ -678,14 +678,11 @@ def _open_cover_stream(
 
             content_type = _response_content_type(response.headers)
             is_preview = policy.path_pattern is _AV123_PREVIEW_PATH
-            allow_octet = policy.decrypt_cdn and content_type in {
-                "application/octet-stream",
-                "binary/octet-stream",
-                "application/octetstream",
-            }
+            # Manju CDN ciphertext is often mislabeled (octet-stream, empty, or fake jpeg).
+            # Accept the body and let decrypt_cdn decide whether it is a real image.
             if (
-                content_type not in _RASTER_IMAGE_TYPES
-                and not allow_octet
+                not policy.decrypt_cdn
+                and content_type not in _RASTER_IMAGE_TYPES
                 and not (is_preview and content_type == "video/mp4")
             ):
                 raise CoverUpstreamError(
