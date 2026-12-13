@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import mimetypes
+import sqlite3
 from http import HTTPStatus
 
 from ...manju_collect import (
@@ -53,7 +54,7 @@ class ManjuCollectRoutes(BaseHandler):
                 offset=int_param(params, "offset", 0),
             )
             self._send_json(payload)
-        except (ManjuCollectError, TypeError, ValueError) as exc:
+        except (ManjuCollectError, TypeError, ValueError, sqlite3.Error) as exc:
             self._send_json({"error": str(exc)}, 400)
 
     def _handle_manju_collect_titles_get(self, query_string: str) -> None:
@@ -69,7 +70,7 @@ class ManjuCollectRoutes(BaseHandler):
                 offset=int_param(params, "offset", 0),
             )
             self._send_json(payload)
-        except (ManjuCollectError, TypeError, ValueError) as exc:
+        except (ManjuCollectError, TypeError, ValueError, sqlite3.Error) as exc:
             self._send_json({"error": str(exc)}, 400)
 
     def _handle_manju_collect_jobs_create(self) -> None:
@@ -110,7 +111,7 @@ class ManjuCollectRoutes(BaseHandler):
             )
             start_job(str(job["id"]), list_origin=DEFAULT_LIST_ORIGIN)
             self._send_json({"ok": True, "job": store.get_job(str(job["id"]))})
-        except (ManjuCollectError, TypeError, ValueError) as exc:
+        except (ManjuCollectError, TypeError, ValueError, sqlite3.Error) as exc:
             self._send_json({"error": str(exc)}, 400)
 
     def _handle_manju_collect_jobs_action(self) -> None:
@@ -129,5 +130,5 @@ class ManjuCollectRoutes(BaseHandler):
                 self._send_json({"ok": True, "job": store.get_job(job_id)})
                 return
             raise ManjuCollectError("unsupported collect action")
-        except (ManjuCollectError, TypeError, ValueError) as exc:
+        except (ManjuCollectError, TypeError, ValueError, sqlite3.Error) as exc:
             self._send_json({"error": str(exc)}, 400)
