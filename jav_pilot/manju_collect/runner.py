@@ -131,6 +131,7 @@ class ManjuCollectRunner:
                         request_count = self._after_request(job, request_count)
                     self.store.upsert_title(
                         site_id=str(job["site_id"]),
+                        content_type=str(job.get("content_type") or "tv"),
                         content_kind=channel,
                         external_id=external_id,
                         title=str(item.get("title") or ""),
@@ -162,6 +163,7 @@ class ManjuCollectRunner:
         rows = self.store.titles_for_detail(
             site_id=str(job["site_id"]),
             channels=channels,
+            content_type=str(job.get("content_type") or ""),
             force=bool(job["force_detail"]),
         )
         total = len(rows)
@@ -202,6 +204,9 @@ class ManjuCollectRunner:
                 request_count = self._after_request(job, request_count)
             self.store.upsert_title(
                 site_id=str(job["site_id"]),
+                content_type=str(
+                    job.get("content_type") or row.get("content_type") or "tv"
+                ),
                 content_kind=str(row["content_kind"]),
                 external_id=str(row["external_id"]),
                 title=str(detail.get("title") or row.get("title") or ""),

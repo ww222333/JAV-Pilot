@@ -80,6 +80,7 @@ def test_store_upsert_and_jobs(tmp_path: Path) -> None:
     job = store.create_job(
         site_id="huangguoai",
         mode="list",
+        content_type="tv",
         channels=["ai-duanju"],
         interval_min=1,
         interval_max=2,
@@ -90,9 +91,11 @@ def test_store_upsert_and_jobs(tmp_path: Path) -> None:
     )
     assert job["status"] == "pending"
     assert job["channels"] == ["ai-duanju"]
+    assert job["content_type"] == "tv"
 
     title = store.upsert_title(
         site_id="huangguoai",
+        content_type="tv",
         content_kind="ai-duanju",
         external_id="123",
         title="测试短剧",
@@ -104,8 +107,11 @@ def test_store_upsert_and_jobs(tmp_path: Path) -> None:
         list_payload={"external_id": "123"},
     )
     assert title["title"] == "测试短剧"
+    assert title["content_type"] == "tv"
+    assert title["content_kind"] == "ai-duanju"
     again = store.upsert_title(
         site_id="huangguoai",
+        content_type="domestic",
         content_kind="ai-duanju",
         external_id="123",
         title="测试短剧改",
@@ -113,10 +119,29 @@ def test_store_upsert_and_jobs(tmp_path: Path) -> None:
         mark_detail=True,
     )
     assert again["title"] == "测试短剧改"
+    assert again["content_type"] == "domestic"
     assert again["detail_collected_at"] > 0
 
-    listed = store.list_titles(site_id="huangguoai", content_kind="ai-duanju")
+    listed = store.list_titles(
+        site_id="huangguoai", content_type="domestic", content_kind="ai-duanju"
+    )
     assert listed["total"] == 1
+    assert store.list_titles(content_type="jav")["total"] == 0
 
     with pytest.raises(ManjuCollectError):
         store.create_job(site_id="huangguoai", mode="list", channels=["nope"])
+
+    cover = store.covers_dir / "huangguoai" / "ai-duanju" / "123.jpg"
+    cover.parent.mkdir(parents=True, exist_ok=True)
+    cover.write_bytes(b"jpeg-bytes")
+    store.upsert_title(
+        site_id="huangguoai",
+        content_type="domestic",
+        content_kind="ai-duanju",
+        external_id="123",
+        cover_local_path=str(cover),
+    )
+    resolved = store.resolve_cover_path(int(again["id"]))
+    assert resolved == cover.resolve()
+    with pytest.raises(ManjuCollectError):
+        store.resolve_cover_path(999999)

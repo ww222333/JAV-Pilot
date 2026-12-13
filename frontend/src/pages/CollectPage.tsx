@@ -15,6 +15,31 @@ const CHANNEL_OPTIONS = [
   { id: 'ai-manju', label: '漫剧' },
 ] as const
 
+const CONTENT_TYPE_OPTIONS = [
+  { id: 'jav', label: 'JAV' },
+  { id: 'domestic', label: '国产' },
+  { id: 'tv', label: '电视剧' },
+] as const
+
+function contentTypeLabel(value: string): string {
+  if (value === 'jav') return t('JAV')
+  if (value === 'domestic') return t('国产')
+  if (value === 'tv') return t('电视剧')
+  return value || '—'
+}
+
+function channelLabel(value: string): string {
+  if (value === 'ai-manju') return t('漫剧')
+  if (value === 'ai-duanju') return t('短剧')
+  return value
+}
+
+function defaultContentType(site: SiteSettings | undefined): 'jav' | 'domestic' | 'tv' {
+  const first = site?.content_types?.[0]
+  if (first === 'jav' || first === 'domestic' || first === 'tv') return first
+  return 'tv'
+}
+
 function jobStatusTone(status: string): 'neutral' | 'success' | 'warning' | 'danger' | 'info' {
   if (status === 'completed') return 'success'
   if (status === 'failed' || status === 'cancelled') return 'danger'
@@ -34,6 +59,13 @@ function formatTime(value: number): string {
 
 function collectionSites(sites: readonly SiteSettings[]): SiteSettings[] {
   return sites.filter((site) => site.enabled && site.capabilities.includes('collection'))
+}
+
+function siteDisplayName(sites: readonly SiteSettings[], siteId: string): string {
+  const match = sites.find((site) => site.id === siteId)
+  const name = match?.name?.trim()
+  if (!name) return siteId
+  return name === siteId ? name : `${name}（${siteId}）`
 }
 
 export function CollectPage() {
@@ -121,8 +153,9 @@ export function CollectPage() {
               <tr>
                 <th>{t('时间')}</th>
                 <th>{t('站点')}</th>
+                <th>{t('入库类型')}</th>
                 <th>{t('模式')}</th>
-                <th>{t('频道')}</th>
+                <th>{t('站点频道')}</th>
                 <th>{t('进度')}</th>
                 <th>{t('状态')}</th>
                 <th>{t('操作')}</th>
@@ -133,6 +166,7 @@ export function CollectPage() {
                 <JobRow
                   key={job.id}
                   job={job}
+                  sites={settings.data?.settings.sites ?? []}
                   cancelling={cancelMutation.isPending}
                   onCancel={() => cancelMutation.mutate(job.id)}
                 />
@@ -158,7 +192,8 @@ export function CollectPage() {
             <thead>
               <tr>
                 <th>{t('标题')}</th>
-                <th>{t('类型')}</th>
+                <th>{t('入库类型')}</th>
+                <th>{t('站点频道')}</th>
                 <th>{t('站点')}</th>
                 <th>{t('评分')}</th>
                 <th>{t('集数')}</th>
@@ -179,8 +214,9 @@ export function CollectPage() {
                       ) : null}
                     </div>
                   </td>
-                  <td>{item.content_kind === 'ai-manju' ? t('漫剧') : t('短剧')}</td>
-                  <td>{item.site_id}</td>
+                  <td>{contentTypeLabel(item.content_type)}</td>
+                  <td>{channelLabel(item.content_kind)}</td>
+                  <td title={item.site_id}>{siteDisplayName(settings.data?.settings.sites ?? [], item.site_id)}</td>
                   <td>{item.score || '—'}</td>
                   <td>{item.episode_text || '—'}</td>
                   <td>{formatTime(item.collected_at)}</td>
@@ -207,10 +243,12 @@ export function CollectPage() {
 
 function JobRow({
   job,
+  sites,
   onCancel,
   cancelling,
 }: {
   job: ManjuCollectJob
+  sites: readonly SiteSettings[]
   onCancel: () => void
   cancelling: boolean
 }) {
@@ -218,9 +256,10 @@ function JobRow({
   return (
     <tr>
       <td>{formatTime(job.created_at)}</td>
-      <td>{job.site_id}</td>
+      <td title={job.site_id}>{siteDisplayName(sites, job.site_id)}</td>
+      <td>{contentTypeLabel(job.content_type)}</td>
       <td>{job.mode === 'detail' ? t('详情') : t('列表')}</td>
-      <td>{job.channels.map((channel) => (channel === 'ai-manju' ? t('漫剧') : t('短剧'))).join(' / ')}</td>
+      <td>{job.channels.map((channel) => channelLabel(channel)).join(' / ')}</td>
       <td>
         <div className="collect-stack">
           <span>
@@ -259,6 +298,9 @@ function CollectDialog({
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [mode, setMode] = useState<'list' | 'detail'>('list')
   const [siteId, setSiteId] = useState(sites[0]?.id ?? '')
+  const [contentType, setContentType] = useState<'jav' | 'domestic' | 'tv'>(
+    defaultContentType(sites[0]),
+  )
   const [channels, setChannels] = useState<string[]>(['ai-duanju', 'ai-manju'])
   const [intervalMin, setIntervalMin] = useState(1)
   const [intervalMax, setIntervalMax] = useState(3)
@@ -276,9 +318,12 @@ function CollectDialog({
   }, [open])
 
   useEffect(() => {
-    if (open && sites[0] && !sites.some((site) => site.id === siteId)) {
-      setSiteId(sites[0].id)
+    if (!open || !sites.length) return
+    const selected = sites.find((site) => site.id === siteId) ?? sites[0]
+    if (!sites.some((site) => site.id === siteId)) {
+      setSiteId(selected.id)
     }
+    setContentType(defaultContentType(selected))
   }, [open, siteId, sites])
 
   const createMutation = useMutation({
@@ -316,13 +361,30 @@ function CollectDialog({
             </select>
           </Field>
           <Field label={t('站点')}>
-            <select value={siteId} onChange={(event) => setSiteId(event.target.value)}>
+            <select
+              value={siteId}
+              onChange={(event) => {
+                const nextId = event.target.value
+                setSiteId(nextId)
+                setContentType(defaultContentType(sites.find((site) => site.id === nextId)))
+              }}
+            >
               {sites.map((site) => (
                 <option key={site.id} value={site.id}>{site.name || site.id}</option>
               ))}
             </select>
           </Field>
-          <Field label={t('频道')} className="field-span-full" hint={t('首期支持黄果 CloudFront 短剧 / 漫剧列表')}>
+          <Field label={t('入库类型')} hint={t('与媒体库一致：JAV / 国产 / 电视剧')}>
+            <select
+              value={contentType}
+              onChange={(event) => setContentType(event.target.value as 'jav' | 'domestic' | 'tv')}
+            >
+              {CONTENT_TYPE_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>{t(option.label)}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t('站点频道')} className="field-span-full" hint={t('站点列表分类（短剧 / 漫剧），与入库类型无关')}>
             <div className="site-content-type-options" role="group">
               {CHANNEL_OPTIONS.map((option) => (
                 <label key={option.id}>
@@ -382,6 +444,7 @@ function CollectDialog({
               }
               createMutation.mutate({
                 site_id: siteId,
+                content_type: contentType,
                 mode,
                 channels,
                 interval_min: intervalMin,

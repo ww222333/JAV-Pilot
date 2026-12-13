@@ -88,6 +88,9 @@ GET_ROUTES: dict[str, Route] = {
     "/api/manju-collect/titles": Route(
         "_handle_manju_collect_titles_get", with_query=True
     ),
+    "/api/manju-collect/covers": Route(
+        "_handle_manju_collect_cover_get", with_query=True
+    ),
     "/api/web-downloads": Route("_handle_web_downloads", with_query=True),
     "/api/resource-searches": Route("_handle_resource_search", with_query=True),
     "/api/web-downloads/control": Route("_handle_web_download_control_get"),

@@ -1019,6 +1019,7 @@ export interface OrganizerHistoryPayload {
 export interface ManjuCollectJob {
   id: string
   site_id: string
+  content_type: 'jav' | 'domestic' | 'tv' | string
   mode: 'list' | 'detail' | string
   channels: string[]
   interval_min: number
@@ -1047,6 +1048,7 @@ export interface ManjuCollectJobsPayload {
 export interface ManjuCollectTitle {
   id: number
   site_id: string
+  content_type: 'jav' | 'domestic' | 'tv' | string
   content_kind: string
   external_id: string
   title: string
@@ -1071,6 +1073,7 @@ export interface ManjuCollectTitlesPayload {
 
 export interface ManjuCollectJobCreate {
   site_id: string
+  content_type: 'jav' | 'domestic' | 'tv'
   mode: 'list' | 'detail'
   channels: string[]
   interval_min: number

@@ -19,6 +19,7 @@ const LoginPage = lazy(() => recoverableImport('src/pages/LoginPage.tsx', 'Login
 const MetadataPage = lazy(() => recoverableImport('src/pages/MetadataPage.tsx', 'MetadataPage', () => import('./pages/MetadataPage')).then((module) => ({ default: module.MetadataPage })))
 const OrganizerPage = lazy(() => recoverableImport('src/pages/OrganizerPage.tsx', 'OrganizerPage', () => import('./pages/OrganizerPage')).then((module) => ({ default: module.OrganizerPage })))
 const CollectPage = lazy(() => recoverableImport('src/pages/CollectPage.tsx', 'CollectPage', () => import('./pages/CollectPage')).then((module) => ({ default: module.CollectPage })))
+const ResourceLibraryPage = lazy(() => recoverableImport('src/pages/ResourceLibraryPage.tsx', 'ResourceLibraryPage', () => import('./pages/ResourceLibraryPage')).then((module) => ({ default: module.ResourceLibraryPage })))
 const SearchPage = lazy(() => recoverableImport('src/pages/SearchPage.tsx', 'SearchPage', () => import('./pages/SearchPage')).then((module) => ({ default: module.SearchPage })))
 const SettingsPage = lazy(() => recoverableImport('src/pages/SettingsPage.tsx', 'SettingsPage', () => import('./pages/SettingsPage')).then((module) => ({ default: module.SettingsPage })))
 const WorkflowDefaultsPage = lazy(() => recoverableImport('src/pages/WorkflowDefaultsPage.tsx', 'WorkflowDefaultsPage', () => import('./pages/WorkflowDefaultsPage')).then((module) => ({ default: module.WorkflowDefaultsPage })))
@@ -128,6 +129,7 @@ export default function App() {
             <Route path="/search-history" element={lazyRoute(<SearchHistoryPage />)} />
             <Route path="/rankings" element={lazyRoute(<RankingsPage />)} />
             <Route path="/watch" element={lazyRoute(<WatchPage />)} />
+            <Route path="/resources" element={lazyRoute(<ResourceLibraryPage />)} />
             <Route path="/tasks" element={lazyRoute(<TasksPage />)} />
             <Route path="/favorites" element={lazyRoute(<FavoritesPage />)} />
             <Route path="/downloads" element={lazyRoute(<DownloadsPage />)} />

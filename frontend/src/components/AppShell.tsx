@@ -239,6 +239,7 @@ const navigationGroups: NavigationGroup[] = [
       { to: '/search', label: t('搜索'), icon: Search },
       { to: '/rankings', label: t('排行榜'), icon: Trophy },
       { to: '/watch', label: t('在线观看'), icon: Play },
+      { to: '/resources', label: t('资源库'), icon: Clapperboard },
     ],
   },
   {

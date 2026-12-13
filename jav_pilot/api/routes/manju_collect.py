@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import mimetypes
+from http import HTTPStatus
+
 from ...manju_collect import (
     ManjuCollectError,
     cancel_job,
@@ -13,8 +16,30 @@ from ...config.settings import COLLECTION_CAPABILITY, load_settings, site_has_ca
 from ..base import BaseHandler
 from ..request import int_param, query_params, single_param
 
+_MAX_COVER_BYTES = 6 * 1024 * 1024
+
 
 class ManjuCollectRoutes(BaseHandler):
+    def _handle_manju_collect_cover_get(self, query_string: str) -> None:
+        try:
+            params = query_params(query_string)
+            title_id = int_param(params, "id", 0)
+            if title_id <= 0:
+                raise ManjuCollectError("cover id is required")
+            path = manju_collect_store().resolve_cover_path(title_id)
+            size = path.stat().st_size
+            if size <= 0 or size > _MAX_COVER_BYTES:
+                raise ManjuCollectError("local cover file is invalid")
+            content_type = mimetypes.guess_type(path.name)[0] or "image/jpeg"
+            self._send_bytes(
+                path.read_bytes(),
+                content_type=content_type,
+                cache_control="private, max-age=86400",
+                headers={"X-Content-Type-Options": "nosniff"},
+            )
+        except (ManjuCollectError, TypeError, ValueError, OSError) as exc:
+            self._send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+
     def _handle_manju_collect_jobs_get(self, query_string: str) -> None:
         try:
             params = query_params(query_string)
@@ -37,6 +62,7 @@ class ManjuCollectRoutes(BaseHandler):
             store = manju_collect_store()
             payload = store.list_titles(
                 site_id=single_param(params, "site_id") or "",
+                content_type=single_param(params, "content_type") or "",
                 content_kind=single_param(params, "content_kind") or "",
                 missing_detail=single_param(params, "missing_detail") in {"1", "true", "yes"},
                 limit=int_param(params, "limit", 50),
@@ -67,8 +93,11 @@ class ManjuCollectRoutes(BaseHandler):
             if not isinstance(channels, list):
                 raise ManjuCollectError("channels must be a list")
             store = manju_collect_store()
+            site_types = site.get("content_types") if isinstance(site.get("content_types"), list) else []
+            default_type = str(site_types[0]) if site_types else "tv"
             job = store.create_job(
                 site_id=site_id,
+                content_type=str(body.get("content_type") or default_type),
                 mode=str(body.get("mode") or "list"),
                 channels=[str(item) for item in channels],
                 interval_min=float(body.get("interval_min", 1)),

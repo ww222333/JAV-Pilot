@@ -11,11 +11,13 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from ..config.content_types import CONTENT_TYPE_SET, normalize_content_type
 from ..config.paths import default_database_path, runtime_data_dir
 
 JOB_MODES = frozenset({"list", "detail"})
 JOB_STATUSES = frozenset({"pending", "running", "paused", "completed", "failed", "cancelled"})
 CHANNELS = frozenset({"ai-duanju", "ai-manju"})
+DEFAULT_CONTENT_TYPE = "tv"
 DEFAULT_LIMIT = 50
 MAX_TEXT = 500
 _LOCK = threading.Lock()
@@ -40,6 +42,7 @@ class ManjuCollectStore:
                 CREATE TABLE IF NOT EXISTS manju_titles (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     site_id TEXT NOT NULL,
+                    content_type TEXT NOT NULL DEFAULT 'tv',
                     content_kind TEXT NOT NULL,
                     external_id TEXT NOT NULL,
                     title TEXT NOT NULL DEFAULT '',
@@ -59,11 +62,14 @@ class ManjuCollectStore:
                 );
                 CREATE INDEX IF NOT EXISTS manju_titles_site_kind
                     ON manju_titles(site_id, content_kind, collected_at DESC);
+                CREATE INDEX IF NOT EXISTS manju_titles_content_type
+                    ON manju_titles(content_type, collected_at DESC);
                 CREATE INDEX IF NOT EXISTS manju_titles_title
                     ON manju_titles(title);
                 CREATE TABLE IF NOT EXISTS manju_collect_jobs (
                     id TEXT PRIMARY KEY,
                     site_id TEXT NOT NULL,
+                    content_type TEXT NOT NULL DEFAULT 'tv',
                     mode TEXT NOT NULL,
                     channels TEXT NOT NULL,
                     interval_min REAL NOT NULL DEFAULT 1,
@@ -85,6 +91,10 @@ class ManjuCollectStore:
                     ON manju_collect_jobs(created_at DESC);
                 """
             )
+            _ensure_column(connection, "manju_titles", "content_type", "TEXT NOT NULL DEFAULT 'tv'")
+            _ensure_column(
+                connection, "manju_collect_jobs", "content_type", "TEXT NOT NULL DEFAULT 'tv'"
+            )
             connection.commit()
 
     def create_job(
@@ -93,6 +103,7 @@ class ManjuCollectStore:
         site_id: str,
         mode: str,
         channels: list[str],
+        content_type: str = DEFAULT_CONTENT_TYPE,
         interval_min: float = 1.0,
         interval_max: float = 3.0,
         pause_every: int = 0,
@@ -107,6 +118,9 @@ class ManjuCollectStore:
         clean_site = _safe_text(site_id, 64)
         if not clean_site:
             raise ManjuCollectError("collect site_id is required")
+        clean_type = normalize_content_type(content_type, default=DEFAULT_CONTENT_TYPE)
+        if clean_type not in CONTENT_TYPE_SET:
+            raise ManjuCollectError("content_type must be jav, domestic, or tv")
         clean_channels = [
             item for item in (_safe_text(value, 32).lower() for value in channels) if item
         ]
@@ -122,14 +136,15 @@ class ManjuCollectStore:
         with _LOCK, closing(self._connect()) as connection:
             connection.execute(
                 "INSERT INTO manju_collect_jobs ("
-                "id, site_id, mode, channels, interval_min, interval_max, "
+                "id, site_id, content_type, mode, channels, interval_min, interval_max, "
                 "pause_every, pause_seconds, save_images, force_detail, max_pages, "
                 "status, progress_done, progress_total, progress_message, error, "
                 "created_at, updated_at"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, '', '', ?, ?)",
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, '', '', ?, ?)",
                 (
                     job_id,
                     clean_site,
+                    clean_type,
                     clean_mode,
                     json.dumps(clean_channels, ensure_ascii=False),
                     low,
@@ -227,6 +242,7 @@ class ManjuCollectStore:
         site_id: str,
         content_kind: str,
         external_id: str,
+        content_type: str = DEFAULT_CONTENT_TYPE,
         title: str = "",
         cover_url: str = "",
         cover_local_path: str = "",
@@ -243,6 +259,7 @@ class ManjuCollectStore:
         kind = str(content_kind or "").strip().lower()
         if kind not in CHANNELS:
             raise ManjuCollectError("content_kind must be ai-duanju or ai-manju")
+        clean_type = normalize_content_type(content_type, default=DEFAULT_CONTENT_TYPE)
         eid = _safe_text(external_id, 64)
         sid = _safe_text(site_id, 64)
         if not eid or not sid:
@@ -254,11 +271,13 @@ class ManjuCollectStore:
         with _LOCK, closing(self._connect()) as connection:
             connection.execute(
                 "INSERT INTO manju_titles ("
-                "site_id, content_kind, external_id, title, cover_url, cover_local_path, "
-                "score, episode_text, views, tags, detail_url, description, "
+                "site_id, content_type, content_kind, external_id, title, cover_url, "
+                "cover_local_path, score, episode_text, views, tags, detail_url, description, "
                 "list_payload, detail_payload, collected_at, detail_collected_at"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(site_id, content_kind, external_id) DO UPDATE SET "
+                "content_type = CASE WHEN excluded.content_type != '' "
+                "THEN excluded.content_type ELSE manju_titles.content_type END, "
                 "title = CASE WHEN excluded.title != '' THEN excluded.title ELSE manju_titles.title END, "
                 "cover_url = CASE WHEN excluded.cover_url != '' THEN excluded.cover_url ELSE manju_titles.cover_url END, "
                 "cover_local_path = CASE WHEN excluded.cover_local_path != '' "
@@ -281,6 +300,7 @@ class ManjuCollectStore:
                 "ELSE manju_titles.detail_collected_at END",
                 (
                     sid,
+                    clean_type,
                     kind,
                     eid,
                     _safe_text(title, 200),
@@ -308,10 +328,36 @@ class ManjuCollectStore:
         assert row is not None
         return _title_row(row)
 
+    def get_title(self, title_id: int) -> dict[str, object]:
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT * FROM manju_titles WHERE id = ?",
+                (int(title_id),),
+            ).fetchone()
+        if row is None:
+            raise ManjuCollectError("collect title was not found")
+        return _title_row(row)
+
+    def resolve_cover_path(self, title_id: int) -> Path:
+        title = self.get_title(title_id)
+        raw = str(title.get("cover_local_path") or "").strip()
+        if not raw:
+            raise ManjuCollectError("local cover is not available")
+        path = Path(raw).expanduser().resolve()
+        root = self.covers_dir.resolve()
+        try:
+            path.relative_to(root)
+        except ValueError as exc:
+            raise ManjuCollectError("local cover path is invalid") from exc
+        if not path.is_file():
+            raise ManjuCollectError("local cover file is missing")
+        return path
+
     def list_titles(
         self,
         *,
         site_id: str = "",
+        content_type: str = "",
         content_kind: str = "",
         missing_detail: bool = False,
         limit: int = DEFAULT_LIMIT,
@@ -324,6 +370,12 @@ class ManjuCollectStore:
         if site_id:
             clauses.append("site_id = ?")
             values.append(_safe_text(site_id, 64))
+        if content_type:
+            clean_type = str(content_type or "").strip().lower()
+            if clean_type not in CONTENT_TYPE_SET:
+                raise ManjuCollectError("content_type must be jav, domestic, or tv")
+            clauses.append("content_type = ?")
+            values.append(clean_type)
         if content_kind:
             kind = _safe_text(content_kind, 32).lower()
             if kind not in CHANNELS:
@@ -356,6 +408,7 @@ class ManjuCollectStore:
         *,
         site_id: str,
         channels: list[str],
+        content_type: str = "",
         force: bool = False,
         limit: int = 5000,
     ) -> list[dict[str, object]]:
@@ -364,12 +417,21 @@ class ManjuCollectStore:
             return []
         placeholders = ",".join("?" for _ in kinds)
         clause = "" if force else "AND detail_collected_at <= 0"
+        values: list[object] = [_safe_text(site_id, 64), *kinds]
+        type_clause = ""
+        if content_type:
+            clean_type = str(content_type or "").strip().lower()
+            if clean_type in CONTENT_TYPE_SET:
+                type_clause = "AND content_type = ?"
+                values.append(clean_type)
+        values.append(max(1, min(20000, int(limit))))
         with closing(self._connect()) as connection:
             rows = connection.execute(
                 f"SELECT * FROM manju_titles "
-                f"WHERE site_id = ? AND content_kind IN ({placeholders}) {clause} "
+                f"WHERE site_id = ? AND content_kind IN ({placeholders}) "
+                f"{type_clause} {clause} "
                 "ORDER BY collected_at DESC LIMIT ?",
-                (_safe_text(site_id, 64), *kinds, max(1, min(20000, int(limit)))),
+                tuple(values),
             ).fetchall()
         return [_title_row(row) for row in rows]
 
@@ -395,6 +457,18 @@ def _safe_text(value: object, limit: int) -> str:
     return str(value or "").replace("\r", "").strip()[:limit]
 
 
+def _ensure_column(
+    connection: sqlite3.Connection, table: str, column: str, definition: str
+) -> None:
+    existing = {
+        str(row[1])
+        for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
+    }
+    if column in existing:
+        return
+    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 def _job_row(row: sqlite3.Row) -> dict[str, object]:
     channels = []
     try:
@@ -403,9 +477,14 @@ def _job_row(row: sqlite3.Row) -> dict[str, object]:
             channels = [str(item) for item in raw]
     except json.JSONDecodeError:
         channels = []
+    keys = set(row.keys())
     return {
         "id": row["id"],
         "site_id": row["site_id"],
+        "content_type": normalize_content_type(
+            row["content_type"] if "content_type" in keys else DEFAULT_CONTENT_TYPE,
+            default=DEFAULT_CONTENT_TYPE,
+        ),
         "mode": row["mode"],
         "channels": channels,
         "interval_min": float(row["interval_min"]),
@@ -432,9 +511,14 @@ def _title_row(row: sqlite3.Row) -> dict[str, object]:
         tags = []
     if not isinstance(tags, list):
         tags = []
+    keys = set(row.keys())
     return {
         "id": int(row["id"]),
         "site_id": row["site_id"],
+        "content_type": normalize_content_type(
+            row["content_type"] if "content_type" in keys else DEFAULT_CONTENT_TYPE,
+            default=DEFAULT_CONTENT_TYPE,
+        ),
         "content_kind": row["content_kind"],
         "external_id": row["external_id"],
         "title": row["title"],
@@ -453,6 +537,7 @@ def _title_row(row: sqlite3.Row) -> dict[str, object]:
 
 __all__ = [
     "CHANNELS",
+    "DEFAULT_CONTENT_TYPE",
     "JOB_MODES",
     "JOB_STATUSES",
     "ManjuCollectError",
