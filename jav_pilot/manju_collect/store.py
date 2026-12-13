@@ -13,7 +13,8 @@ from typing import Any
 
 from ..config.content_types import CONTENT_TYPE_SET, normalize_content_type
 from ..config.paths import default_database_path, runtime_data_dir
-from .sites import ALL_COLLECT_CHANNELS
+from ..translation.chinese import to_simplified
+from .sites import ALL_COLLECT_CHANNELS, SIMPLIFY_TEXT_SITE_IDS
 
 JOB_MODES = frozenset({"list", "detail"})
 JOB_STATUSES = frozenset({"pending", "running", "paused", "completed", "failed", "cancelled"})
@@ -608,24 +609,35 @@ def _title_row(row: sqlite3.Row) -> dict[str, object]:
     if not isinstance(tags, list):
         tags = []
     keys = set(row.keys())
+    site_id = str(row["site_id"] or "")
+    title = str(row["title"] or "")
+    episode_text = str(row["episode_text"] or "")
+    description = str(row["description"] or "")
+    tag_list = [str(item) for item in tags]
+    # Legacy Traditional rows still convert on read for JAVDAY collect.
+    if site_id in SIMPLIFY_TEXT_SITE_IDS:
+        title = to_simplified(title)
+        episode_text = to_simplified(episode_text)
+        description = to_simplified(description)
+        tag_list = [to_simplified(item) for item in tag_list]
     return {
         "id": int(row["id"]),
-        "site_id": row["site_id"],
+        "site_id": site_id,
         "content_type": normalize_content_type(
             row["content_type"] if "content_type" in keys else DEFAULT_CONTENT_TYPE,
             default=DEFAULT_CONTENT_TYPE,
         ),
         "content_kind": row["content_kind"],
         "external_id": row["external_id"],
-        "title": row["title"],
+        "title": title,
         "cover_url": row["cover_url"],
         "cover_local_path": row["cover_local_path"],
         "score": row["score"],
-        "episode_text": row["episode_text"],
+        "episode_text": episode_text,
         "views": row["views"],
-        "tags": [str(item) for item in tags],
+        "tags": tag_list,
         "detail_url": row["detail_url"],
-        "description": row["description"],
+        "description": description,
         "collected_at": float(row["collected_at"]),
         "detail_collected_at": float(row["detail_collected_at"]),
     }

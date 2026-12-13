@@ -8,6 +8,8 @@ from urllib.parse import quote, urlsplit
 from jav_pilot.core.models import SearchBounds, SearchResult, SourceDetails
 from jav_pilot.net.http_client import FetchError
 
+from jav_pilot.translation.chinese import to_simplified
+
 from .manju_common import (
     absolute_url,
     clean_drama_title,
@@ -58,6 +60,7 @@ class JavdayManjuIndexer(MetadataCatalogIndexer):
             if picked is None:
                 continue
             target, title = picked
+            title = to_simplified(title)
             result = metadata_result(
                 source_id=self.source_id,
                 provider=self.name,
@@ -84,15 +87,19 @@ class JavdayManjuIndexer(MetadataCatalogIndexer):
         )
         if not title or not titles_match(title, preferred or title, cjk=True):
             raise FetchError("javday-manju detail identity does not match")
+        # Site copy is Traditional Chinese; expose Simplified for the product UI.
+        title = to_simplified(title)
         actors = [
-            text(node.get_text(" ", strip=True), 200)
+            to_simplified(text(node.get_text(" ", strip=True), 200))
             for node in soup.select(".vod_actor a, .actor a")
             if text(node.get_text(" ", strip=True), 200)
         ]
         studio_node = soup.select_one(".producer a, .producer")
-        studio = text(studio_node.get_text(" ", strip=True), 200) if studio_node else ""
+        studio = to_simplified(
+            text(studio_node.get_text(" ", strip=True), 200) if studio_node else ""
+        )
         tags = [
-            text(node.get_text(" ", strip=True), 200)
+            to_simplified(text(node.get_text(" ", strip=True), 200))
             for node in soup.select(".vod_tag a, .tag a")
             if text(node.get_text(" ", strip=True), 200)
         ]

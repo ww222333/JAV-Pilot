@@ -19,6 +19,8 @@ COLLECT_CHANNELS_BY_SITE: dict[str, tuple[str, ...]] = {
 ALL_COLLECT_CHANNELS = frozenset(
     channel for channels in COLLECT_CHANNELS_BY_SITE.values() for channel in channels
 )
+# JAVDAY pages are Traditional Chinese; store / show Simplified for the UI.
+SIMPLIFY_TEXT_SITE_IDS = frozenset({"javday-manju"})
 
 _CRDJ91_HOSTS = frozenset(
     {"91crdjai.com", "www.91crdjai.com", "crdj91.com", "www.crdj91.com"}
@@ -59,6 +61,7 @@ def resolve_collect_origin(site_id: str, base_url: str = "") -> str:
 __all__ = [
     "ALL_COLLECT_CHANNELS",
     "COLLECT_CHANNELS_BY_SITE",
+    "SIMPLIFY_TEXT_SITE_IDS",
     "channels_for_site",
     "resolve_collect_origin",
 ]

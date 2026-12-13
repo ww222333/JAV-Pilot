@@ -81,7 +81,7 @@
 
 ## 漫剧 / 短剧采集
 
-侧栏「采集」面向带 `collection` 能力的漫剧站点。可新建**列表采集**或**详情采集**。**入库类型**为 JAV / 国产 / 电视剧（与媒体库一致）；**站点频道**跟各站自己的列表路径走（黄果 AI：`ai-duanju` / `ai-manju`；黄果短剧库：`library` → `/library/`；黄豆：`ai-duanju` / `ai-manju`；91：`duanju` / `manju`；JAVDAY 漫剧：`aiav` → `/fiter/by/hits/id/aiav/`），列表请求用站点自身域名，不串站。任务操作支持暂停 / 继续（完成态为重跑）、取消、编辑参数、删除任务记录（不删已入库条目）。默认只存封面 URL；勾选「保存封面到本地」才会写入数据目录。数据落在 `manju_collect.sqlite3`。
+侧栏「采集」面向带 `collection` 能力的漫剧站点。可新建**列表采集**或**详情采集**。**入库类型**为 JAV / 国产 / 电视剧（与媒体库一致）；**站点频道**跟各站自己的列表路径走（黄果 AI：`ai-duanju` / `ai-manju`；黄果短剧库：`library` → `/library/`；黄豆：`ai-duanju` / `ai-manju`；91：`duanju` / `manju`；JAVDAY 漫剧：`aiav` → `/fiter/by/hits/id/aiav/`），列表请求用站点自身域名，不串站。JAVDAY 站内文案为繁体，采集 / 元数据 / 在线列表展示时转成简体。任务操作支持暂停 / 继续（完成态为重跑）、取消、编辑参数、删除任务记录（不删已入库条目）。默认只存封面 URL；勾选「保存封面到本地」才会写入数据目录。数据落在 `manju_collect.sqlite3`。
 
 侧栏「在线观看」下方的「资源库」按入库类型与站点频道筛选浏览；封面有本地文件时走 `/api/manju-collect/covers`，否则经封面代理访问网络 URL。
 

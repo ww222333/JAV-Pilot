@@ -600,7 +600,8 @@ def _parse_javday_cards(
             {
                 "external_id": slug,
                 "content_kind": channel or "aiav",
-                "title": _clean_text(title, 200),
+                # JAVDAY copy is Traditional; normalize to Simplified at ingest.
+                "title": _to_simplified(_clean_text(title, 200)),
                 "cover_url": cover,
                 "score": "",
                 "episode_text": "",
@@ -632,6 +633,14 @@ def _next_page_javday(html: str, *, channel: str) -> int | None:
 def _clean_text(value: object, limit: int) -> str:
     text = re.sub(r"\s+", " ", str(value or "")).strip()
     return text[:limit]
+
+
+def _to_simplified(value: str) -> str:
+    if not value:
+        return ""
+    from ..translation.chinese import to_simplified
+
+    return to_simplified(value)
 
 
 __all__ = [

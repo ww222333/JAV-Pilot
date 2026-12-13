@@ -175,6 +175,9 @@ def parse_catalog(source: str, origin: str, document: str, query: str = "", page
 
                     cover_node = card.select_one(".videoBox-cover")
                     cover = extract_cover(str(cover_node.get("style") or "")) if cover_node else ""
+                from ..translation.chinese import to_simplified
+
+                title = to_simplified(title)
             preview_node = card.select_one(preview_selector)
             preview = urljoin(origin, str(preview_node[preview_attr])) if preview_node and preview_node.get(preview_attr) else ""
             if source == "av123" and not cover:

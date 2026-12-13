@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.149
+ARG PT_VERSION=0.3.16-pt.150
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -93,6 +93,7 @@ COPY jav_pilot/torrent/organizer_history.py /app/jav_pilot/torrent/organizer_his
 COPY jav_pilot/torrent/private_cache.py /app/jav_pilot/torrent/private_cache.py
 COPY jav_pilot/torrent/pt_lane.py /app/jav_pilot/torrent/pt_lane.py
 COPY jav_pilot/torrent/pt_import.py /app/jav_pilot/torrent/pt_import.py
+COPY jav_pilot/translation/chinese.py /app/jav_pilot/translation/chinese.py
 COPY jav_pilot/watching/catalog.py /app/jav_pilot/watching/catalog.py
 COPY jav_pilot/watching/javday.py /app/jav_pilot/watching/javday.py
 COPY jav_pilot/watching/manju.py /app/jav_pilot/watching/manju.py

@@ -19,7 +19,9 @@ from ..indexers.manju_cover_crypto import (
     maybe_decrypt_manju_cover,
 )
 from ..net.proxy_policy import urllib_proxy_handler
+from ..translation.chinese import to_simplified
 from .parser import DEFAULT_LIST_ORIGIN, list_page_url, parse_detail_html, parse_list_html
+from .sites import SIMPLIFY_TEXT_SITE_IDS
 from .store import ManjuCollectError, ManjuCollectStore, manju_collect_store
 
 LOGGER = logging.getLogger(__name__)
@@ -169,18 +171,25 @@ class ManjuCollectRunner:
                             str(item["cover_url"]),
                         )
                         request_count = self._after_request(job, request_count)
+                    title = str(item.get("title") or "")
+                    episode_text = str(item.get("episode_text") or "")
+                    tags = [str(tag) for tag in list(item.get("tags") or ())]
+                    if site_id in SIMPLIFY_TEXT_SITE_IDS:
+                        title = to_simplified(title)
+                        episode_text = to_simplified(episode_text)
+                        tags = [to_simplified(tag) for tag in tags]
                     self.store.upsert_title(
                         site_id=str(job["site_id"]),
                         content_type=str(job.get("content_type") or "tv"),
                         content_kind=channel,
                         external_id=external_id,
-                        title=str(item.get("title") or ""),
+                        title=title,
                         cover_url=str(item.get("cover_url") or ""),
                         cover_local_path=cover_local,
                         score=str(item.get("score") or ""),
-                        episode_text=str(item.get("episode_text") or ""),
+                        episode_text=episode_text,
                         views=str(item.get("views") or ""),
-                        tags=list(item.get("tags") or ()),  # type: ignore[arg-type]
+                        tags=tags,
                         detail_url=str(item.get("detail_url") or ""),
                         list_payload=dict(item),
                     )
@@ -254,19 +263,27 @@ class ManjuCollectRunner:
                     cover_url,
                 )
                 request_count = self._after_request(job, request_count)
+            site_id = str(job["site_id"])
+            title = str(detail.get("title") or row.get("title") or "")
+            description = str(detail.get("description") or "")
+            tags = [str(tag) for tag in list(detail.get("tags") or row.get("tags") or [])]
+            if site_id in SIMPLIFY_TEXT_SITE_IDS:
+                title = to_simplified(title)
+                description = to_simplified(description)
+                tags = [to_simplified(tag) for tag in tags]
             self.store.upsert_title(
-                site_id=str(job["site_id"]),
+                site_id=site_id,
                 content_type=str(
                     job.get("content_type") or row.get("content_type") or "tv"
                 ),
                 content_kind=str(row["content_kind"]),
                 external_id=str(row["external_id"]),
-                title=str(detail.get("title") or row.get("title") or ""),
+                title=title,
                 cover_url=cover_url,
                 cover_local_path=cover_local,
-                tags=list(detail.get("tags") or row.get("tags") or []),  # type: ignore[arg-type]
+                tags=tags,
                 detail_url=fetch_url,
-                description=str(detail.get("description") or ""),
+                description=description,
                 detail_payload=dict(detail),
                 mark_detail=True,
             )
