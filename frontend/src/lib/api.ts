@@ -1093,6 +1093,21 @@ export const api = {
         body: JSON.stringify(payload),
       },
     ),
+  manjuCollectTitlesAction: (payload: {
+    action: 'clear'
+    site_id: string
+    channels?: string[]
+  }) =>
+    requestJson<{
+      ok: boolean
+      site_id: string
+      channels: string[]
+      deleted: number
+      removed_covers: number
+    }>('/api/manju-collect/titles/action', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   work: async (workId: string, routeParams?: URLSearchParams, signal?: AbortSignal, onUpdate?: (work: WorkResult) => void) => {
     const params = new URLSearchParams({ work_id: workId })
     routeParams?.forEach((value, key) => {

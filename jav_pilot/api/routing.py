@@ -159,6 +159,7 @@ POST_ROUTES: dict[str, Route] = {
     "/api/organizer/history/action": Route("_handle_organizer_history_action"),
     "/api/manju-collect/jobs": Route("_handle_manju_collect_jobs_create"),
     "/api/manju-collect/jobs/action": Route("_handle_manju_collect_jobs_action"),
+    "/api/manju-collect/titles/action": Route("_handle_manju_collect_titles_action"),
     "/api/translate": Route("_handle_translate"),
     "/api/ai-translate": Route("_handle_ai_translate"),
     "/api/ai-translation/config": Route("_handle_ai_translation_config_save"),

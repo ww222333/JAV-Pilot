@@ -122,6 +122,46 @@ class ManjuCollectRoutes(BaseHandler):
         except (ManjuCollectError, TypeError, ValueError, sqlite3.Error) as exc:
             self._send_json({"error": str(exc)}, 400)
 
+    def _handle_manju_collect_titles_action(self) -> None:
+        try:
+            body = self._read_json_body(16 * 1024)
+            action = str(body.get("action") or "").strip().lower()
+            if action != "clear":
+                raise ManjuCollectError("unsupported collect titles action")
+            site_id = str(body.get("site_id") or "").strip()
+            settings = load_settings()
+            site = _site_by_id(settings, site_id)
+            if site is None:
+                raise ManjuCollectError("请选择采集站点")
+            if not site_has_capability(site, COLLECTION_CAPABILITY):
+                raise ManjuCollectError("该站点未开启采集能力")
+            channels_raw = body.get("channels")
+            if channels_raw is None:
+                channels_raw = []
+            if not isinstance(channels_raw, list):
+                raise ManjuCollectError("channels must be a list")
+            allowed = set(channels_for_site(site_id))
+            if not allowed:
+                raise ManjuCollectError("该站点未配置采集频道")
+            clean_channels = [
+                str(item).strip().lower()
+                for item in channels_raw
+                if str(item).strip()
+            ]
+            if clean_channels:
+                if any(item not in allowed for item in clean_channels):
+                    raise ManjuCollectError(
+                        f"该站点频道须为: {', '.join(channels_for_site(site_id))}"
+                    )
+            else:
+                # Empty selection clears every channel configured for the site.
+                clean_channels = list(channels_for_site(site_id))
+            store = manju_collect_store()
+            result = store.delete_titles(site_id=site_id, channels=clean_channels)
+            self._send_json({"ok": True, **result})
+        except (ManjuCollectError, TypeError, ValueError, sqlite3.Error) as exc:
+            self._send_json({"error": str(exc)}, 400)
+
     def _handle_manju_collect_jobs_create(self) -> None:
         try:
             body = self._read_json_body(16 * 1024)

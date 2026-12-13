@@ -160,6 +160,7 @@ export function CollectPage() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [clearOpen, setClearOpen] = useState(false)
   const [editingJob, setEditingJob] = useState<ManjuCollectJob | null>(null)
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
   const jobs = useQuery({
@@ -220,6 +221,13 @@ export function CollectPage() {
             >
               <RefreshCw aria-hidden="true" />
               {t('刷新')}
+            </Button>
+            <Button
+              onClick={() => setClearOpen(true)}
+              disabled={!sites.length}
+            >
+              <Trash2 aria-hidden="true" />
+              {t('清除入库')}
             </Button>
             <Button
               variant="primary"
@@ -390,6 +398,15 @@ export function CollectPage() {
           await queryClient.invalidateQueries({ queryKey: ['manju-collect-titles'] })
         }}
       />
+      <ClearCollectDialog
+        open={clearOpen}
+        sites={sites}
+        onClose={() => setClearOpen(false)}
+        onCleared={async () => {
+          setClearOpen(false)
+          await queryClient.invalidateQueries({ queryKey: ['manju-collect-titles'] })
+        }}
+      />
     </section>
   )
 }
@@ -468,6 +485,148 @@ function JobRow({
         </div>
       </td>
     </tr>
+  )
+}
+
+function ClearCollectDialog({
+  open,
+  sites,
+  onClose,
+  onCleared,
+}: {
+  open: boolean
+  sites: SiteSettings[]
+  onClose: () => void
+  onCleared: () => Promise<void>
+}) {
+  const toast = useToast()
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const [siteId, setSiteId] = useState(sites[0]?.id ?? '')
+  const [channels, setChannels] = useState<string[]>(
+    channelOptionsForSite(sites[0]?.id ?? '').map((item) => item.id),
+  )
+  const channelOptions = useMemo(() => channelOptionsForSite(siteId), [siteId])
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (open && !dialog.open) dialog.showModal()
+    if (!open && dialog.open) dialog.close()
+  }, [open])
+
+  useEffect(() => {
+    if (!open || !sites.length) return
+    const selected = sites.find((site) => site.id === siteId) ?? sites[0]
+    if (!sites.some((site) => site.id === siteId)) {
+      setSiteId(selected.id)
+    }
+    setChannels(channelOptionsForSite(selected.id).map((item) => item.id))
+  }, [open, siteId, sites])
+
+  const clearMutation = useMutation({
+    mutationFn: () =>
+      api.manjuCollectTitlesAction({
+        action: 'clear',
+        site_id: siteId,
+        channels,
+      }),
+    onSuccess: async (payload) => {
+      toast.push(
+        t('已清除 {count} 条入库', { count: payload.deleted }),
+        'success',
+      )
+      await onCleared()
+    },
+    onError: (error: Error) => toast.push(error.message, 'error'),
+  })
+
+  function toggleChannel(id: string) {
+    setChannels((current) => {
+      if (current.includes(id)) {
+        const next = current.filter((item) => item !== id)
+        return next.length ? next : current
+      }
+      return [...current, id]
+    })
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="collect-dialog"
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === dialogRef.current) onClose()
+      }}
+    >
+      <div className="collect-dialog-panel" onClick={(event) => event.stopPropagation()}>
+        <header className="collect-dialog-header">
+          <h2>{t('清除入库')}</h2>
+          <Button size="small" onClick={onClose}>{t('关闭')}</Button>
+        </header>
+        <div className="site-form-grid">
+          <Field label={t('站点')} className="field-span-full">
+            <select
+              value={siteId}
+              onChange={(event) => {
+                const nextId = event.target.value
+                setSiteId(nextId)
+                setChannels(channelOptionsForSite(nextId).map((item) => item.id))
+              }}
+            >
+              {sites.map((site) => (
+                <option key={site.id} value={site.id}>{site.name || site.id}</option>
+              ))}
+            </select>
+          </Field>
+          <Field
+            label={t('站点频道')}
+            className="field-span-full"
+            hint={t('只删除勾选频道的已入库条目；本地封面文件一并删除。')}
+          >
+            <div className="site-content-type-options" role="group">
+              {channelOptions.map((option) => (
+                <label key={option.id}>
+                  <input
+                    type="checkbox"
+                    checked={channels.includes(option.id)}
+                    onChange={() => toggleChannel(option.id)}
+                  />
+                  <span>{t(option.label)}</span>
+                </label>
+              ))}
+            </div>
+          </Field>
+        </div>
+        <footer className="collect-dialog-actions">
+          <Button onClick={onClose}>{t('取消')}</Button>
+          <Button
+            variant="primary"
+            disabled={clearMutation.isPending || !siteId || !channels.length}
+            onClick={() => {
+              const siteName = sites.find((site) => site.id === siteId)?.name || siteId
+              const labels = channelOptions
+                .filter((option) => channels.includes(option.id))
+                .map((option) => t(option.label))
+                .join('、')
+              if (
+                !window.confirm(
+                  t('确认清除「{site}」的 {channels} 入库数据？此操作不可恢复。', {
+                    site: siteName,
+                    channels: labels,
+                  }),
+                )
+              ) {
+                return
+              }
+              clearMutation.mutate()
+            }}
+          >
+            {t('确认清除')}
+          </Button>
+        </footer>
+      </div>
+    </dialog>
   )
 }
 

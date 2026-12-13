@@ -49,7 +49,7 @@ Torznab 来源配置位于站点的 `torznab` 字段，含 `endpoint`、`pinned_
 | 通知 | `/api/notifications`、`/api/notifications/config`、`/api/notifications/test`、`/api/notifications/retry` |
 | 站点诊断 | `/api/site-diagnostics`、`/api/site-diagnostics/probe` |
 | 整理预览 | `/api/organizer/preview` |
-| 漫剧/短剧采集 | `/api/manju-collect/jobs`、`/api/manju-collect/jobs/action`、`/api/manju-collect/titles`、`/api/manju-collect/covers` |
+| 漫剧/短剧采集 | `/api/manju-collect/jobs`、`/api/manju-collect/jobs/action`、`/api/manju-collect/titles`、`/api/manju-collect/titles/action`、`/api/manju-collect/covers` |
 
 搜索流的 `base` 与 `done` 事件带 `skipped`（来源 ID → 原因），说明哪些已选来源不适用于本次查询，例如仅支持 FC2 番号或未开启解析磁链；它们不是错误。`/api/resource-searches` 创建时可带 `exact_match`，会话按输入番号前缀过滤后再计入结果上限。`POST /api/media-metadata/action` 接受 `{"action": "complete_all"}`（一键补全）。`/api/site-diagnostics/probe` 接受 `jav_code` 与 `fc2_code`，两者可留空，并会保存供定时诊断使用。
 

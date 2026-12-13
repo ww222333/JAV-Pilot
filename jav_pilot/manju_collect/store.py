@@ -444,6 +444,77 @@ class ManjuCollectStore:
             raise ManjuCollectError("local cover file is missing")
         return path
 
+    def delete_titles(
+        self,
+        *,
+        site_id: str,
+        channels: list[str] | None = None,
+    ) -> dict[str, object]:
+        """Delete collected titles for a site, optionally limited to channels.
+
+        Also removes local cover files recorded on those rows when they still
+        live under ``covers_dir``.
+        """
+        sid = _safe_text(site_id, 64)
+        if not sid:
+            raise ManjuCollectError("collect site_id is required")
+        kinds: list[str] = []
+        if channels is not None:
+            kinds = [
+                item
+                for item in (_safe_text(value, 32).lower() for value in channels)
+                if item
+            ]
+            if any(item not in CHANNELS for item in kinds):
+                raise ManjuCollectError(
+                    "content_kind is not a supported collect channel"
+                )
+        clauses = ["site_id = ?"]
+        values: list[object] = [sid]
+        if kinds:
+            placeholders = ",".join("?" for _ in kinds)
+            clauses.append(f"content_kind IN ({placeholders})")
+            values.extend(kinds)
+        where = " AND ".join(clauses)
+        cover_paths: list[str] = []
+        with _LOCK, closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT id, cover_local_path FROM manju_titles WHERE {where}",
+                tuple(values),
+            ).fetchall()
+            cover_paths = [
+                str(row["cover_local_path"] or "").strip()
+                for row in rows
+                if str(row["cover_local_path"] or "").strip()
+            ]
+            deleted = int(
+                connection.execute(
+                    f"DELETE FROM manju_titles WHERE {where}",
+                    tuple(values),
+                ).rowcount
+            )
+            connection.commit()
+        removed_covers = 0
+        root = self.covers_dir.resolve()
+        for raw in cover_paths:
+            try:
+                path = Path(raw).expanduser().resolve()
+                path.relative_to(root)
+            except (OSError, ValueError):
+                continue
+            try:
+                if path.is_file():
+                    path.unlink()
+                    removed_covers += 1
+            except OSError:
+                continue
+        return {
+            "site_id": sid,
+            "channels": kinds,
+            "deleted": deleted,
+            "removed_covers": removed_covers,
+        }
+
     def list_titles(
         self,
         *,
