@@ -6,6 +6,8 @@
 
 诊断停在 DNS 或连接时，通常需要代理。在 `.env` 中设置 `JAV_PILOT_PROXY`，例如代理软件在宿主机的 7890 端口，就填 `http://host.docker.internal:7890`，并在代理软件中允许局域网连接，然后执行 `docker compose up -d`。不使用 Docker 时，把 `JAV_PILOT_PROXY`、`HTTP_PROXY`、`HTTPS_PROXY` 都设为代理地址（例如 `http://127.0.0.1:7890`）后重启服务。Clash 等 Fake-IP 模式在设置代理后会自动兼容。
 
+漫剧封面（91 / 黄果等 `pic.*` 密文）走服务端代理解密：站点「走进程代理」打开时，即使容器里没写 `HTTP_PROXY`，也会按 Fake-IP 放行封面主机校验；仍建议在 `.env` 写上 `JAV_PILOT_PROXY`，否则实际拉图可能仍失败。仅开系统 TUN、应用进程读不到代理时，可临时设 `JAV_PILOT_ALLOW_FAKE_IP_DNS=1`，并保证出站能访问 CDN。
+
 ## 容器一直是 unhealthy 或功能提示未就绪
 
 容器 unhealthy 表示服务进程没有响应 `/healthz`，先看 `docker compose logs --tail 100 jav-pilot` 中的启动错误。进程正常但下载、媒体库等功能不可用时，访问 `http://<主机 IP>:8766/readyz` 查看未通过的检查项：

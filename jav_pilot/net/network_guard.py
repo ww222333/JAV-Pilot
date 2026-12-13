@@ -25,8 +25,13 @@ _EMBEDDED_IPV4_NETWORKS = (
 class PublicHostResolver:
     """Bounded, operation-scoped DNS policy for outbound HTTP targets."""
 
-    def __init__(self, *, max_hosts: int = 32) -> None:
+    def __init__(
+        self, *, max_hosts: int = 32, allow_fake_ip: bool | None = None
+    ) -> None:
         self.max_hosts = max(1, min(int(max_hosts), 128))
+        # None = follow env proxy / JAV_PILOT_ALLOW_FAKE_IP_DNS; True forces
+        # Clash-style fake-IP acceptance (site use_proxy / TUN without env).
+        self.allow_fake_ip = allow_fake_ip
         self._cache: dict[str, bool] = {}
 
     def is_public(self, hostname: str) -> bool:
@@ -37,12 +42,18 @@ class PublicHostResolver:
         if not normalized or len(self._cache) >= self.max_hosts:
             return False
 
-        result = bool(resolve_public_addresses(normalized, 443))
+        result = bool(
+            resolve_public_addresses(
+                normalized, 443, allow_fake_ip=self.allow_fake_ip
+            )
+        )
         self._cache[normalized] = result
         return result
 
 
-def resolve_public_addresses(hostname: str, port: int) -> tuple[str, ...]:
+def resolve_public_addresses(
+    hostname: str, port: int, *, allow_fake_ip: bool | None = None
+) -> tuple[str, ...]:
     """Resolve a host once and return only a bounded, entirely public set.
 
     Callers must connect to one of the returned literals rather than resolve
@@ -51,7 +62,11 @@ def resolve_public_addresses(hostname: str, port: int) -> tuple[str, ...]:
 
     try:
         address = ipaddress.ip_address(hostname)
-        return (address.compressed,) if _is_global_address(address) else ()
+        return (
+            (address.compressed,)
+            if address_is_public(address, allow_fake_ip=allow_fake_ip)
+            else ()
+        )
     except ValueError:
         pass
     if (
@@ -77,21 +92,29 @@ def resolve_public_addresses(hostname: str, port: int) -> tuple[str, ...]:
     except ValueError:
         return ()
     if not parsed_addresses or not all(
-        address_is_public(address) for address in parsed_addresses
+        address_is_public(address, allow_fake_ip=allow_fake_ip)
+        for address in parsed_addresses
     ):
         return ()
     return tuple(sorted(address.compressed for address in parsed_addresses))
 
 
-def address_is_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+def address_is_public(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    *,
+    allow_fake_ip: bool | None = None,
+) -> bool:
     """Whether an outbound target address counts as public.
 
     Addresses from a known fake-IP DNS range count as public when fake-IP DNS
-    is allowed (explicitly, or implied by a configured proxy), matching the
-    policy of every other outbound request.
+    is allowed (explicitly, implied by a configured proxy, or forced by the
+    caller for site-level use_proxy), matching other outbound requests.
     """
+    fake_ok = (
+        _fake_ip_dns_allowed() if allow_fake_ip is None else bool(allow_fake_ip)
+    )
     return _is_global_address(address) or (
-        _fake_ip_dns_allowed() and _is_known_fake_ip(address)
+        fake_ok and _is_known_fake_ip(address)
     )
 
 

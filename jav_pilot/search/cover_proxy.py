@@ -655,10 +655,11 @@ def _open_cover_stream(
         }
     )
     request = Request(url, headers=request_headers)
+    allow_fake_ip = True if policy.use_proxy else None
     opener = build_opener(
         urllib_proxy_handler(use_proxy=policy.use_proxy),
-        PinnedHTTPHandler(),
-        PinnedHTTPSHandler(),
+        PinnedHTTPHandler(allow_fake_ip=allow_fake_ip),
+        PinnedHTTPSHandler(allow_fake_ip=allow_fake_ip),
         _RestrictedRedirectHandler(policy),
     )
     deadline = time.monotonic() + timeout
@@ -748,11 +749,17 @@ def _policy_for_source(
         from .rankings import ranking_cover_referer
         target = _split_http_url(url)
         referer = ranking_cover_referer(source.removeprefix("ranking:"), url)
+        ranking_hosts = _configured_image_cdn_hosts(settings)
+        # Ranking thumbs often hit manju pic.* under Clash fake-IP; accept when
+        # the host is a known cover CDN even without HTTP_PROXY env.
+        allow_fake = is_manju_cdn_host(target.hostname, ranking_hosts)
+        host_ok = PublicHostResolver(
+            max_hosts=1, allow_fake_ip=True if allow_fake else None
+        ).is_public(str(target.hostname))
         if (not referer or target.scheme != "https" or (target.port or 443) != 443
-                or not PublicHostResolver(max_hosts=1).is_public(str(target.hostname))):
+                or not host_ok):
             raise CoverRequestError("ranking cover is unavailable")
         page = _split_http_url(referer)
-        ranking_hosts = _configured_image_cdn_hosts(settings)
         return _CoverPolicy(
             origin=_origin(target),
             referer=f"{page.scheme}://{page.netloc}/",
@@ -777,6 +784,14 @@ def _policy_for_source(
     if selected is None:
         raise CoverRequestError("cover source is unavailable")
 
+    use_proxy = site_use_proxy(source, settings)
+    # Site "走进程代理" often runs under Clash TUN without HTTP_PROXY in the
+    # container env; still accept fake-IP DNS for the SSRF gate.
+    # Cap at 2+: base_url and cover CDN are checked on the same resolver.
+    host_resolver = PublicHostResolver(
+        max_hosts=4, allow_fake_ip=True if use_proxy else None
+    )
+
     base_url = str(selected.get("base_url") or "").strip().rstrip("/")
     try:
         parsed = _split_http_url(base_url)
@@ -784,7 +799,7 @@ def _policy_for_source(
         raise CoverUpstreamError("cover source configuration is invalid") from exc
     if parsed.query or parsed.fragment:
         raise CoverUpstreamError("cover source configuration is invalid")
-    if not PublicHostResolver(max_hosts=1).is_public(str(parsed.hostname or "")):
+    if not host_resolver.is_public(str(parsed.hostname or "")):
         raise CoverUpstreamError("cover source must resolve to a public address")
 
     profile = str(selected.get("parser_profile") or "")
@@ -793,30 +808,34 @@ def _policy_for_source(
         if _origin(target) != ("https", "fourhoi.com", 443):
             raise CoverRequestError("cover URL is outside the configured source")
         return _CoverPolicy(origin=_origin(target), referer=base_url + "/",
-                            path_pattern=re.compile(r"/[a-zA-Z0-9._-]+/cover(?:-[nt])?\.jpg"))
+                            path_pattern=re.compile(r"/[a-zA-Z0-9._-]+/cover(?:-[nt])?\.jpg"),
+                            use_proxy=use_proxy)
     if source == "jable":
         if _origin(target) != ("https", "assets.fs1.app", 443):
             raise CoverRequestError("cover URL is outside the configured source")
-        if not PublicHostResolver(max_hosts=1).is_public("assets.fs1.app"):
+        if not host_resolver.is_public("assets.fs1.app"):
             raise CoverRequestError("cover URL host must resolve to a public address")
         return _CoverPolicy(origin=_origin(target), referer=base_url + "/",
-                            path_pattern=re.compile(r"/contents/videos_screenshots/\d+/\d+/(?:\d+x\d+/\d+|preview)\.jpg"))
+                            path_pattern=re.compile(r"/contents/videos_screenshots/\d+/\d+/(?:\d+x\d+/\d+|preview)\.jpg"),
+                            use_proxy=use_proxy)
     if source == "av123":
         if target.scheme != "https" or target.hostname != "icdn.123av.me" or (target.port or 443) != 443:
             raise CoverRequestError("cover URL is outside the configured source")
-        if not PublicHostResolver(max_hosts=1).is_public(target.hostname):
+        if not host_resolver.is_public(target.hostname):
             raise CoverRequestError("cover URL host must resolve to a public address")
         return _CoverPolicy(origin=_origin(target), referer="https://123av.com/",
-                            path_pattern=_AV123_PREVIEW_PATH if _AV123_PREVIEW_PATH.fullmatch(target.path) else _AV123_COVER_PATH)
+                            path_pattern=_AV123_PREVIEW_PATH if _AV123_PREVIEW_PATH.fullmatch(target.path) else _AV123_COVER_PATH,
+                            use_proxy=use_proxy)
     if source == "javday":
         if target.scheme != "https" or target.hostname != "img.javday.app" or (target.port or 443) != 443:
             raise CoverRequestError("cover URL is outside the configured source")
-        if not PublicHostResolver(max_hosts=1).is_public(target.hostname):
+        if not host_resolver.is_public(target.hostname):
             raise CoverRequestError("cover URL host must resolve to a public address")
         return _CoverPolicy(
             origin=_origin(target),
             referer=base_url + "/",
             path_pattern=re.compile(r"/upload/vod/\d{8}-\d+/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp)"),
+            use_proxy=use_proxy,
         )
     if profile == "javbus":
         return _javbus_cover_policy(parsed, target, referer=base_url + "/")
@@ -826,14 +845,14 @@ def _policy_for_source(
         cdn_hosts = _site_image_cdn_hosts(selected, profile)
         if not image_url_allowed(profile, url, base_url, image_cdn_hosts=cdn_hosts):
             raise CoverRequestError("cover URL is outside the configured source")
-        if not PublicHostResolver(max_hosts=1).is_public(str(target.hostname or "")):
+        if not host_resolver.is_public(str(target.hostname or "")):
             raise CoverRequestError("cover URL host must resolve to a public address")
         return _CoverPolicy(
             origin=_origin(target),
             referer=base_url + "/",
             path_pattern=re.compile(re.escape(target.path)),
             decrypt_cdn=is_manju_cdn_host(target.hostname, cdn_hosts),
-            use_proxy=site_use_proxy(source, settings),
+            use_proxy=use_proxy,
         )
 
     target_host = str(target.hostname or "").rstrip(".").lower()

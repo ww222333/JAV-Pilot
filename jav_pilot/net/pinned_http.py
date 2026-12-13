@@ -11,6 +11,7 @@ from .network_guard import resolve_public_addresses
 
 class PinnedHTTPConnection(http.client.HTTPConnection):
     _proxy_mode = False
+    allow_fake_ip: bool | None = None
 
     def request(self, method, url, body=None, headers=None, *, encode_chunked=False):  # type: ignore[no-untyped-def]
         parsed = urlsplit(url)
@@ -18,6 +19,7 @@ class PinnedHTTPConnection(http.client.HTTPConnection):
             addresses = resolve_public_addresses(
                 parsed.hostname,
                 parsed.port or (443 if parsed.scheme == "https" else 80),
+                allow_fake_ip=self.allow_fake_ip,
             )
             if not addresses:
                 raise OSError("request host must resolve to a public address")
@@ -36,7 +38,9 @@ class PinnedHTTPConnection(http.client.HTTPConnection):
                 (self.host, self.port), self.timeout, self.source_address
             )
             return
-        addresses = resolve_public_addresses(self.host, self.port)
+        addresses = resolve_public_addresses(
+            self.host, self.port, allow_fake_ip=self.allow_fake_ip
+        )
         if not addresses:
             raise OSError("request host must resolve to a public address")
         last_error: OSError | None = None
@@ -54,6 +58,8 @@ class PinnedHTTPConnection(http.client.HTTPConnection):
 
 
 class PinnedHTTPSConnection(http.client.HTTPSConnection):
+    allow_fake_ip: bool | None = None
+
     def connect(self) -> None:
         if self._tunnel_host:
             # A CONNECT proxy must receive the origin hostname as its
@@ -62,11 +68,15 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
             # check, then let the stdlib preserve the hostname for CONNECT
             # and SNI while it establishes the proxy tunnel.
             if not resolve_public_addresses(
-                self._tunnel_host, self._tunnel_port or 443
+                self._tunnel_host,
+                self._tunnel_port or 443,
+                allow_fake_ip=self.allow_fake_ip,
             ):
                 raise OSError("request host must resolve to a public address")
             return super().connect()
-        addresses = resolve_public_addresses(self.host, self.port)
+        addresses = resolve_public_addresses(
+            self.host, self.port, allow_fake_ip=self.allow_fake_ip
+        )
         if not addresses:
             raise OSError("request host must resolve to a public address")
         last_error: OSError | None = None
@@ -86,17 +96,36 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 
 class PinnedHTTPHandler(HTTPHandler):
+    def __init__(self, *, allow_fake_ip: bool | None = None) -> None:
+        super().__init__()
+        self._allow_fake_ip = allow_fake_ip
+
     def http_open(self, req):  # type: ignore[no-untyped-def]
-        return self.do_open(PinnedHTTPConnection, req)
+        allow_fake_ip = self._allow_fake_ip
+
+        def connection(*args, **kwargs):  # type: ignore[no-untyped-def]
+            conn = PinnedHTTPConnection(*args, **kwargs)
+            conn.allow_fake_ip = allow_fake_ip
+            return conn
+
+        return self.do_open(connection, req)
 
 
 class PinnedHTTPSHandler(HTTPSHandler):
-    def __init__(self) -> None:
+    def __init__(self, *, allow_fake_ip: bool | None = None) -> None:
         super().__init__(context=ssl.create_default_context())
+        self._allow_fake_ip = allow_fake_ip
 
     def https_open(self, req):  # type: ignore[no-untyped-def]
         # Python 3.12 removed HTTPSHandler._check_hostname.  The configured
         # SSL context already carries the hostname-checking policy, and
         # passing a separate flag would be forwarded to HTTPSConnection,
         # which does not accept it.
-        return self.do_open(PinnedHTTPSConnection, req, context=self._context)
+        allow_fake_ip = self._allow_fake_ip
+
+        def connection(*args, **kwargs):  # type: ignore[no-untyped-def]
+            conn = PinnedHTTPSConnection(*args, **kwargs)
+            conn.allow_fake_ip = allow_fake_ip
+            return conn
+
+        return self.do_open(connection, req, context=self._context)
