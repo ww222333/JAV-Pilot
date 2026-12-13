@@ -86,6 +86,35 @@
   border: 1px solid var(--border);
 }
 
+.collect-thumb.is-failed {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 4px,
+      rgb(0 0 0 / 8%) 4px,
+      rgb(0 0 0 / 8%) 8px
+    );
+}
+
+.collect-url-cell {
+  max-width: 280px;
+}
+
+.collect-link {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--accent, #2563eb);
+  word-break: break-all;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.collect-muted {
+  color: var(--ink-soft);
+}
+
 .collect-thumb img {
   display: block;
   width: 100%;

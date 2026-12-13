@@ -82,7 +82,14 @@ function CollectThumbSlot({
   label: string
 }) {
   const [failed, setFailed] = useState(false)
-  if (!src || failed) return null
+  if (!src) return null
+  if (failed) {
+    return (
+      <span className="collect-thumb is-failed" title={t('封面加载失败')}>
+        <span className="collect-thumb-badge">{label}</span>
+      </span>
+    )
+  }
   return (
     <span className="collect-thumb" title={label}>
       <StableImage
@@ -94,6 +101,22 @@ function CollectThumbSlot({
       />
       <span className="collect-thumb-badge">{label}</span>
     </span>
+  )
+}
+
+function CollectLinkCell({ href, emptyLabel }: { href: string; emptyLabel: string }) {
+  const value = href.trim()
+  if (!value) return <span className="collect-muted">{emptyLabel}</span>
+  return (
+    <a
+      className="collect-link"
+      href={value}
+      target="_blank"
+      rel="noreferrer"
+      title={value}
+    >
+      {value}
+    </a>
   )
 }
 
@@ -290,6 +313,8 @@ export function CollectPage() {
               <tr>
                 <th>{t('标题')}</th>
                 <th>{t('封面')}</th>
+                <th>{t('网络封面')}</th>
+                <th>{t('视频源')}</th>
                 <th>{t('入库类型')}</th>
                 <th>{t('站点频道')}</th>
                 <th>{t('站点')}</th>
@@ -329,6 +354,12 @@ export function CollectPage() {
                     >
                       {coverSource.label}
                     </span>
+                  </td>
+                  <td className="collect-url-cell">
+                    <CollectLinkCell href={item.cover_url} emptyLabel={t('无封面地址')} />
+                  </td>
+                  <td className="collect-url-cell">
+                    <CollectLinkCell href={item.detail_url} emptyLabel={t('无视频页')} />
                   </td>
                   <td>{contentTypeLabel(item.content_type)}</td>
                   <td>{channelLabel(item.content_kind)}</td>
