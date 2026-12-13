@@ -17,7 +17,7 @@ from typing import Mapping
 from urllib.parse import urljoin, urlsplit
 
 from ..missav.site import MISSAV_MEDIA_HOSTS
-from ..net.network_guard import PublicHostResolver
+from ..net.network_guard import PublicHostResolver, proxy_env_configured
 from .resume import MediaPlaylist, parse_media_playlist
 
 
@@ -306,8 +306,10 @@ def require_allowed_media_url(
         or port not in {None, 443}
         or parsed.username is not None
         or parsed.password is not None
-        or not resolver.is_public(hostname)
     ):
+        raise SafeMediaError("media URL was rejected")
+    # Process proxy resolves DNS via CONNECT; skip local public-DNS gate.
+    if not proxy_env_configured() and not resolver.is_public(hostname):
         raise SafeMediaError("media URL was rejected")
     return raw
 

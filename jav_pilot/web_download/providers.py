@@ -15,7 +15,7 @@ from bs4 import BeautifulSoup
 from ..core.catalog_code import canonical_catalog_code, normalize_catalog_code
 from ..core.guards import contains_sensitive_transport_text
 from ..missav.site import MISSAV_MEDIA_HOSTS
-from ..net.network_guard import PublicHostResolver
+from ..net.network_guard import PublicHostResolver, proxy_env_configured
 from ..search.resources.errors import (
     ResourceSearchCancelledError,
     ResourceSearchUnavailableError,
@@ -1633,13 +1633,23 @@ def _bounded_get(
     return body.decode("utf-8", errors="replace")
 
 
+def _host_in_allowlist(host: str, allowed_hosts: set[str]) -> bool:
+    if host in allowed_hosts:
+        return True
+    # Redirect mirrors often land on subdomains of an allowlisted apex.
+    return any(host.endswith(f".{allowed}") for allowed in allowed_hosts if allowed)
+
+
 def _require_allowed_public_host(
     url: str,
     allowed_hosts: set[str],
     message: str,
 ) -> str:
     host = (urlsplit(url).hostname or "").lower()
-    if host not in allowed_hosts or not PublicHostResolver(max_hosts=1).is_public(
+    if not host or not _host_in_allowlist(host, allowed_hosts):
+        raise WebDownloadProviderError(message, code="host_policy")
+    # Process proxy resolves DNS via CONNECT; local NXDOMAIN must not block.
+    if not proxy_env_configured() and not PublicHostResolver(max_hosts=1).is_public(
         host
     ):
         raise WebDownloadProviderError(message, code="host_policy")
@@ -1827,7 +1837,9 @@ def _safe_origin(value: str, *, expected_profile: str) -> str:
             f"{_provider_label(expected_profile)} configuration is invalid",
             code="configuration",
         )
-    if not PublicHostResolver(max_hosts=1).is_public(host):
+    if not proxy_env_configured() and not PublicHostResolver(max_hosts=1).is_public(
+        host
+    ):
         raise WebDownloadProviderError("Provider host was rejected", code="host_policy")
     return f"https://{host}"
 

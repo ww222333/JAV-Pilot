@@ -16,12 +16,12 @@ from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, parse_qsl, unquote, urlencode, urlsplit, urlunsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPHandler, HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from .fc2_images import fc2_image_path_pattern, fc2_image_referer
 from .preview_frame import preview_jpeg
 from ..net.http_client import DEFAULT_HEADERS
-from ..net.network_guard import PublicHostResolver
+from ..net.network_guard import PublicHostResolver, proxy_env_configured
 from ..net.pinned_http import PinnedHTTPHandler, PinnedHTTPSHandler
 from ..config.settings import load_settings, site_use_proxy
 from ..config.source_catalog import (
@@ -655,13 +655,23 @@ def _open_cover_stream(
         }
     )
     request = Request(url, headers=request_headers)
-    allow_fake_ip = True if policy.use_proxy else None
-    opener = build_opener(
-        urllib_proxy_handler(use_proxy=policy.use_proxy),
-        PinnedHTTPHandler(allow_fake_ip=allow_fake_ip),
-        PinnedHTTPSHandler(allow_fake_ip=allow_fake_ip),
-        _RestrictedRedirectHandler(policy),
-    )
+    # With an HTTP proxy, let the proxy resolve DNS (no local pin). Otherwise
+    # pinned handlers keep SSRF checks on direct egress.
+    if policy.use_proxy and proxy_env_configured():
+        opener = build_opener(
+            urllib_proxy_handler(use_proxy=True),
+            HTTPHandler(),
+            HTTPSHandler(),
+            _RestrictedRedirectHandler(policy),
+        )
+    else:
+        allow_fake_ip = True if policy.use_proxy else None
+        opener = build_opener(
+            urllib_proxy_handler(use_proxy=policy.use_proxy),
+            PinnedHTTPHandler(allow_fake_ip=allow_fake_ip),
+            PinnedHTTPSHandler(allow_fake_ip=allow_fake_ip),
+            _RestrictedRedirectHandler(policy),
+        )
     deadline = time.monotonic() + timeout
 
     for attempt in range(MAX_COVER_ATTEMPTS):
@@ -785,6 +795,7 @@ def _policy_for_source(
         raise CoverRequestError("cover source is unavailable")
 
     use_proxy = site_use_proxy(source, settings)
+    proxy_ready = use_proxy and proxy_env_configured()
     # Site "走进程代理" often runs under Clash TUN without HTTP_PROXY in the
     # container env; still accept fake-IP DNS for the SSRF gate.
     # Cap at 2+: base_url and cover CDN are checked on the same resolver.
@@ -799,11 +810,19 @@ def _policy_for_source(
         raise CoverUpstreamError("cover source configuration is invalid") from exc
     if parsed.query or parsed.fragment:
         raise CoverUpstreamError("cover source configuration is invalid")
-    if not host_resolver.is_public(str(parsed.hostname or "")):
+    # Proxy egress: skip local public-DNS gate (proxy resolves the name).
+    if not proxy_ready and not host_resolver.is_public(str(parsed.hostname or "")):
         raise CoverUpstreamError("cover source must resolve to a public address")
 
     profile = str(selected.get("parser_profile") or "")
     target = _split_http_url(url)
+
+    def _require_public_host(hostname: object) -> None:
+        if proxy_ready:
+            return
+        if not host_resolver.is_public(str(hostname or "")):
+            raise CoverRequestError("cover URL host must resolve to a public address")
+
     if source == "missav":
         if _origin(target) != ("https", "fourhoi.com", 443):
             raise CoverRequestError("cover URL is outside the configured source")
@@ -813,24 +832,21 @@ def _policy_for_source(
     if source == "jable":
         if _origin(target) != ("https", "assets.fs1.app", 443):
             raise CoverRequestError("cover URL is outside the configured source")
-        if not host_resolver.is_public("assets.fs1.app"):
-            raise CoverRequestError("cover URL host must resolve to a public address")
+        _require_public_host("assets.fs1.app")
         return _CoverPolicy(origin=_origin(target), referer=base_url + "/",
                             path_pattern=re.compile(r"/contents/videos_screenshots/\d+/\d+/(?:\d+x\d+/\d+|preview)\.jpg"),
                             use_proxy=use_proxy)
     if source == "av123":
         if target.scheme != "https" or target.hostname != "icdn.123av.me" or (target.port or 443) != 443:
             raise CoverRequestError("cover URL is outside the configured source")
-        if not host_resolver.is_public(target.hostname):
-            raise CoverRequestError("cover URL host must resolve to a public address")
+        _require_public_host(target.hostname)
         return _CoverPolicy(origin=_origin(target), referer="https://123av.com/",
                             path_pattern=_AV123_PREVIEW_PATH if _AV123_PREVIEW_PATH.fullmatch(target.path) else _AV123_COVER_PATH,
                             use_proxy=use_proxy)
     if source == "javday":
         if target.scheme != "https" or target.hostname != "img.javday.app" or (target.port or 443) != 443:
             raise CoverRequestError("cover URL is outside the configured source")
-        if not host_resolver.is_public(target.hostname):
-            raise CoverRequestError("cover URL host must resolve to a public address")
+        _require_public_host(target.hostname)
         return _CoverPolicy(
             origin=_origin(target),
             referer=base_url + "/",
@@ -845,8 +861,7 @@ def _policy_for_source(
         cdn_hosts = _site_image_cdn_hosts(selected, profile)
         if not image_url_allowed(profile, url, base_url, image_cdn_hosts=cdn_hosts):
             raise CoverRequestError("cover URL is outside the configured source")
-        if not host_resolver.is_public(str(target.hostname or "")):
-            raise CoverRequestError("cover URL host must resolve to a public address")
+        _require_public_host(target.hostname)
         return _CoverPolicy(
             origin=_origin(target),
             referer=base_url + "/",

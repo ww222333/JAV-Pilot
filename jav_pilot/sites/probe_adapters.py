@@ -15,8 +15,8 @@ from ..search.cover_proxy import (
 from ..net.http_client import FetchError
 from ..net.site_fetch import fetch_site_text
 from ..core.models import SearchBounds, SearchResult
-from ..net.network_guard import PublicHostResolver
-from ..config.settings import SITE_DIAGNOSTIC_SITE_IDS, site_by_id
+from ..net.network_guard import PublicHostResolver, proxy_env_configured
+from ..config.settings import SITE_DIAGNOSTIC_SITE_IDS, site_by_id, site_use_proxy
 from ..config.source_catalog import METADATA_CATALOG, SUBTITLE_CATALOG, WEB_CATALOG
 from ..indexers.torznab_private import (
     PendingPrivateTorznabIndexer,
@@ -82,7 +82,16 @@ class _ConfiguredProbe:
     def dns(self) -> None:
         self.configuration()
         hostname = urlsplit(self.base_url).hostname or ""
-        if not PublicHostResolver(max_hosts=1).is_public(hostname):
+        if not hostname or "." not in hostname:
+            raise SiteDiagnosticError("dns_failed")
+        # Site use_proxy + process proxy: HTTPS CONNECT lets the proxy resolve
+        # DNS. Local NXDOMAIN / sinkhole must not fail the diagnostic gate.
+        use_proxy = site_use_proxy(self.site_id, self.settings)
+        if use_proxy and proxy_env_configured():
+            return
+        if not PublicHostResolver(
+            max_hosts=1, allow_fake_ip=True if use_proxy else None
+        ).is_public(hostname):
             raise SiteDiagnosticError("dns_failed")
 
     def connection(self) -> None:

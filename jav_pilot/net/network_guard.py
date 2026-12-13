@@ -132,10 +132,15 @@ def _is_global_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -
     return True
 
 
+def proxy_env_configured() -> bool:
+    """True when the process has an outbound HTTP(S)/ALL/JAV_PILOT proxy env."""
+    return any((os.environ.get(key) or "").strip() for key in _PROXY_ENV_KEYS)
+
+
 def _fake_ip_dns_allowed() -> bool:
     if (os.environ.get("JAV_PILOT_ALLOW_FAKE_IP_DNS") or "").strip() == "1":
         return True
-    return any((os.environ.get(key) or "").strip() for key in _PROXY_ENV_KEYS)
+    return proxy_env_configured()
 
 
 def _is_known_fake_ip(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:

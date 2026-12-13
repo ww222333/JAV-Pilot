@@ -89,8 +89,19 @@ def is_manju_media_host(hostname: object) -> bool:
 
 # Dead / alias page hosts that still redirect into the live apex.
 _CRDJ91_PAGE_HOSTS = frozenset(
-    {"91crdjai.com", "www.91crdjai.com", "crdj91.com", "www.crdj91.com"}
+    {
+        "91crdjai.com",
+        "www.91crdjai.com",
+        "crdj91.com",
+        "www.crdj91.com",
+        # Publish / mirror boards linked from the official FAQ and listings.
+        "ak29x31k.cc",
+        "www.ak29x31k.cc",
+        "tbunwhl.xyz",
+        "www.tbunwhl.xyz",
+    }
 )
+_CRDJ91_PAGE_SUFFIXES = (".ak29x31k.cc",)
 
 
 def page_allowed_hosts(origin: str, *, source: str = "") -> set[str]:
@@ -107,6 +118,14 @@ def page_allowed_hosts(origin: str, *, source: str = "") -> set[str]:
             hosts.add(host[4:])
         else:
             hosts.add(f"www.{host}")
+        if source == "crdj91":
+            for suffix in _CRDJ91_PAGE_SUFFIXES:
+                if host.endswith(suffix) or host == suffix[1:]:
+                    hosts.add(host)
+                    if host.startswith("www."):
+                        hosts.add(host[4:])
+                    else:
+                        hosts.add(f"www.{host}")
     if source == "crdj91":
         hosts.update(_CRDJ91_PAGE_HOSTS)
     return {item for item in hosts if item}
