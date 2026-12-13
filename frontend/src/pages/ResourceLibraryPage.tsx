@@ -8,6 +8,8 @@ import { Database, RefreshCw } from 'lucide-react'
 import { Button, EmptyState, PageHeader, SkeletonRows } from '../components/ui'
 import { api, coverImageUrl } from '../lib/api'
 import { t } from '../lib/i18n'
+import { metaCatalogPath, type MetaDetailSeed } from '../lib/metaCatalog'
+import type { ContentType } from '../lib/contentTypes'
 import type { ManjuCollectTitle, SiteSettings } from '../types'
 import { StableImage } from './WorkUi'
 
@@ -43,6 +45,34 @@ function coverSrc(item: ManjuCollectTitle): string {
   return ''
 }
 
+function resourceMetaKind(item: ManjuCollectTitle): ContentType {
+  if (item.content_type === 'jav' || item.content_type === 'domestic' || item.content_type === 'tv') {
+    return item.content_type
+  }
+  return 'tv'
+}
+
+function resourceDetailTarget(item: ManjuCollectTitle): {
+  href: string
+  seed: MetaDetailSeed
+} | null {
+  const kind = resourceMetaKind(item)
+  const title = item.title.trim()
+  const code = item.external_id.trim()
+  const key = (kind === 'jav' ? (code || title) : (title || code)).trim()
+  if (!key) return null
+  const seed: MetaDetailSeed = {
+    q: title || code || key,
+  }
+  if (title) seed.title = title
+  if (code) seed.code = code
+  if (item.detail_url.trim()) {
+    seed.detail_url = item.detail_url.trim()
+    seed.source = item.site_id
+  }
+  return { href: metaCatalogPath(kind, key), seed }
+}
+
 function ResourceCard({
   item,
   sites,
@@ -52,14 +82,15 @@ function ResourceCard({
 }) {
   const [src, setSrc] = useState(() => coverSrc(item))
   const remote = item.cover_url ? coverImageUrl(item.site_id, item.cover_url) : ''
-
-  return (
-    <article className="resource-card">
+  const detail = resourceDetailTarget(item)
+  const label = item.title || item.external_id
+  const body = (
+    <>
       <div className="resource-card-cover">
         {src ? (
           <StableImage
             src={src}
-            alt={item.title || item.external_id}
+            alt={label}
             loading="lazy"
             referrerPolicy="no-referrer"
             onError={() => {
@@ -75,7 +106,7 @@ function ResourceCard({
         )}
       </div>
       <div className="resource-card-body">
-        <h3 title={item.title || item.external_id}>{item.title || item.external_id}</h3>
+        <h3 title={label}>{label}</h3>
         <div className="resource-card-meta">
           <span>{contentTypeLabel(item.content_type)}</span>
           <span>{channelLabel(item.content_kind)}</span>
@@ -92,7 +123,22 @@ function ResourceCard({
         ) : null}
         {item.description ? <p className="resource-card-desc">{item.description}</p> : null}
       </div>
-    </article>
+    </>
+  )
+
+  if (!detail) {
+    return <article className="resource-card">{body}</article>
+  }
+
+  return (
+    <Link
+      className="resource-card resource-card-link"
+      to={detail.href}
+      state={{ returnTo: '/resources', metaSeed: detail.seed }}
+      aria-label={label}
+    >
+      {body}
+    </Link>
   )
 }
 

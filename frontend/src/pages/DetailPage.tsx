@@ -442,6 +442,7 @@ export function DetailPage() {
     || navigationState?.returnTo?.startsWith('/results?')
     || navigationState?.returnTo === '/downloads?view=archive'
     || navigationState?.returnTo === '/rankings'
+    || navigationState?.returnTo === '/resources'
     || navigationState?.returnTo === '/watch'
     || navigationState?.returnTo?.startsWith('/watch?')
     ? navigationState.returnTo
