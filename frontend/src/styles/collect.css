@@ -102,6 +102,32 @@
   color: var(--ink);
 }
 
+.collect-cover-source {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.collect-cover-source.is-local {
+  color: var(--success-ink, #0f5132);
+  background: var(--success-soft, rgb(25 135 84 / 14%));
+}
+
+.collect-cover-source.is-remote {
+  color: var(--info-ink, #084298);
+  background: var(--info-soft, rgb(13 110 253 / 12%));
+}
+
+.collect-cover-source.is-none {
+  color: var(--muted);
+  background: var(--surface-muted, rgb(0 0 0 / 6%));
+}
+
 .collect-error {
   color: var(--danger, #c0392b);
 }

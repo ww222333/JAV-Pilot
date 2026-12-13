@@ -49,6 +49,12 @@ function jobStatusTone(status: string): 'neutral' | 'success' | 'warning' | 'dan
   return 'neutral'
 }
 
+function coverSourceLabel(item: ManjuCollectTitle): { label: string; tone: 'local' | 'remote' | 'none' } {
+  if (item.cover_local_path.trim()) return { label: t('本地'), tone: 'local' }
+  if (item.cover_url.trim()) return { label: t('网络'), tone: 'remote' }
+  return { label: t('无图'), tone: 'none' }
+}
+
 function CollectTitleThumb({ item }: { item: ManjuCollectTitle }) {
   const [failed, setFailed] = useState(false)
   if (!item.cover_local_path || failed) return null
@@ -259,6 +265,7 @@ export function CollectPage() {
             <thead>
               <tr>
                 <th>{t('标题')}</th>
+                <th>{t('封面')}</th>
                 <th>{t('入库类型')}</th>
                 <th>{t('站点频道')}</th>
                 <th>{t('站点')}</th>
@@ -268,7 +275,9 @@ export function CollectPage() {
               </tr>
             </thead>
             <tbody>
-              {titles.data.items.map((item) => (
+              {titles.data.items.map((item) => {
+                const coverSource = coverSourceLabel(item)
+                return (
                 <tr key={item.id}>
                   <td>
                     <div className="collect-title-cell">
@@ -284,6 +293,20 @@ export function CollectPage() {
                       </div>
                     </div>
                   </td>
+                  <td>
+                    <span
+                      className={`collect-cover-source is-${coverSource.tone}`}
+                      title={
+                        coverSource.tone === 'local'
+                          ? t('已保存本地封面')
+                          : coverSource.tone === 'remote'
+                            ? t('仅有网络封面链接')
+                            : t('没有封面')
+                      }
+                    >
+                      {coverSource.label}
+                    </span>
+                  </td>
                   <td>{contentTypeLabel(item.content_type)}</td>
                   <td>{channelLabel(item.content_kind)}</td>
                   <td title={item.site_id}>{siteDisplayName(settings.data?.settings.sites ?? [], item.site_id)}</td>
@@ -291,7 +314,8 @@ export function CollectPage() {
                   <td>{item.episode_text || '—'}</td>
                   <td>{formatTime(item.collected_at)}</td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>
