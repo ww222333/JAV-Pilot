@@ -12,11 +12,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from ..config.settings import site_use_proxy
 from ..indexers.manju_cover_crypto import (
     image_content_type,
     looks_like_image,
     maybe_decrypt_manju_cover,
 )
+from ..net.proxy_policy import urllib_proxy_handler
 from .parser import DEFAULT_LIST_ORIGIN, list_page_url, parse_detail_html, parse_list_html
 from .store import ManjuCollectError, ManjuCollectStore, manju_collect_store
 
@@ -285,6 +287,11 @@ class ManjuCollectRunner:
                 self.store.update_job(self.job_id, status="running")
         return request_count
 
+    def _opener_for_site(self, site_id: str) -> urllib.request.OpenerDirector:
+        return urllib.request.build_opener(
+            urllib_proxy_handler(use_proxy=site_use_proxy(site_id))
+        )
+
     def _fetch_text(self, url: str) -> str:
         request = urllib.request.Request(
             url,
@@ -294,8 +301,10 @@ class ManjuCollectRunner:
                 "Referer": f"{self.list_origin}/",
             },
         )
+        job = self.store.get_job(self.job_id)
+        opener = self._opener_for_site(str(job.get("site_id") or ""))
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with opener.open(request, timeout=30) as response:
                 raw = response.read(8 * 1024 * 1024)
                 charset = response.headers.get_content_charset() or "utf-8"
         except urllib.error.HTTPError as exc:
@@ -315,8 +324,9 @@ class ManjuCollectRunner:
                 "Referer": f"{self.list_origin}/",
             },
         )
+        opener = self._opener_for_site(site_id)
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with opener.open(request, timeout=30) as response:
                 body = response.read(6 * 1024 * 1024)
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError):
             return ""

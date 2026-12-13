@@ -33,6 +33,11 @@ class WatchingRoutes(BaseHandler):
             message, status = str(exc), HTTPStatus.BAD_REQUEST
         elif isinstance(exc, (OSError, sqlite3.Error)):
             message, status = "收藏存储暂不可用，请稍后重试", HTTPStatus.SERVICE_UNAVAILABLE
+        elif isinstance(exc, FetchError):
+            message, status = (
+                "无法连接该站点（网络/代理/证书问题），请检查 Docker 代理后重试或更换站点地址",
+                HTTPStatus.BAD_GATEWAY,
+            )
         else:
             code = getattr(exc, "code", "")
             message = {
@@ -43,6 +48,10 @@ class WatchingRoutes(BaseHandler):
                 "timeout": "站点响应超时，请稍后重试",
                 "busy": "后台验证繁忙，请稍后重试",
                 "response_invalid": "站点页面暂时无法解析，请稍后重试",
+                "host_policy": "站点跳转到未允许的域名，请检查站点地址设置",
+                "upstream": "站点接口不可用，请稍后重试",
+                "upstream_unavailable": "站点服务暂不可用，请稍后重试",
+                "configuration": "站点配置无效，请在站点设置中检查地址",
             }.get(code, "站点或播放线路暂不可用，请重试或切换站点")
             status = HTTPStatus.BAD_GATEWAY
         self._send_json({"ok": False, "error": message}, status)

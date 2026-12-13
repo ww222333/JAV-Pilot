@@ -8,8 +8,10 @@ METADATA_CATALOG = {
     "mgs": ("MGS", "https://www.mgstage.com", True),
     "avbase": ("AVBase", "https://www.avbase.net", True),
     "fc2db": ("FC2DB", "https://fc2db.net", False),
-    "huangguoai": ("黄果短剧", "https://huangguoai.com", True),
+    # CloudFront front door — same origin collect uses; apex huangguoai.com is often blocked.
+    "huangguoai": ("黄果短剧", "https://d2f1636icqru0f.cloudfront.net", True),
     "huangguodrama": ("黄果短剧库", "https://huangguodrama.ai", True),
+    # crdj91.com TLS is dead; current public origin is 91crdjai.com.
     "crdj91": ("91成人短剧", "https://91crdjai.com", True),
     "aihuangdou": ("黄豆短剧", "https://aihuangdou.com", True),
     "javday-manju": ("JAVDAY漫剧", "https://javday.app", True),
@@ -93,6 +95,7 @@ def additional_sites() -> list[dict]:
         }
         if source_id in MANJU_METADATA_IDS:
             site["image_cdn_hosts"] = list(DEFAULT_IMAGE_CDN_HOSTS.get(source_id, ()))
+            site["use_proxy"] = True
         sites.append(site)
     for source_id, (name, origin) in TORRENT_CATALOG.items():
         sites.append({

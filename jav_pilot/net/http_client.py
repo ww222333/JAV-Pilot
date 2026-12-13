@@ -10,6 +10,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from .. import __version__
 from .network_guard import PublicHostResolver
 from .pinned_http import PinnedHTTPHandler, PinnedHTTPSHandler
+from .proxy_policy import urllib_proxy_handler
 
 
 class FetchError(RuntimeError):
@@ -77,6 +78,7 @@ def fetch_text(
     allowed_origin: str | None = None,
     allowed_origins: tuple[str, ...] | None = None,
     data: bytes | None = None,
+    use_proxy: bool = True,
 ) -> str:
     raw, charset = _fetch(
         url,
@@ -85,6 +87,7 @@ def fetch_text(
         headers=headers,
         allowed_origins=allowed_origins or (allowed_origin or url,),
         data=data,
+        use_proxy=use_proxy,
     )
     try:
         return raw.decode(charset or "utf-8", errors="replace")
@@ -100,6 +103,7 @@ def fetch_bytes(
     allowed_origins: tuple[str, ...],
     headers: dict[str, str] | None = None,
     allow_public_https_redirects: bool = False,
+    use_proxy: bool = True,
 ) -> bytes:
     """Fetch a bounded body from one of ``allowed_origins``.
 
@@ -118,6 +122,7 @@ def fetch_bytes(
         allowed_origins=tuple(allowed_origins),
         data=None,
         allow_public_https_redirects=allow_public_https_redirects,
+        use_proxy=use_proxy,
     )
     return raw
 
@@ -131,6 +136,7 @@ def _fetch(
     allowed_origins: tuple[str, ...],
     data: bytes | None,
     allow_public_https_redirects: bool = False,
+    use_proxy: bool = True,
 ) -> tuple[bytes, str | None]:
     request_headers = dict(DEFAULT_HEADERS)
     if headers:
@@ -145,7 +151,7 @@ def _fetch(
         raise FetchError("request host must resolve to a public address")
     request = Request(url, data=data, headers=request_headers)
     opener = build_opener(
-        ProxyHandler(),
+        urllib_proxy_handler(use_proxy=use_proxy),
         PinnedHTTPHandler(),
         PinnedHTTPSHandler(),
         _AllowedOriginRedirectHandler(

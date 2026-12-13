@@ -12,7 +12,12 @@ from urllib.parse import quote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
-from ..config.settings import BUILTIN_WEB_DOWNLOAD_SITE_IDS, load_settings, site_has_capability
+from ..config.settings import (
+    BUILTIN_WEB_DOWNLOAD_SITE_IDS,
+    load_settings,
+    site_has_capability,
+    site_use_proxy,
+)
 from ..core.catalog_code import canonical_catalog_code, normalize_catalog_code
 from ..net.challenges import is_challenge
 from ..web_download.providers import (
@@ -220,21 +225,46 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
                 return cached[1]
 
     if source in MANJU_WEB_SITE_ID_SET:
+        from ..manju_collect.parser import DEFAULT_LIST_ORIGIN
         from .manju import catalog_url, empty_catalog, parse_search
 
         # Huangdou home has no page cursor beyond the first HTML shell.
         if not query.strip() and source == "aihuangdou" and page > 1:
             result = {**empty_catalog(page=page), "source": source}
         else:
-            target = catalog_url(source, origin, query=query, page=page)
-            document = _bounded_page(
-                _session(), target, 40, allowed_hosts={urlsplit(origin).hostname}
-            )
+            # Prefer the configured origin; for 黄果 also try CloudFront when apex fails.
+            fetch_origins = [origin]
+            if source == "huangguoai" and "cloudfront.net" not in origin.lower():
+                fetch_origins.append(DEFAULT_LIST_ORIGIN)
+            document = ""
+            used_origin = origin
+            last_error: Exception | None = None
+            for fetch_origin in fetch_origins:
+                host = urlsplit(fetch_origin).hostname or ""
+                if not host:
+                    continue
+                try:
+                    target = catalog_url(
+                        source, fetch_origin, query=query, page=page
+                    )
+                    document = _bounded_page(
+                        _session(use_proxy=site_use_proxy(source)),
+                        target,
+                        40,
+                        allowed_hosts={host},
+                    )
+                    used_origin = fetch_origin
+                    last_error = None
+                    break
+                except Exception as exc:  # noqa: BLE001 - try next origin
+                    last_error = exc
+            if last_error is not None and not document:
+                raise last_error
             match = "contains" if query.strip() else "any"
             result = {
                 **parse_search(
                     source,
-                    origin,
+                    used_origin,
                     document,
                     query=query,
                     page=page,
@@ -279,7 +309,7 @@ def capture(source: str, url: str, *, episode_index: int = 0) -> ProviderManifes
     site = enabled_site(source)
     origin = site["base_url"]
     url = detail_url(source, origin, url)
-    session = _session()
+    session = _session(use_proxy=site_use_proxy(source))
     from .manju import MANJU_WEB_SITE_ID_SET, capture as capture_manju
 
     if source in MANJU_WEB_SITE_ID_SET:

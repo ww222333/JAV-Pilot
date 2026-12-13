@@ -499,7 +499,7 @@ def _check_settings_fields(payload: dict[str, Any]) -> None:
         raise SettingsError("设置包含未识别字段；原文件已保留，请先检查配置")
     allowed = {"id", "name", "capabilities", "enabled", "base_url", "parser_profile",
                "search", "filters", "parser_rules_mode", "parser_rules", "torznab", "kind",
-               "content_types", "image_cdn_hosts"}
+               "content_types", "image_cdn_hosts", "use_proxy"}
     sites = payload.get("sites", [])
     if isinstance(sites, list):
         for site in sites:
@@ -592,6 +592,8 @@ def _settings_migrations() -> tuple[JSONMigration, ...]:
         JSONMigration(16, _retarget_manju_sites_to_tv),  # manju → 电视剧
         JSONMigration(17, _add_manju_image_cdn_hosts),  # per-site cover CDN whitelist
         JSONMigration(18, _merge_manju_image_cdn_hosts),  # rotate pic.* CDN defaults
+        JSONMigration(19, _retarget_manju_watch_origins),  # dead crdj91.com / CF for 黄果
+        JSONMigration(20, _add_manju_use_proxy),  # per-site proxy toggle for manju
     )
 
 
@@ -635,6 +637,59 @@ def _merge_manju_image_cdn_hosts(payload: dict[str, Any]) -> dict[str, Any]:
                 ]
             )
         )[:16]
+    return payload
+
+
+def _retarget_manju_watch_origins(payload: dict[str, Any]) -> dict[str, Any]:
+    """Replace dead / brittle manju origins with currently reachable hosts."""
+    from ..manju_collect.parser import DEFAULT_LIST_ORIGIN
+
+    replacements = {
+        "crdj91": {
+            "https://crdj91.com": "https://91crdjai.com",
+            "http://crdj91.com": "https://91crdjai.com",
+            "https://www.crdj91.com": "https://91crdjai.com",
+        },
+        "huangguoai": {
+            # Prefer CloudFront (same as collect) when users still point at apex.
+            "https://huangguoai.com": DEFAULT_LIST_ORIGIN,
+            "http://huangguoai.com": DEFAULT_LIST_ORIGIN,
+            "https://www.huangguoai.com": DEFAULT_LIST_ORIGIN,
+        },
+    }
+    sites = payload.get("sites")
+    if not isinstance(sites, list):
+        return payload
+    for site in sites:
+        if not isinstance(site, dict):
+            continue
+        site_id = str(site.get("id") or "").strip()
+        mapping = replacements.get(site_id)
+        if not mapping:
+            continue
+        raw = str(site.get("base_url") or "").strip().rstrip("/")
+        key = raw.lower()
+        for old, new in mapping.items():
+            if key == old.lower().rstrip("/"):
+                site["base_url"] = new
+                break
+    return payload
+
+
+def _add_manju_use_proxy(payload: dict[str, Any]) -> dict[str, Any]:
+    """Default manju sites to follow the process proxy env (current behavior)."""
+    sites = payload.get("sites")
+    if not isinstance(sites, list):
+        return payload
+    for site in sites:
+        if not isinstance(site, dict):
+            continue
+        profile = str(site.get("parser_profile") or site.get("id") or "").strip()
+        if profile not in MANJU_METADATA_IDS:
+            continue
+        if "use_proxy" in site:
+            continue
+        site["use_proxy"] = True
     return payload
 
 
@@ -1114,6 +1169,23 @@ def site_by_id(
     return None
 
 
+def site_use_proxy(
+    site_id: object, settings: dict[str, Any] | None = None
+) -> bool:
+    """Whether outbound HTTP for this site should honor the process proxy env.
+
+    Only manju metadata sites expose the toggle; everyone else stays on the
+    process default (``True`` = follow ``HTTP(S)_PROXY`` / ``JAV_PILOT_PROXY``).
+    """
+    row = site_by_id(str(site_id or "").strip(), settings=settings)
+    if row is None:
+        return True
+    profile = str(row.get("parser_profile") or row.get("id") or "").strip()
+    if profile not in MANJU_METADATA_IDS:
+        return True
+    return bool(row.get("use_proxy", True))
+
+
 def filter_defaults(site: dict[str, Any]) -> dict[str, str]:
     defaults: dict[str, str] = {}
     for item in site.get("filters", []):
@@ -1316,6 +1388,8 @@ def _normalize_sites(
                 profile=parser_profile,
                 path=f"sites.{site_id}.image_cdn_hosts",
             )
+            # Manju-only: opt into/out of the process HTTP(S)_PROXY for this site.
+            normalized_site["use_proxy"] = bool(site.get("use_proxy", True))
         if parser_profile in SUBTITLE_CATALOG:
             normalized_site["capabilities"] = [SUBTITLE_CAPABILITY]
         if is_torznab_profile(parser_profile):

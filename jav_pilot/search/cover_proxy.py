@@ -16,14 +16,14 @@ from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, parse_qsl, unquote, urlencode, urlsplit, urlunsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .fc2_images import fc2_image_path_pattern, fc2_image_referer
 from .preview_frame import preview_jpeg
 from ..net.http_client import DEFAULT_HEADERS
 from ..net.network_guard import PublicHostResolver
 from ..net.pinned_http import PinnedHTTPHandler, PinnedHTTPSHandler
-from ..config.settings import load_settings
+from ..config.settings import load_settings, site_use_proxy
 from ..config.source_catalog import (
     DEFAULT_IMAGE_CDN_HOSTS,
     MANJU_METADATA_IDS,
@@ -36,6 +36,7 @@ from ..indexers.manju_cover_crypto import (
     maybe_decrypt_manju_cover,
 )
 from ..indexers.metadata_catalog import image_url_allowed
+from ..net.proxy_policy import urllib_proxy_handler
 
 
 def _site_image_cdn_hosts(site: dict[str, Any], profile: str) -> list[str]:
@@ -228,6 +229,7 @@ class _CoverPolicy:
     path_pattern: re.Pattern[str] | None = None
     # pic.qnlycc.cn / pic.elcvgx.com / pic.adjykj.com serve AES-CBC ciphertext as octet-stream.
     decrypt_cdn: bool = False
+    use_proxy: bool = True
 
 
 class _RestrictedRedirectHandler(HTTPRedirectHandler):
@@ -654,7 +656,7 @@ def _open_cover_stream(
     )
     request = Request(url, headers=request_headers)
     opener = build_opener(
-        ProxyHandler(),
+        urllib_proxy_handler(use_proxy=policy.use_proxy),
         PinnedHTTPHandler(),
         PinnedHTTPSHandler(),
         _RestrictedRedirectHandler(policy),
@@ -831,6 +833,7 @@ def _policy_for_source(
             referer=base_url + "/",
             path_pattern=re.compile(re.escape(target.path)),
             decrypt_cdn=is_manju_cdn_host(target.hostname, cdn_hosts),
+            use_proxy=site_use_proxy(source, settings),
         )
 
     target_host = str(target.hostname or "").rstrip(".").lower()

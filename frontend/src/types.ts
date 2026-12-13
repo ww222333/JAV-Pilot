@@ -105,6 +105,8 @@ export interface SiteSettings {
   content_types?: Array<'jav' | 'domestic' | 'tv'>
   /** Manju cover CDN hostnames allowed for this parser (no scheme). */
   image_cdn_hosts?: string[]
+  /** Manju only: honor process HTTP(S)_PROXY / JAV_PILOT_PROXY for this site. */
+  use_proxy?: boolean
   search?: {
     url_template: string
   }

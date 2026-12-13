@@ -43,6 +43,7 @@ from ..config.settings import (
 )
 from .media import MAX_MANIFEST_BYTES
 from ..net.http_client import FetchError
+from ..net.proxy_policy import apply_curl_proxy
 from ..net.site_fetch import fetch_site_text
 from .variant import (
     DEFAULT_WEB_DOWNLOAD_VARIANT,
@@ -1531,14 +1532,15 @@ def _capture_jable(
     )
 
 
-def _session(*, impersonate: str = "chrome"):
+def _session(*, impersonate: str = "chrome", use_proxy: bool = True):
     try:
         from curl_cffi import requests
     except Exception as exc:  # pragma: no cover - pinned production dependency
         raise WebDownloadProviderError(
             "Secure HTTP client is unavailable", code="configuration"
         ) from exc
-    return requests.Session(impersonate=impersonate)
+    session = requests.Session(impersonate=impersonate)
+    return apply_curl_proxy(session, use_proxy=use_proxy)
 
 
 def _bounded_page(

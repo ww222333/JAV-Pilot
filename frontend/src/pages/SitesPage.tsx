@@ -1156,6 +1156,7 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
                 image_cdn_hosts: isManjuMetadataProfile(parserProfile)
                   ? (DEFAULT_IMAGE_CDN_HOSTS[parserProfile] ?? [])
                   : undefined,
+                use_proxy: isManjuMetadataProfile(parserProfile) ? true : undefined,
               })
             }}
             disabled={special}
@@ -1171,27 +1172,40 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
           <input type="url" value={site.base_url} onChange={(event) => set('base_url', event.target.value)} maxLength={260} />
         </Field>
         {isManjuMetadataProfile(site.parser_profile) ? (
-          <Field
-            label={t('封面 CDN 白名单')}
-            className="field-span-full"
-            hint={t('仅填主机名，逗号分隔；换 CDN 后在此追加即可，无需改代码')}
-          >
-            <input
-              value={(site.image_cdn_hosts ?? []).join(', ')}
-              onChange={(event) =>
-                set(
-                  'image_cdn_hosts',
-                  event.target.value
-                    .split(/[,\s]+/)
-                    .map((item) => item.trim().toLowerCase())
-                    .filter(Boolean),
-                )
-              }
-              placeholder="pic.qnlycc.cn, pic.elcvgx.com, pic.adjykj.com"
-              spellCheck={false}
-              maxLength={1024}
-            />
-          </Field>
+          <>
+            <Field
+              label={t('走进程代理')}
+              className="field-span-full"
+              hint={t('开启则使用容器/进程的 HTTP(S)_PROXY 或 JAV_PILOT_PROXY；关闭则直连。仅漫剧站点可配。')}
+            >
+              <Toggle
+                label={t('走代理')}
+                checked={site.use_proxy !== false}
+                onChange={(event) => set('use_proxy', event.target.checked)}
+              />
+            </Field>
+            <Field
+              label={t('封面 CDN 白名单')}
+              className="field-span-full"
+              hint={t('仅填主机名，逗号分隔；换 CDN 后在此追加即可，无需改代码')}
+            >
+              <input
+                value={(site.image_cdn_hosts ?? []).join(', ')}
+                onChange={(event) =>
+                  set(
+                    'image_cdn_hosts',
+                    event.target.value
+                      .split(/[,\s]+/)
+                      .map((item) => item.trim().toLowerCase())
+                      .filter(Boolean),
+                  )
+                }
+                placeholder="pic.qnlycc.cn, pic.elcvgx.com, pic.adjykj.com"
+                spellCheck={false}
+                maxLength={1024}
+              />
+            </Field>
+          </>
         ) : null}
         {supportsMetadataSearch && ruleBased ? (
           <Field label={t('搜索 URL 模板')} className="field-span-full">

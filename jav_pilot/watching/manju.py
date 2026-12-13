@@ -15,6 +15,7 @@ from urllib.parse import quote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
+from ..config.settings import site_use_proxy
 from ..net.network_guard import PublicHostResolver
 from ..web_download.media import media_provider_scope, require_allowed_media_url
 from ..web_download.providers import (
@@ -424,7 +425,7 @@ def capture(
     if source not in MANJU_WEB_SITE_ID_SET:
         raise WebDownloadProviderError("不支持的漫剧站点", code="configuration")
     origin = f"{urlsplit(page_url).scheme}://{urlsplit(page_url).netloc}"
-    client = session or _session()
+    client = session or _session(use_proxy=site_use_proxy(source))
     video_id = video_id_from_url(source, page_url)
     episodes = list_episodes(client, source, page_url, origin)
     index = max(0, min(int(episode_index), len(episodes) - 1))
@@ -477,7 +478,7 @@ def capture(
 
 def describe(source: str, page_url: str) -> dict:
     site_origin = f"{urlsplit(page_url).scheme}://{urlsplit(page_url).netloc}"
-    session = _session()
+    session = _session(use_proxy=site_use_proxy(source))
     video_id = video_id_from_url(source, page_url)
     detail: dict = {}
     try:
