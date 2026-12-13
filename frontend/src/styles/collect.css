@@ -91,6 +91,17 @@
   word-break: break-all;
 }
 
+.collect-cover-link {
+  display: inline-block;
+  max-width: 100%;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.collect-cover-link:hover {
+  color: var(--ink);
+}
+
 .collect-error {
   color: var(--danger, #c0392b);
 }

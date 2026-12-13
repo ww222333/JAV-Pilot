@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useToast } from '../components/ToastProvider'
 import { Button, EmptyState, Field, PageHeader, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
-import { api, coverImageUrl } from '../lib/api'
+import { api } from '../lib/api'
 import { t } from '../lib/i18n'
 import type { ManjuCollectJob, ManjuCollectJobCreate, ManjuCollectTitle, SiteSettings } from '../types'
 import { StableImage } from './WorkUi'
@@ -49,44 +49,37 @@ function jobStatusTone(status: string): 'neutral' | 'success' | 'warning' | 'dan
   return 'neutral'
 }
 
-function collectCoverSrc(item: ManjuCollectTitle): string {
-  // Prefer local decrypted file; fall back to cover proxy (AES decrypt).
-  if (item.cover_local_path) {
-    return `/api/manju-collect/covers?id=${item.id}`
-  }
-  if (item.cover_url) {
-    return coverImageUrl(item.site_id, item.cover_url)
-  }
-  return ''
-}
-
 function CollectTitleThumb({ item }: { item: ManjuCollectTitle }) {
-  const local = item.cover_local_path ? `/api/manju-collect/covers?id=${item.id}` : ''
-  const remote = item.cover_url ? coverImageUrl(item.site_id, item.cover_url) : ''
-  const [src, setSrc] = useState(() => collectCoverSrc(item))
-
-  if (!src) return null
+  const [failed, setFailed] = useState(false)
+  if (!item.cover_local_path || failed) return null
 
   return (
     <span className="collect-thumb">
       <StableImage
-        src={src}
+        src={`/api/manju-collect/covers?id=${item.id}`}
         alt=""
         loading="lazy"
         referrerPolicy="no-referrer"
-        onError={() => {
-          if (local && src === local && remote) {
-            setSrc(remote)
-            return
-          }
-          if (remote && src === remote && local) {
-            setSrc(local)
-            return
-          }
-          setSrc('')
-        }}
+        onError={() => setFailed(true)}
       />
     </span>
+  )
+}
+
+function CollectCoverLink({ url }: { url: string }) {
+  const clean = url.trim()
+  if (!clean) return null
+  const label = clean.length > 64 ? `${clean.slice(0, 64)}…` : clean
+  return (
+    <a
+      className="collect-muted collect-cover-link"
+      href={clean}
+      target="_blank"
+      rel="noreferrer"
+      title={clean}
+    >
+      {label}
+    </a>
   )
 }
 
@@ -280,13 +273,14 @@ export function CollectPage() {
                   <td>
                     <div className="collect-title-cell">
                       <CollectTitleThumb
-                        key={`${item.id}:${item.cover_local_path}:${item.cover_url}`}
+                        key={`${item.id}:${item.cover_local_path}`}
                         item={item}
                       />
                       <div className="collect-stack">
-                        <strong title={item.cover_url || undefined}>
-                          {item.title || item.external_id}
-                        </strong>
+                        <strong>{item.title || item.external_id}</strong>
+                        {!item.cover_local_path && item.cover_url ? (
+                          <CollectCoverLink url={item.cover_url} />
+                        ) : null}
                       </div>
                     </div>
                   </td>
