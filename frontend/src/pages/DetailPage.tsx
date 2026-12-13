@@ -21,6 +21,7 @@ import {
   workFromMetaSeed,
   type MetaDetailSeed,
 } from '../lib/metaCatalog'
+import { isManjuWatchSource, watching, watchHref, type WatchEpisode } from '../lib/watching'
 import { externalHttpUrl, formatBytes, formatEta } from '../lib/format'
 import { downloadHistorySummary } from '../lib/downloadHistory'
 import { useTranslationPreferences, useTranslations } from '../lib/translation'
@@ -47,6 +48,7 @@ import {
 import { t } from '../lib/i18n'
 import { artworkUrls, DetailGalleries, DetailImage, readyArtworkSources } from './DetailArtwork'
 import '../styles/detail.css'
+import '../styles/watching.css'
 
 const TERMINAL_PROBE_STATUSES = new Set(['complete', 'failed', 'cancelled'])
 const TERMINAL_SELECTION_STATUSES = new Set(['complete', 'failed', 'cancelled'])
@@ -406,6 +408,37 @@ function webDownloadSubmissionMessage(code: string): string {
   return t('{code} Web 下载已加入后台', { code })
 }
 
+function contentTypeLabel(kind: ContentType | null): string | null {
+  if (kind === 'jav') return t('JAV')
+  if (kind === 'domestic') return t('国产')
+  if (kind === 'tv') return t('电视剧')
+  return null
+}
+
+function contentTypeTone(kind: ContentType | null): 'neutral' | 'info' | 'success' {
+  if (kind === 'jav') return 'info'
+  if (kind === 'domestic') return 'success'
+  if (kind === 'tv') return 'neutral'
+  return 'neutral'
+}
+
+function episodeCountFromText(value: string): number | null {
+  const text = value.trim()
+  if (!text) return null
+  const match = text.match(/(\d+)\s*集/)
+  if (!match) return null
+  const count = Number(match[1])
+  if (!Number.isInteger(count) || count < 1 || count > 500) return null
+  return count
+}
+
+function syntheticEpisodes(count: number): WatchEpisode[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: String(index),
+    name: t('第 {n} 集', { n: index + 1 }),
+  }))
+}
+
 function isMetaKind(value: string | undefined): value is ContentType {
   return Boolean(value && (CONTENT_TYPES as readonly string[]).includes(value))
 }
@@ -415,11 +448,11 @@ function seedString(seed: Record<string, unknown> | null | undefined, key: strin
   return typeof value === 'string' ? value.trim() : ''
 }
 
-async function loadWorkFromCollectLibrary(
+async function loadCollectTitle(
   kind: ContentType,
   key: string,
   seed: Record<string, unknown>,
-): Promise<WorkResult | null> {
+): Promise<ManjuCollectTitle | null> {
   const title = seedString(seed, 'title') || key
   try {
     const payload = await api.manjuCollectTitles({
@@ -432,14 +465,26 @@ async function loadWorkFromCollectLibrary(
     if (!items.length) return null
     const detailUrl = seedString(seed, 'detail_url')
     const sourceId = seedString(seed, 'source')
-    const matched = items.find((item) => {
+    return items.find((item) => {
       if (detailUrl && item.detail_url.trim() === detailUrl) return true
       if (sourceId && item.site_id === sourceId && item.title.trim() === title) return true
       return item.title.trim() === title
     }) || items[0]
-    return workFromCollectTitle(matched, metaFallbackWorkId(kind, key))
   } catch {
     return null
+  }
+}
+
+async function loadWorkFromCollectLibrary(
+  kind: ContentType,
+  key: string,
+  seed: Record<string, unknown>,
+): Promise<{ work: WorkResult; episodeText: string } | null> {
+  const matched = await loadCollectTitle(kind, key, seed)
+  if (!matched) return null
+  return {
+    work: workFromCollectTitle(matched, metaFallbackWorkId(kind, key)),
+    episodeText: matched.episode_text.trim(),
   }
 }
 
@@ -524,27 +569,28 @@ export function DetailPage() {
       // Resource library entries live in manju-collect; reopen by title without
       // calling remote metadata sites.
       if (!forceRefresh && metaKind !== 'jav') {
-        const collectWork = await loadWorkFromCollectLibrary(metaKind, metaKey, seed)
-        if (collectWork) {
+        const collect = await loadWorkFromCollectLibrary(metaKind, metaKey, seed)
+        if (collect) {
           try {
             await api.metaCatalogSave({
               kind: metaKind,
               key: metaKey,
-              work: collectWork,
+              work: collect.work,
               seed: {
                 ...seed,
-                work_id: collectWork.work_id,
-                title: collectWork.title,
-                code: collectWork.code || '',
-                source: collectWork.sources[0]?.source_id || '',
-                detail_url: collectWork.sources[0]?.detail_url || '',
+                work_id: collect.work.work_id,
+                title: collect.work.title,
+                code: collect.work.code || '',
+                source: collect.work.sources[0]?.source_id || '',
+                detail_url: collect.work.sources[0]?.detail_url || '',
                 q: metaKey,
+                episode_text: collect.episodeText || seedString(seed, 'episode_text'),
               },
             })
           } catch {
             // Persistence is best-effort.
           }
-          return collectWork
+          return collect.work
         }
         if (catalogWork) return catalogWork
       }
@@ -795,6 +841,50 @@ export function DetailPage() {
     || artworkReady[0]
     || work?.sources[0]
   const activeSourceDetailUrl = externalHttpUrl(activeSource?.detail_url)
+  const tvWatchSource = (
+    activeSource?.source_id
+    || routeMetaSeed?.source
+    || ''
+  ).trim()
+  const tvWatchUrl = (
+    activeSource?.detail_url
+    || routeMetaSeed?.detail_url
+    || ''
+  ).trim()
+  const collectTitleQuery = useQuery({
+    queryKey: ['meta-collect-title', metaKind, metaKey],
+    enabled: Boolean(isMeta && metaKind && metaKind !== 'jav' && metaKey),
+    queryFn: () => loadCollectTitle(metaKind!, metaKey, {
+      title: routeMetaSeed?.title || metaKey,
+      detail_url: routeMetaSeed?.detail_url || '',
+      source: routeMetaSeed?.source || '',
+    }),
+    staleTime: 15 * 60_000,
+  })
+  const tvEpisodesQuery = useQuery({
+    queryKey: ['meta-tv-episodes', tvWatchSource, tvWatchUrl],
+    enabled: Boolean(
+      metaKind === 'tv'
+      && tvWatchSource
+      && tvWatchUrl
+      && isManjuWatchSource(tvWatchSource),
+    ),
+    queryFn: ({ signal }) => watching.detail(tvWatchSource, tvWatchUrl, signal),
+    staleTime: 15 * 60_000,
+    retry: false,
+  })
+  const episodeText = (
+    collectTitleQuery.data?.episode_text?.trim()
+    || routeMetaSeed?.episode_text?.trim()
+    || ''
+  )
+  const tvEpisodes = useMemo(() => {
+    const fromWatch = tvEpisodesQuery.data?.episodes
+    if (fromWatch && fromWatch.length > 0) return fromWatch
+    const count = episodeCountFromText(episodeText)
+    if (count && count > 1) return syntheticEpisodes(count)
+    return []
+  }, [tvEpisodesQuery.data?.episodes, episodeText])
   const resolvedActiveSource = work?.sources.find(
     (source) => source.source_id === activeSource?.source_id,
   )
@@ -1157,13 +1247,8 @@ export function DetailPage() {
     || work.sources.map((source) => source.description?.trim()).find(Boolean)
     || ''
   )
-  const metaTypeLabel = metaKind === 'jav'
-    ? t('JAV')
-    : metaKind === 'domestic'
-      ? t('国产')
-      : metaKind === 'tv'
-        ? t('电视剧')
-        : null
+  const metaTypeLabel = contentTypeLabel(metaKind)
+  const metaTypeTone = contentTypeTone(metaKind)
   // Only allocate a second slot when the metadata describes a separate backdrop.
   const hasBackdrop = artworkReady.some(source => source.images.some(image => image.kind === 'backdrop'))
     && (Boolean(work.cover) || artworkReady.some(source => source.images.some(image => image.kind === 'cover')))
@@ -1175,13 +1260,15 @@ export function DetailPage() {
         description={metaTypeLabel ? t('{type} · 商品详情库', { type: metaTypeLabel }) : t('聚合作品详情')}
         actions={
           <>
-            {metaTypeLabel ? <StatusBadge tone="neutral">{metaTypeLabel}</StatusBadge> : null}
+            {metaTypeLabel ? <StatusBadge tone={metaTypeTone}>{metaTypeLabel}</StatusBadge> : null}
             <WatchLink
               code={displayCode}
               resources="#work-magnets-title"
-              watch={activeSource?.detail_url
-                ? { source: activeSource.source_id, url: activeSource.detail_url }
-                : null}
+              watch={tvWatchUrl && tvWatchSource
+                ? { source: tvWatchSource, url: tvWatchUrl }
+                : activeSource?.detail_url
+                  ? { source: activeSource.source_id, url: activeSource.detail_url }
+                  : null}
             />
             <BookmarkButton kind="detail" entry={{ source: '', url: location.pathname + location.search, code: displayCode, title: work.title, cover: cover?.url || '', editions: [] }} />
             {workQuery.isFetching ? (
@@ -1260,14 +1347,59 @@ export function DetailPage() {
               </div>
             </div>
             <div className="work-source-summary">
+              {metaTypeLabel ? <StatusBadge tone={metaTypeTone}>{metaTypeLabel}</StatusBadge> : null}
               {work.sources.map((source) => <StatusBadge key={source.source_id}>{sourceName(source.source_id, sites)}</StatusBadge>)}
             </div>
           </div>
           <dl className="work-facts">
+            {metaTypeLabel ? <div><dt>{t('内容类型')}</dt><dd>{metaTypeLabel}</dd></div> : null}
             <div><dt>{t('发行日期')}</dt><dd>{work.release_date || t('未知')}</dd></div>
             <div><dt>{t('站点来源')}</dt><dd>{work.sources.length}</dd></div>
-            <div><dt>{t('磁链数量')}</dt><dd>{work.magnets.length}</dd></div>
+            {metaKind === 'tv' ? (
+              <div>
+                <dt>{t('剧集')}</dt>
+                <dd>
+                  {episodeText
+                    || (tvEpisodes.length ? t('{count} 集', { count: tvEpisodes.length }) : null)
+                    || (tvEpisodesQuery.isFetching ? t('加载中…') : t('未知'))}
+                </dd>
+              </div>
+            ) : (
+              <div><dt>{t('磁链数量')}</dt><dd>{work.magnets.length}</dd></div>
+            )}
           </dl>
+          {metaKind === 'tv' && (tvEpisodes.length > 0 || tvEpisodesQuery.isFetching || tvEpisodesQuery.isError) ? (
+            <div className="watch-episode-panel work-episode-panel" aria-label={t('剧集')}>
+              <div className="watch-episode-heading">
+                <strong>{t('剧集')}</strong>
+                <span>
+                  {episodeText
+                    || (tvEpisodes.length ? t('共 {count} 集', { count: tvEpisodes.length }) : null)
+                    || (tvEpisodesQuery.isFetching ? t('正在加载剧集…') : null)
+                    || (tvEpisodesQuery.isError ? t('剧集列表暂时无法加载') : null)}
+                </span>
+              </div>
+              {tvEpisodes.length > 0 && tvWatchSource && tvWatchUrl ? (
+                <div className="watch-episode-list" role="list">
+                  {tvEpisodes.map((item, index) => {
+                    const title = item.name?.trim() || t('第 {n} 集', { n: index + 1 })
+                    const href = watchHref({ source: tvWatchSource, url: tvWatchUrl }, true, '', index)
+                    return (
+                      <Link
+                        key={`${item.id}:${index}`}
+                        to={href}
+                        role="listitem"
+                        title={title}
+                        className="watch-episode-btn"
+                      >
+                        {index + 1}
+                      </Link>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {work.release_date_conflict ? (
             <InlineNotice tone="warning">
               <strong>{t('发行日期存在来源差异')}</strong>

@@ -100,11 +100,19 @@ a.resource-card-link:focus-visible {
   font-size: 12px;
 }
 
-.resource-card-tags span {
+.resource-card-tags span,
+.resource-card-sites span {
   padding: 2px 6px;
   border-radius: var(--radius-control);
   background: var(--control, var(--surface-muted));
   color: var(--ink-soft);
+}
+
+.resource-card-sites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
 }
 
 .resource-card-desc {

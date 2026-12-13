@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { watching, type WatchEntry } from '../lib/watching'
 import { t } from '../lib/i18n'
@@ -12,11 +12,18 @@ import { usePlaybackActivity } from '../lib/playbackActivity'
 import { VideoControls } from './VideoControls'
 import { PlayerChoice } from './PlayerMenu'
 
+function episodeIndexFromSearch(raw: string | null): number {
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < 0) return 0
+  return value
+}
+
 export function WatchPlayer({ entry }: { entry: WatchEntry }) {
   const activity = usePlaybackActivity()
+  const [searchParams] = useSearchParams()
   const video = useRef<HTMLVideoElement>(null)
   const [attempt, setAttempt] = useState(0)
-  const [episode, setEpisode] = useState(0)
+  const [episode, setEpisode] = useState(() => episodeIndexFromSearch(searchParams.get('episode')))
   const [status, setStatus] = useState('正在解析播放线路；访问验证会在后台进行。')
   const [error, setError] = useState('')
   const [height, setHeight] = useState<number | null>(null)

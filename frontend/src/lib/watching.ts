@@ -113,10 +113,16 @@ export function manjuEpisodeDownloadCode(
   return `${base}-E${episode}`
 }
 
-export function watchHref(entry: Pick<WatchEntry, 'source' | 'url'>, play = false, query = ''): string {
+export function watchHref(
+  entry: Pick<WatchEntry, 'source' | 'url'>,
+  play = false,
+  query = '',
+  episodeIndex = 0,
+): string {
   const params = new URLSearchParams({ source: entry.source, url: entry.url })
   if (play) params.set('play', '1')
   if (query) params.set('q', query)
+  if (episodeIndex > 0) params.set('episode', String(episodeIndex))
   return `${play ? '/player' : '/watch'}?${params}`
 }
 

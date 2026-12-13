@@ -19,6 +19,13 @@ import type { ContentType } from '../lib/contentTypes'
 import type { ManjuCollectTitle, SiteSettings } from '../types'
 import { StableImage } from './WorkUi'
 
+/** Empty site filter = merge same titles across sites (not a flat dump). */
+const SITE_MERGE = ''
+
+const PAGE_SIZE = 48
+const MERGE_FETCH_PAGE = 200
+const MERGE_FETCH_MAX = 2000
+
 function siteDisplayName(sites: readonly SiteSettings[], siteId: string): string {
   const match = sites.find((site) => site.id === siteId)
   const name = match?.name?.trim()
@@ -26,7 +33,9 @@ function siteDisplayName(sites: readonly SiteSettings[], siteId: string): string
   return name === siteId ? name : `${name}（${siteId}）`
 }
 
-const PAGE_SIZE = 48
+function collectionSites(sites: readonly SiteSettings[]): SiteSettings[] {
+  return sites.filter((site) => site.enabled && site.capabilities.includes('collection'))
+}
 
 function contentTypeLabel(value: string): string {
   if (value === 'jav') return t('JAV')
@@ -62,6 +71,77 @@ function resourceMetaKind(item: ManjuCollectTitle): ContentType {
   return 'tv'
 }
 
+function titleMergeKey(item: ManjuCollectTitle): string {
+  const kind = resourceMetaKind(item)
+  const title = item.title.trim().normalize('NFKC')
+  const code = item.external_id.trim()
+  if (kind === 'jav') {
+    const identity = (code || title).toLowerCase()
+    return identity ? `jav:${identity}` : `id:${item.id}`
+  }
+  const identity = (title || code).toLowerCase()
+  return identity ? `${kind}:${identity}` : `id:${item.id}`
+}
+
+function preferTitle(current: ManjuCollectTitle, candidate: ManjuCollectTitle): ManjuCollectTitle {
+  const currentLocal = Boolean(current.cover_local_path)
+  const candidateLocal = Boolean(candidate.cover_local_path)
+  if (candidateLocal && !currentLocal) return candidate
+  if (currentLocal && !candidateLocal) return current
+  if (candidate.description.trim().length > current.description.trim().length) return candidate
+  if (candidate.collected_at > current.collected_at) return candidate
+  return current
+}
+
+type MergedResource = {
+  key: string
+  primary: ManjuCollectTitle
+  siteIds: string[]
+}
+
+function mergeTitlesByName(items: readonly ManjuCollectTitle[]): MergedResource[] {
+  const groups = new Map<string, MergedResource>()
+  for (const item of items) {
+    const key = titleMergeKey(item)
+    const existing = groups.get(key)
+    if (!existing) {
+      groups.set(key, { key, primary: item, siteIds: [item.site_id] })
+      continue
+    }
+    existing.primary = preferTitle(existing.primary, item)
+    if (!existing.siteIds.includes(item.site_id)) {
+      existing.siteIds.push(item.site_id)
+    }
+  }
+  return [...groups.values()].sort((left, right) => (
+    right.primary.collected_at - left.primary.collected_at
+    || right.primary.id - left.primary.id
+  ))
+}
+
+async function fetchAllTitlesForMerge(params: {
+  content_type?: string
+  content_kind?: string
+}): Promise<ManjuCollectTitle[]> {
+  const collected: ManjuCollectTitle[] = []
+  let offset = 0
+  let total = Number.POSITIVE_INFINITY
+  while (offset < MERGE_FETCH_MAX && collected.length < total) {
+    const payload = await api.manjuCollectTitles({
+      content_type: params.content_type,
+      content_kind: params.content_kind,
+      limit: MERGE_FETCH_PAGE,
+      offset,
+    })
+    total = payload.total
+    if (!payload.items.length) break
+    collected.push(...payload.items)
+    offset += payload.items.length
+    if (payload.items.length < MERGE_FETCH_PAGE) break
+  }
+  return collected
+}
+
 function resourceDetailTarget(item: ManjuCollectTitle): {
   href: string
   seed: MetaDetailSeed
@@ -76,6 +156,7 @@ function resourceDetailTarget(item: ManjuCollectTitle): {
   }
   if (title) seed.title = title
   if (code) seed.code = code
+  if (item.episode_text.trim()) seed.episode_text = item.episode_text.trim()
   if (item.detail_url.trim()) {
     seed.detail_url = item.detail_url.trim()
     seed.source = item.site_id
@@ -85,9 +166,11 @@ function resourceDetailTarget(item: ManjuCollectTitle): {
 
 function ResourceCard({
   item,
+  siteIds,
   sites,
 }: {
   item: ManjuCollectTitle
+  siteIds: readonly string[]
   sites: readonly SiteSettings[]
 }) {
   const navigate = useNavigate()
@@ -97,6 +180,7 @@ function ResourceCard({
   const remote = coverRemote(item)
   const detail = resourceDetailTarget(item)
   const label = item.title || item.external_id
+  const siteLabels = siteIds.map((siteId) => siteDisplayName(sites, siteId))
   const body = (
     <>
       <div className="resource-card-cover">
@@ -127,10 +211,21 @@ function ResourceCard({
         <div className="resource-card-meta">
           <span>{contentTypeLabel(item.content_type)}</span>
           <span>{channelLabel(item.content_kind)}</span>
-          <span title={item.site_id}>{siteDisplayName(sites, item.site_id)}</span>
+          <span title={siteLabels.join(' · ')}>
+            {siteIds.length > 1
+              ? t('{count} 个站点', { count: siteIds.length })
+              : siteLabels[0]}
+          </span>
           {item.score ? <span>{item.score}</span> : null}
           {item.episode_text ? <span>{item.episode_text}</span> : null}
         </div>
+        {siteIds.length > 1 ? (
+          <div className="resource-card-sites" title={siteLabels.join(' · ')}>
+            {siteLabels.map((name) => (
+              <span key={name}>{name}</span>
+            ))}
+          </div>
+        ) : null}
         {item.tags.length ? (
           <div className="resource-card-tags">
             {item.tags.slice(0, 6).map((tag) => (
@@ -197,24 +292,54 @@ function ResourceCard({
 export function ResourceLibraryPage() {
   const [contentType, setContentType] = useState('')
   const [channel, setChannel] = useState('')
+  const [siteFilter, setSiteFilter] = useState(SITE_MERGE)
   const [offset, setOffset] = useState(0)
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
+  const mergeMode = siteFilter === SITE_MERGE
   const titles = useQuery({
-    queryKey: ['manju-collect-titles', 'resources', contentType, channel, offset],
-    queryFn: () =>
-      api.manjuCollectTitles({
+    queryKey: ['manju-collect-titles', 'resources', contentType, channel, siteFilter, mergeMode ? 'merge' : offset],
+    queryFn: async () => {
+      if (mergeMode) {
+        const items = await fetchAllTitlesForMerge({
+          content_type: contentType || undefined,
+          content_kind: channel || undefined,
+        })
+        return { total: items.length, limit: items.length, offset: 0, items }
+      }
+      return api.manjuCollectTitles({
         content_type: contentType || undefined,
         content_kind: channel || undefined,
+        site_id: siteFilter || undefined,
         limit: PAGE_SIZE,
         offset,
-      }),
+      })
+    },
   })
   const sites = settings.data?.settings.sites ?? []
+  const collectSites = useMemo(() => collectionSites(sites), [sites])
 
-  const total = titles.data?.total ?? 0
+  const merged = useMemo(
+    () => (mergeMode ? mergeTitlesByName(titles.data?.items ?? []) : []),
+    [mergeMode, titles.data?.items],
+  )
+  const displayRows = useMemo(() => {
+    if (mergeMode) {
+      return merged.slice(offset, offset + PAGE_SIZE).map((row) => ({
+        key: row.key,
+        item: row.primary,
+        siteIds: row.siteIds,
+      }))
+    }
+    return (titles.data?.items ?? []).map((item) => ({
+      key: String(item.id),
+      item,
+      siteIds: [item.site_id],
+    }))
+  }, [mergeMode, merged, offset, titles.data?.items])
+
+  const total = mergeMode ? merged.length : (titles.data?.total ?? 0)
   const page = Math.floor(offset / PAGE_SIZE) + 1
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const items = titles.data?.items ?? []
   const typeFilters = useMemo(
     () => [
       { id: '', label: t('全部入库类型') },
@@ -232,12 +357,22 @@ export function ResourceLibraryPage() {
     ],
     [],
   )
+  const siteFilters = useMemo(
+    () => [
+      { id: SITE_MERGE, label: t('合并') },
+      ...collectSites.map((site) => ({
+        id: site.id,
+        label: site.name.trim() || site.id,
+      })),
+    ],
+    [collectSites],
+  )
 
   return (
     <section className="page resource-library-page">
       <PageHeader
         title={t('资源库')}
-        description={t('按入库类型（JAV / 国产 / 电视剧）与站点频道（短剧 / 漫剧）浏览采集结果；本地封面优先。')}
+        description={t('按站点浏览采集结果；「合并」把相同名称收成一张卡片。本地封面优先。')}
         actions={(
           <>
             <Link className="button button-secondary button-small" to="/collect">
@@ -256,6 +391,22 @@ export function ResourceLibraryPage() {
         )}
       />
 
+      <div className="resource-filters">
+        <span className="resource-filter-label">{t('站点')}</span>
+        {siteFilters.map((filter) => (
+          <button
+            key={`site-${filter.id || 'merge'}`}
+            type="button"
+            className={`button button-small${siteFilter === filter.id ? ' button-primary' : ''}`}
+            onClick={() => {
+              setSiteFilter(filter.id)
+              setOffset(0)
+            }}
+          >
+            {filter.label}
+          </button>
+        ))}
+      </div>
       <div className="resource-filters">
         <span className="resource-filter-label">{t('入库类型')}</span>
         {typeFilters.map((filter) => (
@@ -294,7 +445,7 @@ export function ResourceLibraryPage() {
       {titles.isError ? (
         <EmptyState title={t('无法加载资源库')} description={(titles.error as Error).message} />
       ) : null}
-      {!titles.isLoading && !titles.isError && !items.length ? (
+      {!titles.isLoading && !titles.isError && !displayRows.length ? (
         <EmptyState
           title={t('资源库还是空的')}
           description={t('先到「采集」跑一轮列表采集。')}
@@ -307,10 +458,15 @@ export function ResourceLibraryPage() {
         />
       ) : null}
 
-      {items.length ? (
+      {displayRows.length ? (
         <div className="resource-grid">
-          {items.map((item) => (
-            <ResourceCard key={item.id} item={item} sites={sites} />
+          {displayRows.map((row) => (
+            <ResourceCard
+              key={row.key}
+              item={row.item}
+              siteIds={row.siteIds}
+              sites={sites}
+            />
           ))}
         </div>
       ) : null}

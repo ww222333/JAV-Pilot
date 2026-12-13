@@ -16,6 +16,8 @@ export type MetaDetailSeed = {
   source?: string
   detail_url?: string
   q?: string
+  /** Collect-library episode summary, e.g. 更新至40集. */
+  episode_text?: string
 }
 
 export function metaCatalogPath(kind: ContentType, key: string): string {
