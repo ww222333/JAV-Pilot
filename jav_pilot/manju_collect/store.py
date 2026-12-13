@@ -685,12 +685,49 @@ def _title_row(row: sqlite3.Row) -> dict[str, object]:
     episode_text = str(row["episode_text"] or "")
     description = str(row["description"] or "")
     tag_list = [str(item) for item in tags]
+    episodes: list[dict[str, object]] = []
+    episode_count = 0
+    try:
+        detail_payload = json.loads(str(row["detail_payload"] or "{}"))
+    except json.JSONDecodeError:
+        detail_payload = {}
+    if isinstance(detail_payload, dict):
+        raw_episodes = detail_payload.get("episodes")
+        if isinstance(raw_episodes, list):
+            for item in raw_episodes[:120]:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    ep_num = int(item.get("ep") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if ep_num < 1:
+                    continue
+                ep_title = str(item.get("title") or f"第{ep_num}集").strip()[:200]
+                entry: dict[str, object] = {"ep": ep_num, "title": ep_title}
+                try:
+                    duration = int(item.get("duration") or 0)
+                except (TypeError, ValueError):
+                    duration = 0
+                if duration > 0:
+                    entry["duration"] = duration
+                episodes.append(entry)
+        try:
+            episode_count = int(detail_payload.get("episode_count") or len(episodes))
+        except (TypeError, ValueError):
+            episode_count = len(episodes)
+    if not episode_count:
+        episode_count = len(episodes)
     # Legacy Traditional rows still convert on read for JAVDAY collect.
     if site_id in SIMPLIFY_TEXT_SITE_IDS:
         title = to_simplified(title)
         episode_text = to_simplified(episode_text)
         description = to_simplified(description)
         tag_list = [to_simplified(item) for item in tag_list]
+        episodes = [
+            {**item, "title": to_simplified(str(item.get("title") or ""))}
+            for item in episodes
+        ]
     return {
         "id": int(row["id"]),
         "site_id": site_id,
@@ -705,6 +742,8 @@ def _title_row(row: sqlite3.Row) -> dict[str, object]:
         "cover_local_path": row["cover_local_path"],
         "score": row["score"],
         "episode_text": episode_text,
+        "episode_count": episode_count,
+        "episodes": episodes,
         "views": row["views"],
         "tags": tag_list,
         "detail_url": row["detail_url"],

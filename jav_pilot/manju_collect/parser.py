@@ -6,8 +6,8 @@ import json
 import re
 from urllib.parse import urljoin, urlsplit
 
-# Kept for huangguoai CloudFront list origin and callers that import the constant.
-DEFAULT_LIST_ORIGIN = "https://d2f1636icqru0f.cloudfront.net"
+# Default huangguoai apex; callers may still pass CloudFront as an override.
+DEFAULT_LIST_ORIGIN = "https://huangguoai.com"
 
 # Channel ids used as content_kind; include each site's list path key.
 CHANNELS = frozenset(
@@ -61,6 +61,12 @@ _DETAIL_TITLE_RE = re.compile(
 _DETAIL_IMAGE_RE = re.compile(
     r'property="og:image"\s+content="([^"]+)"', re.I
 )
+# Episode picker / schema on manju detail pages (shared across HG / 91 / 黄豆).
+_MAX_EPISODES = 120
+_NUMBER_OF_EPISODES_RE = re.compile(r'"numberOfEpisodes"\s*:\s*(\d+)', re.I)
+_EPISODE_BUTTON_RE = re.compile(r'title="第\s*(\d+)\s*集"')
+_EPISODE_COUNT_TEXT_RE = re.compile(r"(?:更新至|全)\s*(\d+)\s*集")
+_EPISODE_FINISHED_RE = re.compile(r"全\s*\d+\s*集")
 
 _CRDJ_CARD_RE = re.compile(
     r'<a class="card"[^>]*href="(?P<href>/(?P<kind>duanju|manju)/'
@@ -176,7 +182,7 @@ def list_page_url(
             return f"{base}/{clean}/"
         return f"{base}/{clean}/{page_number}/"
 
-    # huangguoai CloudFront (and default)
+    # huangguoai apex (and default)
     if page_number <= 1:
         return f"{base}/{clean}/"
     return f"{base}/{clean}/hot/{page_number}/"
@@ -252,6 +258,9 @@ def parse_detail_html(html: str, *, detail_url: str = "") -> dict:
         if id_match:
             external_id = id_match.group(1)
             break
+    finished = bool(_EPISODE_FINISHED_RE.search(text))
+    episodes = episodes_from_html(text)
+    episode_count = len(episodes)
     return {
         "external_id": external_id,
         "title": _clean_text(title, 200),
@@ -259,7 +268,143 @@ def parse_detail_html(html: str, *, detail_url: str = "") -> dict:
         "description": _clean_text(description, 4000),
         "tags": tags,
         "detail_url": detail_url,
+        "episodes": episodes,
+        "episode_count": episode_count,
+        "is_finished": finished if episode_count else False,
+        "episode_text": episode_summary_text(
+            episode_count, is_finished=finished if episode_count else False
+        ),
     }
+
+
+def episodes_from_html(html: str) -> list[dict[str, object]]:
+    """Build episode rows from detail HTML (picker buttons / schema / 更新至文案)."""
+    text = str(html or "")
+    if not text:
+        return []
+    button_nums = sorted(
+        {
+            int(match.group(1))
+            for match in _EPISODE_BUTTON_RE.finditer(text)
+            if 1 <= int(match.group(1)) <= _MAX_EPISODES
+        }
+    )
+    if button_nums:
+        return _episode_rows(button_nums)
+    for pattern in (_NUMBER_OF_EPISODES_RE, _EPISODE_COUNT_TEXT_RE):
+        match = pattern.search(text)
+        if match is None:
+            continue
+        count = int(match.group(1))
+        if count >= 1:
+            return _episode_rows(list(range(1, min(count, _MAX_EPISODES) + 1)))
+    return []
+
+
+def episodes_from_api_detail(detail: object) -> list[dict[str, object]]:
+    """Normalize ``/api/videos/{id}`` episode list (titles when present)."""
+    if not isinstance(detail, dict):
+        return []
+    rows = detail.get("episodes")
+    items: list[dict[str, object]] = []
+    if isinstance(rows, list):
+        for row in rows[:_MAX_EPISODES]:
+            if not isinstance(row, dict):
+                continue
+            try:
+                ep_num = int(row.get("ep_num") or row.get("episode") or 0)
+            except (TypeError, ValueError):
+                continue
+            if ep_num < 1 or ep_num > _MAX_EPISODES:
+                continue
+            title = _clean_text(row.get("title") or f"第{ep_num}集", 200) or f"第{ep_num}集"
+            item: dict[str, object] = {"ep": ep_num, "title": title}
+            try:
+                duration = int(row.get("duration") or 0)
+            except (TypeError, ValueError):
+                duration = 0
+            if duration > 0:
+                item["duration"] = duration
+            items.append(item)
+    if items:
+        return items
+    for key in ("episode_count", "total_episodes", "numberOfEpisodes"):
+        raw = detail.get(key)
+        try:
+            count = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if count >= 1:
+            return _episode_rows(list(range(1, min(count, _MAX_EPISODES) + 1)))
+    return []
+
+
+def merge_detail_with_api(
+    detail: dict[str, object], api_data: dict[str, object] | None
+) -> dict[str, object]:
+    """Prefer API episode titles / counts; keep HTML fields as fallback."""
+    merged = dict(detail)
+    if not isinstance(api_data, dict) or not api_data:
+        return merged
+    api_title = _clean_text(api_data.get("title"), 200)
+    if api_title and not str(merged.get("title") or "").strip():
+        merged["title"] = api_title
+    api_desc = _clean_text(api_data.get("description"), 4000)
+    if api_desc:
+        merged["description"] = api_desc
+    api_cover = str(api_data.get("cover") or "").strip()
+    if api_cover.startswith("https://"):
+        merged["cover_url"] = api_cover
+    api_tags = api_data.get("tags")
+    if isinstance(api_tags, list):
+        cleaned = [
+            _clean_text(tag, 40)
+            for tag in api_tags
+            if _clean_text(tag, 40)
+        ][:20]
+        if cleaned:
+            merged["tags"] = tuple(cleaned)
+    episodes = episodes_from_api_detail(api_data)
+    if not episodes:
+        episodes = list(merged.get("episodes") or [])
+    episode_count = len(episodes)
+    if not episode_count:
+        for key in ("episode_count", "total_episodes"):
+            try:
+                episode_count = int(api_data.get(key) or 0)
+            except (TypeError, ValueError):
+                episode_count = 0
+            if episode_count >= 1:
+                episodes = _episode_rows(
+                    list(range(1, min(episode_count, _MAX_EPISODES) + 1))
+                )
+                episode_count = len(episodes)
+                break
+    finished = bool(api_data.get("is_finished"))
+    if not finished and not episodes:
+        finished = bool(merged.get("is_finished"))
+    merged["episodes"] = episodes
+    merged["episode_count"] = episode_count
+    merged["is_finished"] = finished
+    merged["episode_text"] = episode_summary_text(
+        episode_count, is_finished=finished
+    )
+    return merged
+
+
+def episode_summary_text(count: int, *, is_finished: bool = False) -> str:
+    if count < 1:
+        return ""
+    return f"全{count}集" if is_finished else f"更新至{count}集"
+
+
+def _episode_rows(numbers: list[int]) -> list[dict[str, object]]:
+    items: list[dict[str, object]] = []
+    for ep_num in numbers:
+        if ep_num < 1 or ep_num > _MAX_EPISODES:
+            continue
+        items.append({"ep": ep_num, "title": f"第{ep_num}集"})
+    return items
 
 
 def _parse_huangguoai_cards(
@@ -646,7 +791,11 @@ def _to_simplified(value: str) -> str:
 __all__ = [
     "CHANNELS",
     "DEFAULT_LIST_ORIGIN",
+    "episode_summary_text",
+    "episodes_from_api_detail",
+    "episodes_from_html",
     "list_page_url",
+    "merge_detail_with_api",
     "parse_detail_html",
     "parse_list_html",
 ]

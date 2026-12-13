@@ -8,8 +8,7 @@ METADATA_CATALOG = {
     "mgs": ("MGS", "https://www.mgstage.com", True),
     "avbase": ("AVBase", "https://www.avbase.net", True),
     "fc2db": ("FC2DB", "https://fc2db.net", False),
-    # CloudFront front door — same origin collect uses; apex huangguoai.com is often blocked.
-    "huangguoai": ("黄果短剧", "https://d2f1636icqru0f.cloudfront.net", True),
+    "huangguoai": ("黄果短剧", "https://huangguoai.com", True),
     "huangguodrama": ("黄果短剧库", "https://huangguodrama.ai", True),
     # crdj91.com TLS is dead; current public origin is 91crdjai.com.
     "crdj91": ("91成人短剧", "https://91crdjai.com", True),

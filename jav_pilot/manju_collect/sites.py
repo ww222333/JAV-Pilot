@@ -4,8 +4,14 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-# Same CloudFront front door as huangguoai catalog base_url / parser default.
-_HUANGGUOAI_LIST_ORIGIN = "https://d2f1636icqru0f.cloudfront.net"
+_HUANGGUOAI_LIST_ORIGIN = "https://huangguoai.com"
+_HUANGGUOAI_HOSTS = frozenset(
+    {
+        "huangguoai.com",
+        "www.huangguoai.com",
+        "d2f1636icqru0f.cloudfront.net",
+    }
+)
 
 # Channel ids match each site's list path segment.
 COLLECT_CHANNELS_BY_SITE: dict[str, tuple[str, ...]] = {
@@ -49,8 +55,9 @@ def resolve_collect_origin(site_id: str, base_url: str = "") -> str:
             return "https://huangguodrama.ai"
         return f"https://{host[4:] if host.startswith('www.') else host}"
     if profile == "huangguoai":
-        # Catalog base_url is the CloudFront front door; keep it when set.
-        return raw or _HUANGGUOAI_LIST_ORIGIN
+        if not host or host in _HUANGGUOAI_HOSTS:
+            return _HUANGGUOAI_LIST_ORIGIN
+        return f"https://{host[4:] if host.startswith('www.') else host}"
     if profile == "javday-manju":
         if not host or host in {"javday.app", "www.javday.app"}:
             return "https://javday.app"

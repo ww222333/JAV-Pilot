@@ -1047,6 +1047,12 @@ export interface ManjuCollectJobsPayload {
   items: ManjuCollectJob[]
 }
 
+export interface ManjuCollectEpisode {
+  ep: number
+  title: string
+  duration?: number
+}
+
 export interface ManjuCollectTitle {
   id: number
   site_id: string
@@ -1058,6 +1064,8 @@ export interface ManjuCollectTitle {
   cover_local_path: string
   score: string
   episode_text: string
+  episode_count?: number
+  episodes?: ManjuCollectEpisode[]
   views: string
   tags: string[]
   detail_url: string

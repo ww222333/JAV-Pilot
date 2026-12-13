@@ -228,7 +228,6 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
                 return cached[1]
 
     if source in MANJU_WEB_SITE_ID_SET:
-        from ..manju_collect.parser import DEFAULT_LIST_ORIGIN
         from .manju import (
             catalog_url,
             empty_catalog,
@@ -241,13 +240,13 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
         if not query.strip() and source == "aihuangdou" and page > 1:
             result = {**empty_catalog(page=page), "source": source}
         else:
-            # Prefer a stable apex; for 黄果 also try CloudFront when apex fails.
+            # Prefer apex; for 黄果 keep CloudFront as a last-resort fallback.
             preferred = normalize_page_origin(origin, source=source)
             fetch_origins = [preferred]
             if preferred != origin:
                 fetch_origins.append(origin)
             if source == "huangguoai" and "cloudfront.net" not in preferred.lower():
-                fetch_origins.append(DEFAULT_LIST_ORIGIN)
+                fetch_origins.append("https://d2f1636icqru0f.cloudfront.net")
             document = ""
             used_origin = preferred
             last_error: Exception | None = None

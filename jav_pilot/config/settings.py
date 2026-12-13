@@ -643,8 +643,6 @@ def _merge_manju_image_cdn_hosts(payload: dict[str, Any]) -> dict[str, Any]:
 
 def _retarget_manju_watch_origins(payload: dict[str, Any]) -> dict[str, Any]:
     """Replace dead / brittle manju origins with currently reachable hosts."""
-    from ..manju_collect.parser import DEFAULT_LIST_ORIGIN
-
     replacements = {
         "crdj91": {
             "https://crdj91.com": "https://91crdjai.com",
@@ -656,10 +654,12 @@ def _retarget_manju_watch_origins(payload: dict[str, Any]) -> dict[str, Any]:
             "http://91crdjai.com": "https://91crdjai.com",
         },
         "huangguoai": {
-            # Prefer CloudFront (same as collect) when users still point at apex.
-            "https://huangguoai.com": DEFAULT_LIST_ORIGIN,
-            "http://huangguoai.com": DEFAULT_LIST_ORIGIN,
-            "https://www.huangguoai.com": DEFAULT_LIST_ORIGIN,
+            # Migrate older CloudFront defaults back to the public apex.
+            "https://d2f1636icqru0f.cloudfront.net": "https://huangguoai.com",
+            "http://d2f1636icqru0f.cloudfront.net": "https://huangguoai.com",
+            "https://www.huangguoai.com": "https://huangguoai.com",
+            "http://huangguoai.com": "https://huangguoai.com",
+            "http://www.huangguoai.com": "https://huangguoai.com",
         },
     }
     sites = payload.get("sites")

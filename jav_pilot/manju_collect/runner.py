@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import random
 import threading
@@ -20,7 +21,13 @@ from ..indexers.manju_cover_crypto import (
 )
 from ..net.proxy_policy import urllib_proxy_handler
 from ..translation.chinese import to_simplified
-from .parser import DEFAULT_LIST_ORIGIN, list_page_url, parse_detail_html, parse_list_html
+from .parser import (
+    DEFAULT_LIST_ORIGIN,
+    list_page_url,
+    merge_detail_with_api,
+    parse_detail_html,
+    parse_list_html,
+)
 from .sites import SIMPLIFY_TEXT_SITE_IDS
 from .store import ManjuCollectError, ManjuCollectStore, manju_collect_store
 
@@ -253,6 +260,14 @@ class ManjuCollectRunner:
             html = self._fetch_text(fetch_url)
             request_count = self._after_request(job, request_count)
             detail = parse_detail_html(html, detail_url=fetch_url)
+            # Manju sites expose per-episode titles on /api/videos/{id}; HTML often
+            # only has numbered buttons.
+            video_id = str(detail.get("external_id") or row.get("external_id") or "")
+            if video_id.isdigit():
+                api_data = self._fetch_video_api(video_id)
+                request_count = self._after_request(job, request_count)
+                if api_data:
+                    detail = merge_detail_with_api(detail, api_data)
             cover_local = str(row.get("cover_local_path") or "")
             cover_url = str(detail.get("cover_url") or row.get("cover_url") or "")
             if bool(job["save_images"]) and cover_url and not cover_local:
@@ -266,11 +281,26 @@ class ManjuCollectRunner:
             site_id = str(job["site_id"])
             title = str(detail.get("title") or row.get("title") or "")
             description = str(detail.get("description") or "")
+            episode_text = str(
+                detail.get("episode_text") or row.get("episode_text") or ""
+            )
             tags = [str(tag) for tag in list(detail.get("tags") or row.get("tags") or [])]
+            episodes = list(detail.get("episodes") or [])
             if site_id in SIMPLIFY_TEXT_SITE_IDS:
                 title = to_simplified(title)
                 description = to_simplified(description)
+                episode_text = to_simplified(episode_text)
                 tags = [to_simplified(tag) for tag in tags]
+                episodes = [
+                    {
+                        **dict(item),
+                        "title": to_simplified(str(item.get("title") or "")),
+                    }
+                    if isinstance(item, dict)
+                    else item
+                    for item in episodes
+                ]
+                detail = {**detail, "episodes": episodes, "episode_text": episode_text}
             self.store.upsert_title(
                 site_id=site_id,
                 content_type=str(
@@ -281,6 +311,7 @@ class ManjuCollectRunner:
                 title=title,
                 cover_url=cover_url,
                 cover_local_path=cover_local,
+                episode_text=episode_text,
                 tags=tags,
                 detail_url=fetch_url,
                 description=description,
@@ -347,6 +378,38 @@ class ManjuCollectRunner:
         except urllib.error.URLError as exc:
             raise ManjuCollectError(f"upstream request failed: {exc.reason}") from exc
         return raw.decode(charset, errors="replace")
+
+    def _fetch_video_api(self, video_id: str) -> dict[str, object] | None:
+        """Best-effort JSON detail; empty on miss so HTML episodes still apply."""
+        url = f"{self.list_origin}/api/videos/{video_id}"
+        request = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": _UA,
+                "Accept": "application/json",
+                "Referer": f"{self.list_origin}/",
+            },
+        )
+        job = self.store.get_job(self.job_id)
+        opener = self._opener_for_site(str(job.get("site_id") or ""))
+        try:
+            with opener.open(request, timeout=30) as response:
+                raw = response.read(2 * 1024 * 1024)
+                charset = response.headers.get_content_charset() or "utf-8"
+            payload = json.loads(raw.decode(charset, errors="replace"))
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            ValueError,
+            TypeError,
+        ):
+            return None
+        if not isinstance(payload, dict) or payload.get("status") != 1:
+            return None
+        data = payload.get("data")
+        return data if isinstance(data, dict) else None
 
     def _save_cover(
         self, site_id: str, channel: str, external_id: str, cover_url: str

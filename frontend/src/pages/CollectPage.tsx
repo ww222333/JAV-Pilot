@@ -8,7 +8,13 @@ import { useToast } from '../components/ToastProvider'
 import { Button, EmptyState, Field, PageHeader, SkeletonRows, StatusBadge, Toggle } from '../components/ui'
 import { api, coverImageUrl } from '../lib/api'
 import { t } from '../lib/i18n'
-import type { ManjuCollectJob, ManjuCollectJobCreate, ManjuCollectTitle, SiteSettings } from '../types'
+import type {
+  ManjuCollectEpisode,
+  ManjuCollectJob,
+  ManjuCollectJobCreate,
+  ManjuCollectTitle,
+  SiteSettings,
+} from '../types'
 import { StableImage } from './WorkUi'
 
 const CONTENT_TYPE_OPTIONS = [
@@ -375,7 +381,13 @@ export function CollectPage() {
                   <td>{channelLabel(item.content_kind)}</td>
                   <td title={item.site_id}>{siteDisplayName(settings.data?.settings.sites ?? [], item.site_id)}</td>
                   <td>{item.score || '—'}</td>
-                  <td>{item.episode_text || '—'}</td>
+                  <td>
+                    <CollectEpisodeCell
+                      summary={item.episode_text}
+                      episodes={item.episodes}
+                      count={item.episode_count}
+                    />
+                  </td>
                   <td>{formatTime(item.collected_at)}</td>
                 </tr>
                 )
@@ -410,6 +422,37 @@ export function CollectPage() {
         }}
       />
     </section>
+  )
+}
+
+function CollectEpisodeCell({
+  summary,
+  episodes,
+  count,
+}: {
+  summary?: string
+  episodes?: ManjuCollectEpisode[]
+  count?: number
+}) {
+  const rows = Array.isArray(episodes) ? episodes : []
+  const label =
+    (summary || '').trim()
+    || (count && count > 0 ? t('更新至{count}集', { count }) : '')
+    || (rows.length ? t('更新至{count}集', { count: rows.length }) : '')
+  if (!label && !rows.length) return <span>—</span>
+  const tip = rows.length
+    ? rows
+        .slice(0, 40)
+        .map((item) => `E${item.ep} ${item.title || ''}`.trim())
+        .join('\n')
+    : undefined
+  return (
+    <span className="collect-episode-cell" title={tip}>
+      {label || '—'}
+      {rows.length > 0 ? (
+        <span className="collect-muted"> · {rows.length}</span>
+      ) : null}
+    </span>
   )
 }
 
