@@ -138,7 +138,13 @@ export interface PersistedMetadataSearchSession {
 
 export function coverImageUrl(source: string, url: string): string {
   if (!url) return ''
-  if (url.startsWith('/api/library/artwork?')) return url
+  // Already app-served assets (library artwork / collect local covers).
+  if (
+    url.startsWith('/api/library/artwork?')
+    || url.startsWith('/api/manju-collect/covers?')
+  ) {
+    return url
+  }
   return `/api/covers?${new URLSearchParams({ source, url })}`
 }
 
