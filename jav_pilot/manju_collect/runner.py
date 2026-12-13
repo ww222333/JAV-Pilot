@@ -133,7 +133,10 @@ class ManjuCollectRunner:
                 max_pages = int(job["max_pages"] or 0)
                 if max_pages and page > max_pages:
                     break
-                url = list_page_url(channel, page, origin=self.list_origin)
+                site_id = str(job.get("site_id") or "")
+                url = list_page_url(
+                    channel, page, origin=self.list_origin, site_id=site_id
+                )
                 self.store.update_job(
                     self.job_id,
                     progress_message=f"列表 {channel} 第 {page} 页",
@@ -141,7 +144,12 @@ class ManjuCollectRunner:
                 )
                 html = self._fetch_text(url)
                 request_count = self._after_request(job, request_count)
-                parsed = parse_list_html(html, channel=channel, origin=self.list_origin)
+                parsed = parse_list_html(
+                    html,
+                    channel=channel,
+                    origin=self.list_origin,
+                    site_id=site_id,
+                )
                 items = list(parsed["items"])
                 if not items:
                     break
@@ -218,10 +226,20 @@ class ManjuCollectRunner:
                 self.job_id,
                 progress_message=f"详情 {row.get('title') or row.get('external_id')}",
             )
-            # Prefer CloudFront origin for detail when list used CF; fall back to stored URL.
+            # Prefer the job's site origin so detail stays on the same brand domain.
             fetch_url = detail_url
             path = urlsplit(detail_url).path
-            if path.startswith("/video/"):
+            if path.startswith(
+                (
+                    "/video/",
+                    "/drama/",
+                    "/drama-library/",
+                    "/duanju/",
+                    "/manju/",
+                    "/detail/",
+                    "/videos/",
+                )
+            ):
                 fetch_url = f"{self.list_origin}{path}"
             html = self._fetch_text(fetch_url)
             request_count = self._after_request(job, request_count)

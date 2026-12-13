@@ -18,11 +18,38 @@ from ...manju_collect import (
     resume_job,
     start_job,
 )
-from ...manju_collect.parser import DEFAULT_LIST_ORIGIN
+from ...manju_collect.sites import channels_for_site, resolve_collect_origin
 from ..base import BaseHandler
 from ..request import int_param, query_params, single_param
 
 _MAX_COVER_BYTES = 6 * 1024 * 1024
+
+
+def _site_by_id(settings: dict, site_id: str) -> dict | None:
+    return next(
+        (
+            item
+            for item in settings.get("sites", [])
+            if isinstance(item, dict) and item.get("id") == site_id
+        ),
+        None,
+    )
+
+
+def _job_list_origin(site: dict, site_id: str) -> str:
+    return resolve_collect_origin(site_id, str(site.get("base_url") or ""))
+
+
+def _validate_job_channels(site_id: str, channels: list[str]) -> list[str]:
+    allowed = set(channels_for_site(site_id))
+    if not allowed:
+        raise ManjuCollectError("该站点未配置采集频道")
+    clean = [str(item).strip().lower() for item in channels if str(item).strip()]
+    if not clean or any(item not in allowed for item in clean):
+        raise ManjuCollectError(
+            f"该站点频道须为: {', '.join(channels_for_site(site_id))}"
+        )
+    return clean
 
 
 class ManjuCollectRoutes(BaseHandler):
@@ -100,14 +127,7 @@ class ManjuCollectRoutes(BaseHandler):
             body = self._read_json_body(16 * 1024)
             site_id = str(body.get("site_id") or "").strip()
             settings = load_settings()
-            site = next(
-                (
-                    item
-                    for item in settings.get("sites", [])
-                    if isinstance(item, dict) and item.get("id") == site_id
-                ),
-                None,
-            )
+            site = _site_by_id(settings, site_id)
             if site is None or not site.get("enabled"):
                 raise ManjuCollectError("请选择已启用的采集站点")
             if not site_has_capability(site, COLLECTION_CAPABILITY):
@@ -115,6 +135,7 @@ class ManjuCollectRoutes(BaseHandler):
             channels = body.get("channels") or []
             if not isinstance(channels, list):
                 raise ManjuCollectError("channels must be a list")
+            clean_channels = _validate_job_channels(site_id, [str(item) for item in channels])
             store = manju_collect_store()
             site_types = (
                 site.get("content_types") if isinstance(site.get("content_types"), list) else []
@@ -124,7 +145,7 @@ class ManjuCollectRoutes(BaseHandler):
                 site_id=site_id,
                 content_type=str(body.get("content_type") or default_type),
                 mode=str(body.get("mode") or "list"),
-                channels=[str(item) for item in channels],
+                channels=clean_channels,
                 interval_min=float(body.get("interval_min", 1)),
                 interval_max=float(body.get("interval_max", 3)),
                 pause_every=int(body.get("pause_every", 0) or 0),
@@ -133,7 +154,7 @@ class ManjuCollectRoutes(BaseHandler):
                 force_detail=bool(body.get("force_detail")),
                 max_pages=int(body.get("max_pages", 0) or 0),
             )
-            start_job(str(job["id"]), list_origin=DEFAULT_LIST_ORIGIN)
+            start_job(str(job["id"]), list_origin=_job_list_origin(site, site_id))
             self._send_json({"ok": True, "job": store.get_job(str(job["id"]))})
         except (ManjuCollectError, TypeError, ValueError, sqlite3.Error) as exc:
             self._send_json({"error": str(exc)}, 400)
@@ -155,7 +176,13 @@ class ManjuCollectRoutes(BaseHandler):
                 self._send_json({"ok": True, "job": store.get_job(job_id)})
                 return
             if action == "resume":
-                resume_job(job_id, list_origin=DEFAULT_LIST_ORIGIN)
+                existing = store.get_job(job_id)
+                site_id = str(existing.get("site_id") or "")
+                settings = load_settings()
+                site = _site_by_id(settings, site_id)
+                if site is None:
+                    raise ManjuCollectError("采集站点不存在或已移除")
+                resume_job(job_id, list_origin=_job_list_origin(site, site_id))
                 self._send_json({"ok": True, "job": store.get_job(job_id)})
                 return
             if action == "delete":
@@ -166,14 +193,19 @@ class ManjuCollectRoutes(BaseHandler):
                 channels = body.get("channels")
                 if channels is not None and not isinstance(channels, list):
                     raise ManjuCollectError("channels must be a list")
+                existing = store.get_job(job_id)
+                clean_channels = None
+                if channels is not None:
+                    clean_channels = _validate_job_channels(
+                        str(existing.get("site_id") or ""),
+                        [str(item) for item in channels],
+                    )
                 job = store.update_job_settings(
                     job_id,
                     content_type=(
                         str(body["content_type"]) if "content_type" in body else None
                     ),
-                    channels=(
-                        [str(item) for item in channels] if channels is not None else None
-                    ),
+                    channels=clean_channels,
                     interval_min=(
                         float(body["interval_min"]) if "interval_min" in body else None
                     ),

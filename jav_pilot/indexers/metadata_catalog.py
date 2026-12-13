@@ -406,17 +406,27 @@ def image_url_allowed(
     manju_cdn = host in cdn_hosts or (
         host.startswith("pic.") and "." in host[4:]
     )
+    if profile == "huangguodrama":
+        if host in {base_host, "huangguodrama.ai", "www.huangguodrama.ai"}:
+            if path.startswith("/drama-library/covers/"):
+                return True
+            if re.match(r"^/covers/d/\d+\.(?:jpe?g|png|webp)$", path, re.I):
+                return True
+        if host == "huangguo.chat" and path.startswith("/motion/localized-covers/"):
+            return True
     if profile in MANJU_METADATA_IDS and manju_cdn:
         if profile in {"huangguoai", "crdj91", "aihuangdou"}:
             return bool(
                 re.match(
-                    r"^/upload_01/(?:upload|xiao)/\d{8}/[^/]+\.(?:jpe?g|png|webp)$",
+                    r"^/(?:"
+                    r"upload_01/(?:upload|xiao)/\d{8}/[^/]+|"
+                    r"m-one/upload-images/.+|"
+                    r"yp225/upload-images/.+"
+                    r")\.(?:jpe?g|png|webp)$",
                     path,
                     re.I,
                 )
             )
-        if profile == "huangguodrama":
-            return path.startswith("/drama-library/covers/")
         if profile == "javday-manju":
             return path.startswith("/upload/")
     return bool(

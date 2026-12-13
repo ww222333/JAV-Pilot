@@ -1,4 +1,4 @@
-"""Parse Huangguo CloudFront / drama-library list and detail HTML."""
+"""Parse manju / short-drama list and detail HTML for each collect site."""
 
 from __future__ import annotations
 
@@ -6,10 +6,15 @@ import json
 import re
 from urllib.parse import urljoin, urlsplit
 
-CHANNELS = frozenset({"ai-duanju", "ai-manju"})
+# Kept for huangguoai CloudFront list origin and callers that import the constant.
 DEFAULT_LIST_ORIGIN = "https://d2f1636icqru0f.cloudfront.net"
 
-_COVER_BLOCK_RE = re.compile(
+# Channel ids used as content_kind; include each site's list path key.
+CHANNELS = frozenset(
+    {"ai-duanju", "ai-manju", "duanju", "manju", "library", "aiav"}
+)
+
+_HG_COVER_BLOCK_RE = re.compile(
     r'<a class="hg-drama-card__cover-link" href="(?P<href>/video/(?P<id>\d+)/?)"'
     r'[\s\S]*?</a>'
     r'(?P<meta>[\s\S]{0,1200}?)'
@@ -31,9 +36,7 @@ _TITLE_ALT_RE = re.compile(r'\salt="([^"]+)"', re.I)
 _TITLE_BODY_RE = re.compile(
     r'class="hg-drama-card__title[^"]*"[^>]*>(?P<title>[^<]+)</', re.I
 )
-_TAG_RE = re.compile(
-    r'href="/tag/[^"]+"[^>]*>(?P<tag>[^<]+)</a>', re.I
-)
+_TAG_RE = re.compile(r'href="/tag/[^"]+"[^>]*>(?P<tag>[^<]+)</a>', re.I)
 _NEXT_HOT_RE = re.compile(
     r'href="(?:https?://[^"/]+)?/(?P<channel>ai-duanju|ai-manju)/hot/(?P<page>\d+)/?"',
     re.I,
@@ -59,24 +62,152 @@ _DETAIL_IMAGE_RE = re.compile(
     r'property="og:image"\s+content="([^"]+)"', re.I
 )
 
+_CRDJ_CARD_RE = re.compile(
+    r'<a class="card"[^>]*href="(?P<href>/(?P<kind>duanju|manju)/'
+    r'(?P<slug>(?P<id>\d+)(?:-[^"/]*)?)/?)"[^>]*>'
+    r'(?P<body>[\s\S]*?)</a>',
+    re.I,
+)
+_CRDJ_NEXT_RE = re.compile(
+    r'href="(?:https?://[^"/]+)?/(?P<channel>duanju|manju)/page/(?P<page>\d+)/?"',
+    re.I,
+)
 
-def list_page_url(channel: str, page: int = 1, *, origin: str = DEFAULT_LIST_ORIGIN) -> str:
+_AHD_CARD_RE = re.compile(
+    r'<a class="poster-link"[^>]*href="(?P<href>/drama/(?P<id>\d+)/?)"[^>]*>'
+    r'(?P<body>[\s\S]*?)</a>',
+    re.I,
+)
+_AHD_NAME_RE = re.compile(r'data-track-item-name="([^"]*)"', re.I)
+_AHD_NEXT_RE = re.compile(
+    r'href="(?:https?://[^"/]+)?/(?P<channel>ai-duanju|ai-manju)/(?P<page>\d+)/?"',
+    re.I,
+)
+
+_LIBRARY_CARD_RE = re.compile(
+    r'<article[^>]*data-drama-card="(?P<id>\d+)"[^>]*>'
+    r'(?P<body>[\s\S]*?)</article>',
+    re.I,
+)
+_LIBRARY_TITLE_RE = re.compile(
+    r'aria-label="(?P<title>[^"]+)"[^>]*href="/video/\d+/"|'
+    r'class="hg-poster__title"[^>]*>\s*<a[^>]*>(?P<title2>[^<]+)</a>',
+    re.I,
+)
+_LIBRARY_COVER_RE = re.compile(
+    r'/covers/d/(?P<id>\d+)\.jpe?g|'
+    r'(https://huangguo\.chat/motion/localized-covers/[a-f0-9]+\.webp)',
+    re.I,
+)
+_LIBRARY_EPS_RE = re.compile(
+    r'class="hg-poster__caption"[^>]*>(?P<episode>[^<]+)</', re.I
+)
+_LIBRARY_TAG_RE = re.compile(
+    r'class="hg-tag"[^>]*>(?P<tag>[^<]+)</a>', re.I
+)
+_LIBRARY_NEXT_RE = re.compile(
+    r'href="(?:https?://[^"/]+)?/library/\?page=(?P<page>\d+)"', re.I
+)
+
+_JAVDAY_BOX_RE = re.compile(
+    r'<a(?=[^>]*\bclass="[^"]*\bvideoBox\b)[^>]*\bhref="'
+    r'(?P<href>/videos/(?P<slug>[A-Za-z0-9._-]+)/?)"[^>]*>'
+    r'(?P<body>[\s\S]*?)</a>',
+    re.I,
+)
+_JAVDAY_TITLE_RE = re.compile(
+    r'class="[^"]*\btitle\b[^"]*"[^>]*>(?P<title>[^<]+)<', re.I
+)
+_JAVDAY_COVER_STYLE_RE = re.compile(
+    r'url\(\s*(?:[\'"]|&quot;)?(https://img\.javday\.app/[^)\'"\s&]+)',
+    re.I,
+)
+_JAVDAY_IMG_RE = re.compile(
+    r'<img[^>]+(?:data-original|data-src|data-lazy-src|src)="(https?://[^"]+)"',
+    re.I,
+)
+_JAVDAY_NEXT_RE = re.compile(
+    r'href="(?:https?://[^"/]+)?/fiter/by/hits/id/(?P<channel>[A-Za-z0-9_-]+)'
+    r'/page/(?P<page>\d+)/?"',
+    re.I,
+)
+
+
+def list_page_url(
+    channel: str,
+    page: int = 1,
+    *,
+    origin: str = DEFAULT_LIST_ORIGIN,
+    site_id: str = "",
+) -> str:
     clean = str(channel or "").strip().lower()
-    if clean not in CHANNELS:
-        raise ValueError(f"unsupported collect channel: {channel}")
     base = str(origin or DEFAULT_LIST_ORIGIN).rstrip("/")
     page_number = max(1, int(page))
+    profile = str(site_id or "").strip()
+
+    if profile == "javday-manju" or clean == "aiav":
+        if clean != "aiav":
+            raise ValueError(f"unsupported collect channel: {channel}")
+        # Site path uses the misspelling ``fiter``.
+        root = f"{base}/fiter/by/hits/id/{clean}"
+        if page_number <= 1:
+            return f"{root}/"
+        return f"{root}/page/{page_number}/"
+
+    if profile == "crdj91" or clean in {"duanju", "manju"}:
+        if clean not in {"duanju", "manju"}:
+            raise ValueError(f"unsupported collect channel: {channel}")
+        if page_number <= 1:
+            return f"{base}/{clean}/"
+        return f"{base}/{clean}/page/{page_number}/"
+
+    if profile == "huangguodrama" or clean == "library":
+        if clean != "library":
+            raise ValueError(f"unsupported collect channel: {channel}")
+        if page_number <= 1:
+            return f"{base}/library/"
+        return f"{base}/library/?page={page_number}"
+
+    if clean not in {"ai-duanju", "ai-manju"}:
+        raise ValueError(f"unsupported collect channel: {channel}")
+
+    if profile == "aihuangdou":
+        if page_number <= 1:
+            return f"{base}/{clean}/"
+        return f"{base}/{clean}/{page_number}/"
+
+    # huangguoai CloudFront (and default)
     if page_number <= 1:
         return f"{base}/{clean}/"
     return f"{base}/{clean}/hot/{page_number}/"
 
 
-def parse_list_html(html: str, *, channel: str, origin: str = DEFAULT_LIST_ORIGIN) -> dict:
+def parse_list_html(
+    html: str,
+    *,
+    channel: str,
+    origin: str = DEFAULT_LIST_ORIGIN,
+    site_id: str = "",
+) -> dict:
     text = str(html or "")
-    items = _parse_cards(text, channel=channel, origin=origin)
-    if not items:
-        items = _parse_ld_json(text, channel=channel, origin=origin)
-    next_page = _next_page(text, channel=channel)
+    profile = str(site_id or "").strip()
+    if profile == "javday-manju" or channel == "aiav":
+        items = _parse_javday_cards(text, channel=channel, origin=origin)
+        next_page = _next_page_javday(text, channel=channel)
+    elif profile == "crdj91" or channel in {"duanju", "manju"}:
+        items = _parse_crdj91_cards(text, channel=channel, origin=origin)
+        next_page = _next_page_crdj91(text, channel=channel)
+    elif profile == "huangguodrama" or channel == "library":
+        items = _parse_library_cards(text, channel=channel, origin=origin)
+        next_page = _next_page_library(text)
+    elif profile == "aihuangdou":
+        items = _parse_aihuangdou_cards(text, channel=channel, origin=origin)
+        next_page = _next_page_aihuangdou(text, channel=channel)
+    else:
+        items = _parse_huangguoai_cards(text, channel=channel, origin=origin)
+        if not items:
+            items = _parse_ld_json(text, channel=channel, origin=origin)
+        next_page = _next_page_huangguoai(text, channel=channel)
     return {
         "channel": channel,
         "items": items,
@@ -109,9 +240,18 @@ def parse_detail_html(html: str, *, detail_url: str = "") -> dict:
     )[:20]
     external_id = ""
     path = urlsplit(detail_url).path if detail_url else ""
-    id_match = re.search(r"/video/(\d+)/?", path)
-    if id_match:
-        external_id = id_match.group(1)
+    for pattern in (
+        r"/video/(\d+)/?",
+        r"/drama/(\d+)/?",
+        r"/drama-library/(\d+)/?",
+        r"/(?:duanju|manju)/(\d+)(?:-[^/]*)?/?",
+        r"/detail/(\d+)/?",
+        r"/videos/([A-Za-z0-9._-]+)/?",
+    ):
+        id_match = re.search(pattern, path, re.I)
+        if id_match:
+            external_id = id_match.group(1)
+            break
     return {
         "external_id": external_id,
         "title": _clean_text(title, 200),
@@ -122,10 +262,12 @@ def parse_detail_html(html: str, *, detail_url: str = "") -> dict:
     }
 
 
-def _parse_cards(html: str, *, channel: str, origin: str) -> list[dict[str, object]]:
+def _parse_huangguoai_cards(
+    html: str, *, channel: str, origin: str
+) -> list[dict[str, object]]:
     items: list[dict[str, object]] = []
     seen: set[str] = set()
-    for match in _COVER_BLOCK_RE.finditer(html):
+    for match in _HG_COVER_BLOCK_RE.finditer(html):
         external_id = match.group("id")
         if external_id in seen:
             continue
@@ -135,7 +277,11 @@ def _parse_cards(html: str, *, channel: str, origin: str) -> list[dict[str, obje
         title = ""
         title_match = _TITLE_BODY_RE.search(meta) or _TITLE_ALT_RE.search(block)
         if title_match:
-            title = title_match.group("title") if "title" in title_match.groupdict() else title_match.group(1)
+            title = (
+                title_match.group("title")
+                if "title" in title_match.groupdict() and title_match.group("title")
+                else title_match.group(1)
+            )
         cover = ""
         cover_match = _DATA_SRC_RE.search(block)
         if cover_match:
@@ -157,11 +303,175 @@ def _parse_cards(html: str, *, channel: str, origin: str) -> list[dict[str, obje
                 "content_kind": channel,
                 "title": _clean_text(title, 200),
                 "cover_url": cover,
-                "score": _clean_text(score_match.group("score") if score_match else "", 40),
+                "score": _clean_text(
+                    score_match.group("score") if score_match else "", 40
+                ),
                 "episode_text": _clean_text(
                     episode_match.group("episode") if episode_match else "", 80
                 ),
-                "views": _clean_text(views_match.group("views") if views_match else "", 40),
+                "views": _clean_text(
+                    views_match.group("views") if views_match else "", 40
+                ),
+                "tags": tags,
+                "detail_url": detail_url,
+            }
+        )
+    return items
+
+
+def _parse_crdj91_cards(
+    html: str, *, channel: str, origin: str
+) -> list[dict[str, object]]:
+    items: list[dict[str, object]] = []
+    seen: set[str] = set()
+    want = str(channel or "").strip().lower()
+    for match in _CRDJ_CARD_RE.finditer(html):
+        kind = match.group("kind").lower()
+        if want in {"duanju", "manju"} and kind != want:
+            continue
+        external_id = match.group("id")
+        if external_id in seen:
+            continue
+        seen.add(external_id)
+        body = match.group("body") or ""
+        title = ""
+        name_match = _AHD_NAME_RE.search(match.group(0))
+        if name_match:
+            title = name_match.group(1)
+        if not title:
+            h3 = re.search(r"<h3[^>]*>([^<]+)</h3>", body, re.I)
+            title = h3.group(1) if h3 else ""
+        cover = ""
+        cover_match = _DATA_SRC_RE.search(body)
+        if cover_match:
+            cover = cover_match.group(1)
+        score = ""
+        score_match = re.search(r'class="score"[^>]*>\s*★?\s*([^<]+)</', body, re.I)
+        if score_match:
+            score = score_match.group(1)
+        episode = ""
+        eps_match = re.search(r'class="eps-flag"[^>]*>([^<]+)</', body, re.I)
+        if eps_match:
+            episode = eps_match.group(1)
+        views = ""
+        meta_match = re.search(r'class="meta"[^>]*>\s*<span>([^<]+)</span>', body, re.I)
+        if meta_match:
+            views = meta_match.group(1)
+        href = match.group("href")
+        detail_url = urljoin(origin.rstrip("/") + "/", href.lstrip("/"))
+        items.append(
+            {
+                "external_id": external_id,
+                "content_kind": kind,
+                "title": _clean_text(title, 200),
+                "cover_url": cover,
+                "score": _clean_text(score, 40),
+                "episode_text": _clean_text(episode, 80),
+                "views": _clean_text(views, 40),
+                "tags": (),
+                "detail_url": detail_url,
+            }
+        )
+    return items
+
+
+def _parse_aihuangdou_cards(
+    html: str, *, channel: str, origin: str
+) -> list[dict[str, object]]:
+    items: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for match in _AHD_CARD_RE.finditer(html):
+        external_id = match.group("id")
+        if external_id in seen:
+            continue
+        seen.add(external_id)
+        body = match.group("body") or ""
+        title = ""
+        name_match = _AHD_NAME_RE.search(match.group(0))
+        if name_match:
+            title = name_match.group(1)
+        if not title:
+            alt = _TITLE_ALT_RE.search(body)
+            title = alt.group(1) if alt else ""
+        cover = ""
+        cover_match = _DATA_SRC_RE.search(body)
+        if cover_match:
+            cover = cover_match.group(1)
+        score = ""
+        score_match = re.search(
+            r'class="card-score"[^>]*>\s*_?\s*([^<_<]+)', body, re.I
+        )
+        if score_match:
+            score = score_match.group(1)
+        episode = ""
+        eps_match = re.search(r"更新中\s*·\s*(\d+集)|完结\s*·\s*(\d+集)", body)
+        if eps_match:
+            episode = eps_match.group(1) or eps_match.group(2) or ""
+        href = match.group("href")
+        detail_url = urljoin(origin.rstrip("/") + "/", href.lstrip("/"))
+        items.append(
+            {
+                "external_id": external_id,
+                "content_kind": channel,
+                "title": _clean_text(title, 200),
+                "cover_url": cover,
+                "score": _clean_text(score, 40),
+                "episode_text": _clean_text(episode, 80),
+                "views": "",
+                "tags": (),
+                "detail_url": detail_url,
+            }
+        )
+    return items
+
+
+def _parse_library_cards(
+    html: str, *, channel: str, origin: str
+) -> list[dict[str, object]]:
+    items: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for match in _LIBRARY_CARD_RE.finditer(html):
+        external_id = match.group("id")
+        if external_id in seen:
+            continue
+        seen.add(external_id)
+        body = match.group("body") or ""
+        title = ""
+        title_match = _LIBRARY_TITLE_RE.search(body)
+        if title_match:
+            title = title_match.group("title") or title_match.group("title2") or ""
+        cover = ""
+        cover_match = _LIBRARY_COVER_RE.search(body)
+        if cover_match:
+            if cover_match.group("id"):
+                cover = urljoin(
+                    origin.rstrip("/") + "/", f"covers/d/{cover_match.group('id')}.jpg"
+                )
+            else:
+                cover = cover_match.group(2) or ""
+        if not cover:
+            cover = urljoin(origin.rstrip("/") + "/", f"covers/d/{external_id}.jpg")
+        episode = ""
+        eps_match = _LIBRARY_EPS_RE.search(body)
+        if eps_match:
+            episode = eps_match.group("episode")
+        tags = tuple(
+            dict.fromkeys(
+                _clean_text(tag.group("tag"), 40)
+                for tag in _LIBRARY_TAG_RE.finditer(body)
+                if _clean_text(tag.group("tag"), 40)
+            )
+        )[:12]
+        detail_url = urljoin(origin.rstrip("/") + "/", f"video/{external_id}/")
+        items.append(
+            {
+                "external_id": external_id,
+                "content_kind": channel or "library",
+                "title": _clean_text(title, 200),
+                "cover_url": cover,
+                "score": "",
+                "episode_text": _clean_text(episode, 80),
+                "views": "",
                 "tags": tags,
                 "detail_url": detail_url,
             }
@@ -218,7 +528,7 @@ def _parse_ld_json(html: str, *, channel: str, origin: str) -> list[dict[str, ob
     return items
 
 
-def _next_page(html: str, *, channel: str) -> int | None:
+def _next_page_huangguoai(html: str, *, channel: str) -> int | None:
     pages: list[int] = []
     for match in _NEXT_HOT_RE.finditer(html):
         if match.group("channel").lower() != channel:
@@ -231,9 +541,92 @@ def _next_page(html: str, *, channel: str) -> int | None:
             pages.append(int(match.group("page")))
     if not pages:
         return None
-    # Prefer the smallest page greater than 1 as "next" hint for page 1 crawls;
-    # callers track current page and just increment while this returns a value.
     return max(pages)
+
+
+def _next_page_crdj91(html: str, *, channel: str) -> int | None:
+    pages = [
+        int(match.group("page"))
+        for match in _CRDJ_NEXT_RE.finditer(html)
+        if match.group("channel").lower() == channel
+    ]
+    return max(pages) if pages else None
+
+
+def _next_page_aihuangdou(html: str, *, channel: str) -> int | None:
+    pages = [
+        int(match.group("page"))
+        for match in _AHD_NEXT_RE.finditer(html)
+        if match.group("channel").lower() == channel
+    ]
+    return max(pages) if pages else None
+
+
+def _next_page_library(html: str) -> int | None:
+    pages = [int(match.group("page")) for match in _LIBRARY_NEXT_RE.finditer(html)]
+    return max(pages) if pages else None
+
+
+def _parse_javday_cards(
+    html: str, *, channel: str, origin: str
+) -> list[dict[str, object]]:
+    items: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for match in _JAVDAY_BOX_RE.finditer(html):
+        slug = match.group("slug")
+        if slug.lower() in {"page", "search", "class", "actor", "tag"}:
+            continue
+        if slug in seen:
+            continue
+        seen.add(slug)
+        body = match.group("body") or ""
+        title = ""
+        title_match = _JAVDAY_TITLE_RE.search(body)
+        if title_match:
+            title = title_match.group("title")
+        if not title:
+            alt = _TITLE_ALT_RE.search(body)
+            title = alt.group(1) if alt else ""
+        cover = ""
+        style_match = _JAVDAY_COVER_STYLE_RE.search(body)
+        if style_match:
+            cover = style_match.group(1)
+        if not cover:
+            img_match = _JAVDAY_IMG_RE.search(body)
+            if img_match:
+                cover = img_match.group(1)
+        detail_url = urljoin(origin.rstrip("/") + "/", f"videos/{slug}/")
+        items.append(
+            {
+                "external_id": slug,
+                "content_kind": channel or "aiav",
+                "title": _clean_text(title, 200),
+                "cover_url": cover,
+                "score": "",
+                "episode_text": "",
+                "views": "",
+                "tags": (),
+                "detail_url": detail_url,
+            }
+        )
+    return items
+
+
+def _next_page_javday(html: str, *, channel: str) -> int | None:
+    want = str(channel or "").strip().lower()
+    pages = [
+        int(match.group("page"))
+        for match in _JAVDAY_NEXT_RE.finditer(html)
+        if match.group("channel").lower() == want
+    ]
+    if pages:
+        return max(pages)
+    # Fallback: generic /page/N/ links on the same board.
+    generic = [
+        int(match.group(1))
+        for match in re.finditer(r"/page/(\d+)/?", html, re.I)
+    ]
+    return max(generic) if generic else None
 
 
 def _clean_text(value: object, limit: int) -> str:

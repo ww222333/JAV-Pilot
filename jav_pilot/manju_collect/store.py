@@ -13,10 +13,11 @@ from typing import Any
 
 from ..config.content_types import CONTENT_TYPE_SET, normalize_content_type
 from ..config.paths import default_database_path, runtime_data_dir
+from .sites import ALL_COLLECT_CHANNELS
 
 JOB_MODES = frozenset({"list", "detail"})
 JOB_STATUSES = frozenset({"pending", "running", "paused", "completed", "failed", "cancelled"})
-CHANNELS = frozenset({"ai-duanju", "ai-manju"})
+CHANNELS = ALL_COLLECT_CHANNELS
 DEFAULT_CONTENT_TYPE = "tv"
 DEFAULT_LIMIT = 50
 MAX_TEXT = 500
@@ -128,7 +129,9 @@ class ManjuCollectStore:
             item for item in (_safe_text(value, 32).lower() for value in channels) if item
         ]
         if not clean_channels or any(item not in CHANNELS for item in clean_channels):
-            raise ManjuCollectError("collect channels must be ai-duanju and/or ai-manju")
+            raise ManjuCollectError(
+                "collect channels must match the selected site list paths"
+            )
         low = max(0.0, float(interval_min))
         high = max(low, float(interval_max))
         every = max(0, int(pause_every))
@@ -271,7 +274,9 @@ class ManjuCollectStore:
                 if item
             ]
             if not clean_channels or any(item not in CHANNELS for item in clean_channels):
-                raise ManjuCollectError("collect channels must be ai-duanju and/or ai-manju")
+                raise ManjuCollectError(
+                    "collect channels must match the selected site list paths"
+                )
             fields.append("channels = ?")
             values.append(json.dumps(clean_channels, ensure_ascii=False))
         if interval_min is not None or interval_max is not None:
@@ -343,7 +348,7 @@ class ManjuCollectStore:
     ) -> dict[str, object]:
         kind = str(content_kind or "").strip().lower()
         if kind not in CHANNELS:
-            raise ManjuCollectError("content_kind must be ai-duanju or ai-manju")
+            raise ManjuCollectError("content_kind is not a supported collect channel")
         clean_type = normalize_content_type(content_type, default=DEFAULT_CONTENT_TYPE)
         eid = _safe_text(external_id, 64)
         sid = _safe_text(site_id, 64)
@@ -465,7 +470,7 @@ class ManjuCollectStore:
         if content_kind:
             kind = _safe_text(content_kind, 32).lower()
             if kind not in CHANNELS:
-                raise ManjuCollectError("content_kind must be ai-duanju or ai-manju")
+                raise ManjuCollectError("content_kind is not a supported collect channel")
             clauses.append("content_kind = ?")
             values.append(kind)
         title_query = _safe_text(title, 200)

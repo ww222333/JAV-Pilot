@@ -45,8 +45,10 @@ function contentTypeLabel(value: string): string {
 }
 
 function channelLabel(kind: string): string {
-  if (kind === 'ai-manju') return t('漫剧')
-  if (kind === 'ai-duanju') return t('短剧')
+  if (kind === 'ai-manju' || kind === 'manju') return t('漫剧')
+  if (kind === 'ai-duanju' || kind === 'duanju') return t('短剧')
+  if (kind === 'library') return t('剧库')
+  if (kind === 'aiav') return t('AI换脸')
   return kind
 }
 
@@ -366,6 +368,10 @@ export function ResourceLibraryPage() {
       { id: '', label: t('全部频道') },
       { id: 'ai-duanju', label: t('短剧') },
       { id: 'ai-manju', label: t('漫剧') },
+      { id: 'duanju', label: t('91短剧') },
+      { id: 'manju', label: t('91漫剧') },
+      { id: 'library', label: t('剧库') },
+      { id: 'aiav', label: t('AI换脸') },
     ],
     [],
   )

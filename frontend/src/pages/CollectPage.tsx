@@ -11,16 +11,30 @@ import { t } from '../lib/i18n'
 import type { ManjuCollectJob, ManjuCollectJobCreate, ManjuCollectTitle, SiteSettings } from '../types'
 import { StableImage } from './WorkUi'
 
-const CHANNEL_OPTIONS = [
-  { id: 'ai-duanju', label: '短剧' },
-  { id: 'ai-manju', label: '漫剧' },
-] as const
-
 const CONTENT_TYPE_OPTIONS = [
   { id: 'jav', label: 'JAV' },
   { id: 'domestic', label: '国产' },
   { id: 'tv', label: '电视剧' },
 ] as const
+
+function channelOptionsForSite(siteId: string): Array<{ id: string; label: string }> {
+  if (siteId === 'crdj91') {
+    return [
+      { id: 'duanju', label: '短剧' },
+      { id: 'manju', label: '漫剧' },
+    ]
+  }
+  if (siteId === 'huangguodrama') {
+    return [{ id: 'library', label: '剧库' }]
+  }
+  if (siteId === 'javday-manju') {
+    return [{ id: 'aiav', label: 'AI换脸' }]
+  }
+  return [
+    { id: 'ai-duanju', label: '短剧' },
+    { id: 'ai-manju', label: '漫剧' },
+  ]
+}
 
 function contentTypeLabel(value: string): string {
   if (value === 'jav') return t('JAV')
@@ -30,8 +44,10 @@ function contentTypeLabel(value: string): string {
 }
 
 function channelLabel(value: string): string {
-  if (value === 'ai-manju') return t('漫剧')
-  if (value === 'ai-duanju') return t('短剧')
+  if (value === 'ai-manju' || value === 'manju') return t('漫剧')
+  if (value === 'ai-duanju' || value === 'duanju') return t('短剧')
+  if (value === 'library') return t('剧库')
+  if (value === 'aiav') return t('AI换脸')
   return value
 }
 
@@ -453,6 +469,7 @@ function CollectDialog({
   const [maxPages, setMaxPages] = useState(0)
   const [saveImages, setSaveImages] = useState(false)
   const [forceDetail, setForceDetail] = useState(false)
+  const channelOptions = useMemo(() => channelOptionsForSite(siteId), [siteId])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -473,7 +490,12 @@ function CollectDialog({
           ? editingJob.content_type
           : 'tv',
       )
-      setChannels(editingJob.channels.length ? [...editingJob.channels] : ['ai-duanju'])
+      const allowed = channelOptionsForSite(editingJob.site_id).map((item) => item.id)
+      setChannels(
+        editingJob.channels.length
+          ? editingJob.channels.filter((item) => allowed.includes(item))
+          : allowed.slice(0, 1),
+      )
       setIntervalMin(editingJob.interval_min)
       setIntervalMax(editingJob.interval_max)
       setPauseEvery(editingJob.pause_every)
@@ -489,6 +511,8 @@ function CollectDialog({
       setSiteId(selected.id)
     }
     setContentType(defaultContentType(selected))
+    const allowed = channelOptionsForSite(selected.id).map((item) => item.id)
+    setChannels(allowed)
   }, [editingJob, open, siteId, sites])
 
   const createMutation = useMutation({
@@ -560,6 +584,7 @@ function CollectDialog({
                 const nextId = event.target.value
                 setSiteId(nextId)
                 setContentType(defaultContentType(sites.find((site) => site.id === nextId)))
+                setChannels(channelOptionsForSite(nextId).map((item) => item.id))
               }}
             >
               {(editing
@@ -580,9 +605,9 @@ function CollectDialog({
               ))}
             </select>
           </Field>
-          <Field label={t('站点频道')} className="field-span-full" hint={t('站点列表分类（短剧 / 漫剧），与入库类型无关')}>
+          <Field label={t('站点频道')} className="field-span-full" hint={t('按站点列表路径选择；与入库类型无关')}>
             <div className="site-content-type-options" role="group">
-              {CHANNEL_OPTIONS.map((option) => (
+              {channelOptions.map((option) => (
                 <label key={option.id}>
                   <input
                     type="checkbox"
