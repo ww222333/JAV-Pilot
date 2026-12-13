@@ -403,7 +403,10 @@ def image_url_allowed(
         )
         if str(item).strip()
     }
-    if profile in MANJU_METADATA_IDS and host in cdn_hosts:
+    manju_cdn = host in cdn_hosts or (
+        host.startswith("pic.") and "." in host[4:]
+    )
+    if profile in MANJU_METADATA_IDS and manju_cdn:
         if profile in {"huangguoai", "crdj91", "aihuangdou"}:
             return bool(
                 re.match(

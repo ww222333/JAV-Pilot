@@ -39,16 +39,18 @@ from ..indexers.metadata_catalog import image_url_allowed
 
 
 def _site_image_cdn_hosts(site: dict[str, Any], profile: str) -> list[str]:
+    defaults = list(DEFAULT_IMAGE_CDN_HOSTS.get(profile, ()))
     raw = site.get("image_cdn_hosts")
     if isinstance(raw, list):
-        return list(
-            dict.fromkeys(
-                str(item).strip().lower().rstrip(".")
-                for item in raw
-                if str(item).strip()
-            )
-        )
-    return list(DEFAULT_IMAGE_CDN_HOSTS.get(profile, ()))
+        configured = [
+            str(item).strip().lower().rstrip(".")
+            for item in raw
+            if str(item).strip()
+        ]
+        # Union with built-in defaults so rotating pic.* CDNs keep working
+        # even when saved settings still list only older hosts.
+        return list(dict.fromkeys([*configured, *defaults]))
+    return defaults
 
 
 def _configured_image_cdn_hosts(settings: dict[str, Any]) -> list[str]:

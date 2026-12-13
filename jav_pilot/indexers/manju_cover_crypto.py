@@ -11,7 +11,14 @@ from collections.abc import Iterable
 
 # Fallback when caller omits hosts (tests / ranking without a site row).
 _DEFAULT_MANJU_CDN_HOSTS = frozenset(
-    {"pic.qnlycc.cn", "pic.elcvgx.com", "pic.adjykj.com"}
+    {
+        "pic.qnlycc.cn",
+        "pic.elcvgx.com",
+        "pic.adjykj.com",
+        "pic.hfdqcn.cn",
+        "pic.drleao.cn",
+        "pic.gwvoos.com",
+    }
 )
 
 _S = bytes(
@@ -43,12 +50,19 @@ _MEDIA_KEY = b"f5d965df75336270"
 _MEDIA_IV = b"97b60394abc2fbe1"
 
 def is_manju_cdn_host(host: object, hosts: Iterable[str] | None = None) -> bool:
+    """True for known whitelist hosts or rotating ``pic.*`` cover CDNs."""
+    clean = str(host or "").strip().lower().rstrip(".")
+    if not clean:
+        return False
+    # Huangguo rotates pic.<random> often; prefix match avoids hand-maintaining each host.
+    if clean.startswith("pic.") and "." in clean[4:]:
+        return True
     allowed = (
         frozenset(str(item).strip().lower() for item in hosts if str(item).strip())
         if hosts is not None
         else _DEFAULT_MANJU_CDN_HOSTS
     )
-    return str(host or "").strip().lower() in allowed
+    return clean in allowed
 
 
 def looks_like_image(payload: bytes) -> bool:

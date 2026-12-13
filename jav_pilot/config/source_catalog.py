@@ -26,6 +26,9 @@ DEFAULT_MANJU_PIC_CDN_HOSTS = (
     "pic.qnlycc.cn",
     "pic.elcvgx.com",
     "pic.adjykj.com",
+    "pic.hfdqcn.cn",
+    "pic.drleao.cn",
+    "pic.gwvoos.com",
 )
 DEFAULT_IMAGE_CDN_HOSTS: dict[str, tuple[str, ...]] = {
     "huangguoai": DEFAULT_MANJU_PIC_CDN_HOSTS,

@@ -591,6 +591,7 @@ def _settings_migrations() -> tuple[JSONMigration, ...]:
         JSONMigration(15, _add_catalog_sources),  # manju metadata sites
         JSONMigration(16, _retarget_manju_sites_to_tv),  # manju → 电视剧
         JSONMigration(17, _add_manju_image_cdn_hosts),  # per-site cover CDN whitelist
+        JSONMigration(18, _merge_manju_image_cdn_hosts),  # rotate pic.* CDN defaults
     )
 
 
@@ -607,6 +608,33 @@ def _add_manju_image_cdn_hosts(payload: dict[str, Any]) -> dict[str, Any]:
         if "image_cdn_hosts" in site:
             continue
         site["image_cdn_hosts"] = list(DEFAULT_IMAGE_CDN_HOSTS.get(profile, ()))
+    return payload
+
+
+def _merge_manju_image_cdn_hosts(payload: dict[str, Any]) -> dict[str, Any]:
+    """Append newly known default cover CDN hosts without dropping user entries."""
+    sites = payload.get("sites")
+    if not isinstance(sites, list):
+        return payload
+    for site in sites:
+        if not isinstance(site, dict):
+            continue
+        profile = str(site.get("parser_profile") or site.get("id") or "").strip()
+        if profile not in MANJU_METADATA_IDS:
+            continue
+        defaults = list(DEFAULT_IMAGE_CDN_HOSTS.get(profile, ()))
+        if not defaults:
+            continue
+        existing = site.get("image_cdn_hosts")
+        current = existing if isinstance(existing, list) else []
+        site["image_cdn_hosts"] = list(
+            dict.fromkeys(
+                [
+                    *[str(item).strip().lower().rstrip(".") for item in current if str(item).strip()],
+                    *defaults,
+                ]
+            )
+        )[:16]
     return payload
 
 

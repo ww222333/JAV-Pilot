@@ -239,6 +239,88 @@ class ManjuCollectStore:
             connection.commit()
         return self.get_job(job_id)
 
+    def update_job_settings(
+        self,
+        job_id: str,
+        *,
+        content_type: str | None = None,
+        channels: list[str] | None = None,
+        interval_min: float | None = None,
+        interval_max: float | None = None,
+        pause_every: int | None = None,
+        pause_seconds: float | None = None,
+        save_images: bool | None = None,
+        force_detail: bool | None = None,
+        max_pages: int | None = None,
+    ) -> dict[str, object]:
+        job = self.get_job(job_id)
+        if job["status"] == "running":
+            raise ManjuCollectError("运行中的任务请先暂停再编辑")
+        fields: list[str] = []
+        values: list[object] = []
+        if content_type is not None:
+            clean_type = normalize_content_type(content_type, default=DEFAULT_CONTENT_TYPE)
+            if clean_type not in CONTENT_TYPE_SET:
+                raise ManjuCollectError("content_type must be jav, domestic, or tv")
+            fields.append("content_type = ?")
+            values.append(clean_type)
+        if channels is not None:
+            clean_channels = [
+                item
+                for item in (_safe_text(value, 32).lower() for value in channels)
+                if item
+            ]
+            if not clean_channels or any(item not in CHANNELS for item in clean_channels):
+                raise ManjuCollectError("collect channels must be ai-duanju and/or ai-manju")
+            fields.append("channels = ?")
+            values.append(json.dumps(clean_channels, ensure_ascii=False))
+        if interval_min is not None or interval_max is not None:
+            low = max(0.0, float(interval_min if interval_min is not None else job["interval_min"]))
+            high = max(
+                low, float(interval_max if interval_max is not None else job["interval_max"])
+            )
+            fields.extend(["interval_min = ?", "interval_max = ?"])
+            values.extend([low, high])
+        if pause_every is not None:
+            fields.append("pause_every = ?")
+            values.append(max(0, int(pause_every)))
+        if pause_seconds is not None:
+            fields.append("pause_seconds = ?")
+            values.append(max(0.0, float(pause_seconds)))
+        if save_images is not None:
+            fields.append("save_images = ?")
+            values.append(1 if save_images else 0)
+        if force_detail is not None:
+            fields.append("force_detail = ?")
+            values.append(1 if force_detail else 0)
+        if max_pages is not None:
+            fields.append("max_pages = ?")
+            values.append(max(0, int(max_pages)))
+        if not fields:
+            return job
+        fields.append("updated_at = ?")
+        values.append(time.time())
+        values.append(_safe_text(job_id, 64))
+        with _LOCK, closing(self._connect()) as connection:
+            cursor = connection.execute(
+                f"UPDATE manju_collect_jobs SET {', '.join(fields)} WHERE id = ?",
+                tuple(values),
+            )
+            if cursor.rowcount <= 0:
+                raise ManjuCollectError("collect job was not found")
+            connection.commit()
+        return self.get_job(job_id)
+
+    def delete_job(self, job_id: str) -> None:
+        with _LOCK, closing(self._connect()) as connection:
+            cursor = connection.execute(
+                "DELETE FROM manju_collect_jobs WHERE id = ?",
+                (_safe_text(job_id, 64),),
+            )
+            if cursor.rowcount <= 0:
+                raise ManjuCollectError("collect job was not found")
+            connection.commit()
+
     def upsert_title(
         self,
         *,

@@ -1,7 +1,7 @@
 import '../styles/collect.css'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, RefreshCw, Square } from 'lucide-react'
+import { Pause, Pencil, Play, Plus, RefreshCw, Square, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useToast } from '../components/ToastProvider'
@@ -72,6 +72,7 @@ export function CollectPage() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [editingJob, setEditingJob] = useState<ManjuCollectJob | null>(null)
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
   const jobs = useQuery({
     queryKey: ['manju-collect-jobs'],
@@ -93,11 +94,25 @@ export function CollectPage() {
     [settings.data?.settings.sites],
   )
 
-  const cancelMutation = useMutation({
-    mutationFn: (id: string) => api.manjuCollectJobAction({ action: 'cancel', id }),
-    onSuccess: async () => {
-      toast.push(t('已请求取消'), 'success')
-      await queryClient.invalidateQueries({ queryKey: ['manju-collect-jobs'] })
+  async function refreshJobs() {
+    await queryClient.invalidateQueries({ queryKey: ['manju-collect-jobs'] })
+  }
+
+  const actionMutation = useMutation({
+    mutationFn: (
+      payload:
+        | { action: 'cancel' | 'pause' | 'resume'; id: string }
+        | { action: 'delete'; id: string },
+    ) => api.manjuCollectJobAction(payload),
+    onSuccess: async (_data, variables) => {
+      if (variables.action === 'delete') toast.push(t('任务已删除'), 'success')
+      else if (variables.action === 'pause') toast.push(t('已暂停'), 'success')
+      else if (variables.action === 'resume') toast.push(t('已继续'), 'success')
+      else toast.push(t('已请求取消'), 'success')
+      await refreshJobs()
+      if (variables.action === 'resume') {
+        await queryClient.invalidateQueries({ queryKey: ['manju-collect-titles'] })
+      }
     },
     onError: (error: Error) => toast.push(error.message, 'error'),
   })
@@ -118,7 +133,14 @@ export function CollectPage() {
               <RefreshCw aria-hidden="true" />
               {t('刷新')}
             </Button>
-            <Button variant="primary" onClick={() => setDialogOpen(true)} disabled={!sites.length}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setEditingJob(null)
+                setDialogOpen(true)
+              }}
+              disabled={!sites.length}
+            >
               <Plus aria-hidden="true" />
               {t('新建采集')}
             </Button>
@@ -167,8 +189,18 @@ export function CollectPage() {
                   key={job.id}
                   job={job}
                   sites={settings.data?.settings.sites ?? []}
-                  cancelling={cancelMutation.isPending}
-                  onCancel={() => cancelMutation.mutate(job.id)}
+                  busy={actionMutation.isPending}
+                  onPause={() => actionMutation.mutate({ action: 'pause', id: job.id })}
+                  onResume={() => actionMutation.mutate({ action: 'resume', id: job.id })}
+                  onCancel={() => actionMutation.mutate({ action: 'cancel', id: job.id })}
+                  onDelete={() => {
+                    if (!window.confirm(t('确定删除这个采集任务？不会删除已入库条目。'))) return
+                    actionMutation.mutate({ action: 'delete', id: job.id })
+                  }}
+                  onEdit={() => {
+                    setEditingJob(job)
+                    setDialogOpen(true)
+                  }}
                 />
               ))}
             </tbody>
@@ -230,9 +262,14 @@ export function CollectPage() {
       <CollectDialog
         open={dialogOpen}
         sites={sites}
-        onClose={() => setDialogOpen(false)}
-        onCreated={async () => {
+        editingJob={editingJob}
+        onClose={() => {
           setDialogOpen(false)
+          setEditingJob(null)
+        }}
+        onSaved={async () => {
+          setDialogOpen(false)
+          setEditingJob(null)
           await queryClient.invalidateQueries({ queryKey: ['manju-collect-jobs'] })
           await queryClient.invalidateQueries({ queryKey: ['manju-collect-titles'] })
         }}
@@ -244,15 +281,26 @@ export function CollectPage() {
 function JobRow({
   job,
   sites,
+  busy,
+  onPause,
+  onResume,
   onCancel,
-  cancelling,
+  onDelete,
+  onEdit,
 }: {
   job: ManjuCollectJob
   sites: readonly SiteSettings[]
+  busy: boolean
+  onPause: () => void
+  onResume: () => void
   onCancel: () => void
-  cancelling: boolean
+  onDelete: () => void
+  onEdit: () => void
 }) {
-  const active = ['running', 'paused', 'pending'].includes(job.status)
+  const running = job.status === 'running'
+  const pausedOrPending = job.status === 'paused' || job.status === 'pending'
+  const canRestart = ['paused', 'pending', 'completed', 'failed', 'cancelled'].includes(job.status)
+  const canEdit = job.status !== 'running'
   return (
     <tr>
       <td>{formatTime(job.created_at)}</td>
@@ -272,12 +320,36 @@ function JobRow({
       </td>
       <td><StatusBadge tone={jobStatusTone(job.status)}>{job.status}</StatusBadge></td>
       <td>
-        {active ? (
-          <Button size="small" onClick={onCancel} disabled={cancelling}>
-            <Square aria-hidden="true" />
-            {t('取消')}
+        <div className="collect-actions">
+          {running ? (
+            <Button size="small" onClick={onPause} disabled={busy}>
+              <Pause aria-hidden="true" />
+              {t('暂停')}
+            </Button>
+          ) : null}
+          {canRestart ? (
+            <Button size="small" onClick={onResume} disabled={busy}>
+              <Play aria-hidden="true" />
+              {pausedOrPending ? t('继续') : t('重跑')}
+            </Button>
+          ) : null}
+          {running || pausedOrPending ? (
+            <Button size="small" onClick={onCancel} disabled={busy}>
+              <Square aria-hidden="true" />
+              {t('取消')}
+            </Button>
+          ) : null}
+          {canEdit ? (
+            <Button size="small" onClick={onEdit} disabled={busy}>
+              <Pencil aria-hidden="true" />
+              {t('编辑')}
+            </Button>
+          ) : null}
+          <Button size="small" onClick={onDelete} disabled={busy}>
+            <Trash2 aria-hidden="true" />
+            {t('删除')}
           </Button>
-        ) : '—'}
+        </div>
       </td>
     </tr>
   )
@@ -286,16 +358,19 @@ function JobRow({
 function CollectDialog({
   open,
   sites,
+  editingJob,
   onClose,
-  onCreated,
+  onSaved,
 }: {
   open: boolean
   sites: SiteSettings[]
+  editingJob: ManjuCollectJob | null
   onClose: () => void
-  onCreated: () => Promise<void>
+  onSaved: () => Promise<void>
 }) {
   const toast = useToast()
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const editing = editingJob !== null
   const [mode, setMode] = useState<'list' | 'detail'>('list')
   const [siteId, setSiteId] = useState(sites[0]?.id ?? '')
   const [contentType, setContentType] = useState<'jav' | 'domestic' | 'tv'>(
@@ -318,19 +393,61 @@ function CollectDialog({
   }, [open])
 
   useEffect(() => {
-    if (!open || !sites.length) return
+    if (!open) return
+    if (editingJob) {
+      setMode(editingJob.mode === 'detail' ? 'detail' : 'list')
+      setSiteId(editingJob.site_id)
+      setContentType(
+        editingJob.content_type === 'jav'
+        || editingJob.content_type === 'domestic'
+        || editingJob.content_type === 'tv'
+          ? editingJob.content_type
+          : 'tv',
+      )
+      setChannels(editingJob.channels.length ? [...editingJob.channels] : ['ai-duanju'])
+      setIntervalMin(editingJob.interval_min)
+      setIntervalMax(editingJob.interval_max)
+      setPauseEvery(editingJob.pause_every)
+      setPauseSeconds(editingJob.pause_seconds)
+      setMaxPages(editingJob.max_pages)
+      setSaveImages(editingJob.save_images)
+      setForceDetail(editingJob.force_detail)
+      return
+    }
+    if (!sites.length) return
     const selected = sites.find((site) => site.id === siteId) ?? sites[0]
     if (!sites.some((site) => site.id === siteId)) {
       setSiteId(selected.id)
     }
     setContentType(defaultContentType(selected))
-  }, [open, siteId, sites])
+  }, [editingJob, open, siteId, sites])
 
   const createMutation = useMutation({
     mutationFn: (payload: ManjuCollectJobCreate) => api.manjuCollectCreateJob(payload),
     onSuccess: async () => {
       toast.push(t('采集任务已创建'), 'success')
-      await onCreated()
+      await onSaved()
+    },
+    onError: (error: Error) => toast.push(error.message, 'error'),
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: () => api.manjuCollectJobAction({
+      action: 'update',
+      id: editingJob?.id ?? '',
+      content_type: contentType,
+      channels,
+      interval_min: intervalMin,
+      interval_max: intervalMax,
+      pause_every: pauseEvery,
+      pause_seconds: pauseSeconds,
+      save_images: saveImages,
+      force_detail: forceDetail,
+      max_pages: maxPages,
+    }),
+    onSuccess: async () => {
+      toast.push(t('任务已更新'), 'success')
+      await onSaved()
     },
     onError: (error: Error) => toast.push(error.message, 'error'),
   })
@@ -341,21 +458,27 @@ function CollectDialog({
     ))
   }
 
+  const saving = createMutation.isPending || updateMutation.isPending
+
   return (
     <dialog
       ref={dialogRef}
       className="collect-dialog"
-      aria-label={t('新建采集')}
+      aria-label={editing ? t('编辑采集') : t('新建采集')}
       onClose={onClose}
     >
       <div className="collect-dialog-body">
         <header className="collect-dialog-header">
-          <h2>{t('新建采集')}</h2>
+          <h2>{editing ? t('编辑采集') : t('新建采集')}</h2>
           <Button size="small" onClick={onClose}>{t('关闭')}</Button>
         </header>
         <div className="site-form-grid">
           <Field label={t('模式')}>
-            <select value={mode} onChange={(event) => setMode(event.target.value as 'list' | 'detail')}>
+            <select
+              value={mode}
+              disabled={editing}
+              onChange={(event) => setMode(event.target.value as 'list' | 'detail')}
+            >
               <option value="list">{t('列表采集')}</option>
               <option value="detail">{t('详情采集')}</option>
             </select>
@@ -363,13 +486,17 @@ function CollectDialog({
           <Field label={t('站点')}>
             <select
               value={siteId}
+              disabled={editing}
               onChange={(event) => {
                 const nextId = event.target.value
                 setSiteId(nextId)
                 setContentType(defaultContentType(sites.find((site) => site.id === nextId)))
               }}
             >
-              {sites.map((site) => (
+              {(editing
+                ? [{ id: siteId, name: siteId } as SiteSettings, ...sites.filter((site) => site.id !== siteId)]
+                : sites
+              ).map((site) => (
                 <option key={site.id} value={site.id}>{site.name || site.id}</option>
               ))}
             </select>
@@ -436,10 +563,14 @@ function CollectDialog({
           <Button onClick={onClose}>{t('取消')}</Button>
           <Button
             variant="primary"
-            disabled={createMutation.isPending || !siteId || !channels.length}
+            disabled={saving || !siteId || !channels.length}
             onClick={() => {
               if (intervalMax < intervalMin) {
                 toast.push(t('最大间隔不能小于最小间隔'), 'error')
+                return
+              }
+              if (editing) {
+                updateMutation.mutate()
                 return
               }
               createMutation.mutate({
@@ -457,7 +588,7 @@ function CollectDialog({
               })
             }}
           >
-            {t('开始')}
+            {editing ? t('保存') : t('开始')}
           </Button>
         </footer>
       </div>

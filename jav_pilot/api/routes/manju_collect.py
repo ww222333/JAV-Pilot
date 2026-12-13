@@ -9,7 +9,10 @@ from http import HTTPStatus
 from ...manju_collect import (
     ManjuCollectError,
     cancel_job,
+    delete_job,
     manju_collect_store,
+    pause_job,
+    resume_job,
     start_job,
 )
 from ...manju_collect.parser import DEFAULT_LIST_ORIGIN
@@ -94,7 +97,9 @@ class ManjuCollectRoutes(BaseHandler):
             if not isinstance(channels, list):
                 raise ManjuCollectError("channels must be a list")
             store = manju_collect_store()
-            site_types = site.get("content_types") if isinstance(site.get("content_types"), list) else []
+            site_types = (
+                site.get("content_types") if isinstance(site.get("content_types"), list) else []
+            )
             default_type = str(site_types[0]) if site_types else "tv"
             job = store.create_job(
                 site_id=site_id,
@@ -116,7 +121,7 @@ class ManjuCollectRoutes(BaseHandler):
 
     def _handle_manju_collect_jobs_action(self) -> None:
         try:
-            body = self._read_json_body(4 * 1024)
+            body = self._read_json_body(16 * 1024)
             action = str(body.get("action") or "").strip().lower()
             job_id = str(body.get("id") or "").strip()
             if not job_id:
@@ -125,6 +130,52 @@ class ManjuCollectRoutes(BaseHandler):
             if action == "cancel":
                 cancel_job(job_id)
                 self._send_json({"ok": True, "job": store.get_job(job_id)})
+                return
+            if action == "pause":
+                pause_job(job_id)
+                self._send_json({"ok": True, "job": store.get_job(job_id)})
+                return
+            if action == "resume":
+                resume_job(job_id, list_origin=DEFAULT_LIST_ORIGIN)
+                self._send_json({"ok": True, "job": store.get_job(job_id)})
+                return
+            if action == "delete":
+                delete_job(job_id)
+                self._send_json({"ok": True, "deleted": True, "id": job_id})
+                return
+            if action == "update":
+                channels = body.get("channels")
+                if channels is not None and not isinstance(channels, list):
+                    raise ManjuCollectError("channels must be a list")
+                job = store.update_job_settings(
+                    job_id,
+                    content_type=(
+                        str(body["content_type"]) if "content_type" in body else None
+                    ),
+                    channels=(
+                        [str(item) for item in channels] if channels is not None else None
+                    ),
+                    interval_min=(
+                        float(body["interval_min"]) if "interval_min" in body else None
+                    ),
+                    interval_max=(
+                        float(body["interval_max"]) if "interval_max" in body else None
+                    ),
+                    pause_every=(
+                        int(body["pause_every"]) if "pause_every" in body else None
+                    ),
+                    pause_seconds=(
+                        float(body["pause_seconds"]) if "pause_seconds" in body else None
+                    ),
+                    save_images=(
+                        bool(body["save_images"]) if "save_images" in body else None
+                    ),
+                    force_detail=(
+                        bool(body["force_detail"]) if "force_detail" in body else None
+                    ),
+                    max_pages=int(body["max_pages"]) if "max_pages" in body else None,
+                )
+                self._send_json({"ok": True, "job": job})
                 return
             if action == "get":
                 self._send_json({"ok": True, "job": store.get_job(job_id)})

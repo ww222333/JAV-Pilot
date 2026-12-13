@@ -128,21 +128,32 @@ def test_pick_manju_cover_prefers_qnlycc(
             "https://evil.example/upload_01/upload/20260924/x.jpg",
             False,
         ),
+        (
+            "huangguoai",
+            "https://pic.hfdqcn.cn/upload_01/upload/20260924/2026092411173970764.jpg?auth_key=1",
+            True,
+        ),
     ],
 )
 def test_manju_cdn_image_allowlist(profile: str, url: str, ok: bool) -> None:
     assert image_url_allowed(profile, url, "https://huangguoai.com") is ok
 
 
+def test_manju_cdn_image_allowlist_auto_allows_pic_prefix() -> None:
+    url = "https://pic.brandnew.example/upload_01/upload/20260826/a.jpg?auth_key=1"
+    assert image_url_allowed("huangguoai", url, "https://huangguoai.com") is True
+
+
 def test_manju_cdn_image_allowlist_respects_custom_hosts() -> None:
-    url = "https://pic.newcdn.example/upload_01/upload/20260826/a.jpg?auth_key=1"
+    # Non-pic hosts still need an explicit whitelist entry.
+    url = "https://cdn.newcdn.example/upload_01/upload/20260826/a.jpg?auth_key=1"
     assert image_url_allowed("huangguoai", url, "https://huangguoai.com") is False
     assert (
         image_url_allowed(
             "huangguoai",
             url,
             "https://huangguoai.com",
-            image_cdn_hosts=["pic.newcdn.example"],
+            image_cdn_hosts=["cdn.newcdn.example"],
         )
         is True
     )
@@ -151,7 +162,7 @@ def test_manju_cdn_image_allowlist_respects_custom_hosts() -> None:
 def test_pick_manju_cover_uses_custom_cdn_hosts() -> None:
     cover = pick_manju_cover(
         "https://expose.eisees.com/a.jpg",
-        html='data-src="https://pic.newcdn.example/upload_01/upload/20260826/a.jpg?auth_key=1"',
-        cdn_hosts=["pic.newcdn.example"],
+        html='data-src="https://cdn.newcdn.example/upload_01/upload/20260826/a.jpg?auth_key=1"',
+        cdn_hosts=["cdn.newcdn.example"],
     )
-    assert "pic.newcdn.example" in cover
+    assert "cdn.newcdn.example" in cover

@@ -213,3 +213,15 @@ def test_store_migrates_legacy_schema_without_content_type(tmp_path: Path) -> No
         channels=["ai-manju"],
     )
     assert job["content_type"] == "domestic"
+    updated = store.update_job_settings(
+        str(job["id"]),
+        interval_min=2,
+        interval_max=5,
+        max_pages=4,
+    )
+    assert updated["interval_min"] == 2
+    assert updated["interval_max"] == 5
+    assert updated["max_pages"] == 4
+    store.delete_job(str(job["id"]))
+    with pytest.raises(ManjuCollectError):
+        store.get_job(str(job["id"]))

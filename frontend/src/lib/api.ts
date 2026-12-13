@@ -20,6 +20,7 @@ import type {
   OrganizerHistoryPayload,
   ManjuCollectJob,
   ManjuCollectJobCreate,
+  ManjuCollectJobUpdate,
   ManjuCollectJobsPayload,
   ManjuCollectTitlesPayload,
   FailedDownloadDispositionPayload,
@@ -1071,11 +1072,19 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  manjuCollectJobAction: (payload: { action: 'cancel' | 'get'; id: string }) =>
-    requestJson<{ ok: boolean; job: ManjuCollectJob }>('/api/manju-collect/jobs/action', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  manjuCollectJobAction: (
+    payload:
+      | { action: 'cancel' | 'pause' | 'resume' | 'get'; id: string }
+      | { action: 'delete'; id: string }
+      | ({ action: 'update' } & ManjuCollectJobUpdate),
+  ) =>
+    requestJson<{ ok: boolean; job?: ManjuCollectJob; deleted?: boolean; id?: string }>(
+      '/api/manju-collect/jobs/action',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
   work: async (workId: string, routeParams?: URLSearchParams, signal?: AbortSignal, onUpdate?: (work: WorkResult) => void) => {
     const params = new URLSearchParams({ work_id: workId })
     routeParams?.forEach((value, key) => {

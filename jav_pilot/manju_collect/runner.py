@@ -36,18 +36,40 @@ class ManjuCollectRunner:
         self.store = store or manju_collect_store()
         self.list_origin = list_origin.rstrip("/")
         self._cancel = threading.Event()
+        self._hold = threading.Event()
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return
+        self._hold.clear()
         self._thread = threading.Thread(
             target=self._run_safe, name=f"manju-collect-{self.job_id[:8]}", daemon=True
         )
         self._thread.start()
 
     def cancel(self) -> None:
+        self._hold.clear()
         self._cancel.set()
+
+    def pause(self) -> None:
+        self._hold.set()
+
+    def resume_hold(self) -> None:
+        self._hold.clear()
+
+    def _wait_hold(self) -> None:
+        if not self._hold.is_set() or self._cancel.is_set():
+            return
+        self.store.update_job(
+            self.job_id, status="paused", progress_message="用户暂停"
+        )
+        while self._hold.is_set() and not self._cancel.is_set():
+            self._cancel.wait(0.4)
+        if not self._cancel.is_set():
+            self.store.update_job(
+                self.job_id, status="running", progress_message="继续采集"
+            )
 
     def _run_safe(self) -> None:
         try:
@@ -97,8 +119,11 @@ class ManjuCollectRunner:
             page = 1
             seen_ids: set[str] = set()
             while True:
+                self._wait_hold()
                 if self._cancel.is_set():
                     break
+                job = self.store.get_job(self.job_id)
+                max_pages = int(job["max_pages"] or 0)
                 if max_pages and page > max_pages:
                     break
                 url = list_page_url(channel, page, origin=self.list_origin)
@@ -175,8 +200,10 @@ class ManjuCollectRunner:
         )
         done = 0
         for row in rows:
+            self._wait_hold()
             if self._cancel.is_set():
                 break
+            job = self.store.get_job(self.job_id)
             detail_url = str(row.get("detail_url") or "")
             if not detail_url:
                 continue
@@ -224,18 +251,24 @@ class ManjuCollectRunner:
 
     def _after_request(self, job: dict[str, object], request_count: int) -> int:
         request_count += 1
-        low = float(job["interval_min"])
-        high = float(job["interval_max"])
+        self._wait_hold()
+        if self._cancel.is_set():
+            return request_count
+        latest = self.store.get_job(self.job_id)
+        low = float(latest["interval_min"])
+        high = float(latest["interval_max"])
         delay = random.uniform(low, high) if high > 0 else 0.0
         if delay > 0 and not self._cancel.wait(delay):
             pass
-        pause_every = int(job["pause_every"] or 0)
-        pause_seconds = float(job["pause_seconds"] or 0)
+        self._wait_hold()
+        pause_every = int(latest["pause_every"] or 0)
+        pause_seconds = float(latest["pause_seconds"] or 0)
         if (
             pause_every > 0
             and pause_seconds > 0
             and request_count % pause_every == 0
             and not self._cancel.is_set()
+            and not self._hold.is_set()
         ):
             self.store.update_job(
                 self.job_id,
@@ -243,7 +276,7 @@ class ManjuCollectRunner:
                 progress_message=f"限速暂停 {pause_seconds:.0f}s（已请求 {request_count}）",
             )
             self._cancel.wait(pause_seconds)
-            if not self._cancel.is_set():
+            if not self._cancel.is_set() and not self._hold.is_set():
                 self.store.update_job(self.job_id, status="running")
         return request_count
 
@@ -320,6 +353,47 @@ def cancel_job(job_id: str) -> bool:
     return True
 
 
+def pause_job(job_id: str) -> bool:
+    store = manju_collect_store()
+    job = store.get_job(job_id)
+    with _LOCK:
+        runner = _ACTIVE.get(job_id)
+    if runner is not None and runner._thread and runner._thread.is_alive():
+        runner.pause()
+        store.update_job(job_id, status="paused", progress_message="用户暂停")
+        return True
+    if job["status"] == "running":
+        store.update_job(job_id, status="paused", progress_message="用户暂停")
+        return True
+    raise ManjuCollectError("只有运行中的任务可以暂停")
+
+
+def resume_job(job_id: str, *, list_origin: str = DEFAULT_LIST_ORIGIN) -> bool:
+    store = manju_collect_store()
+    job = store.get_job(job_id)
+    with _LOCK:
+        runner = _ACTIVE.get(job_id)
+    if runner is not None and runner._thread and runner._thread.is_alive():
+        runner.resume_hold()
+        store.update_job(job_id, status="running", progress_message="继续采集")
+        return True
+    if job["status"] not in {"paused", "pending", "failed", "cancelled", "completed"}:
+        raise ManjuCollectError("当前状态无法继续或重跑")
+    store.update_job(job_id, status="pending", progress_message="准备继续", error="")
+    start_job(job_id, list_origin=list_origin)
+    return True
+
+
+def delete_job(job_id: str) -> bool:
+    cancel_job(job_id)
+    with _LOCK:
+        runner = _ACTIVE.pop(job_id, None)
+    if runner is not None:
+        runner.cancel()
+    manju_collect_store().delete_job(job_id)
+    return True
+
+
 def get_runner(job_id: str) -> ManjuCollectRunner | None:
     with _LOCK:
         return _ACTIVE.get(job_id)
@@ -328,6 +402,9 @@ def get_runner(job_id: str) -> ManjuCollectRunner | None:
 __all__ = [
     "ManjuCollectRunner",
     "cancel_job",
+    "delete_job",
     "get_runner",
+    "pause_job",
+    "resume_job",
     "start_job",
 ]

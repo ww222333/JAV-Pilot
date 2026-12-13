@@ -1085,6 +1085,19 @@ export interface ManjuCollectJobCreate {
   max_pages?: number
 }
 
+export interface ManjuCollectJobUpdate {
+  id: string
+  content_type?: 'jav' | 'domestic' | 'tv'
+  channels?: string[]
+  interval_min?: number
+  interval_max?: number
+  pause_every?: number
+  pause_seconds?: number
+  save_images?: boolean
+  force_detail?: boolean
+  max_pages?: number
+}
+
 export interface FailedDownloadDispositionPreviewPayload {
   ok: boolean
   snapshot_token: string
