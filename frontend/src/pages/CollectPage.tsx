@@ -336,12 +336,15 @@ export function CollectPage() {
                 <th>{t('站点')}</th>
                 <th>{t('评分')}</th>
                 <th>{t('集数')}</th>
+                <th>{t('采集模式')}</th>
+                <th>{t('详情字段')}</th>
                 <th>{t('采集时间')}</th>
               </tr>
             </thead>
             <tbody>
               {titles.data.items.map((item) => {
                 const coverSource = coverSourceLabel(item)
+                const hasDetail = item.detail_collected_at > 0
                 return (
                 <tr key={item.id}>
                   <td>
@@ -387,6 +390,21 @@ export function CollectPage() {
                       episodes={item.episodes}
                       count={item.episode_count}
                     />
+                  </td>
+                  <td>
+                    <span
+                      className={`collect-mode-badge is-${hasDetail ? 'detail' : 'list'}`}
+                      title={
+                        hasDetail
+                          ? t('已跑过详情采集（{time}）', { time: formatTime(item.detail_collected_at) })
+                          : t('仅有列表采集字段')
+                      }
+                    >
+                      {hasDetail ? t('详情') : t('列表')}
+                    </span>
+                  </td>
+                  <td className="collect-detail-fields-cell">
+                    <CollectDetailFieldsCell item={item} />
                   </td>
                   <td>{formatTime(item.collected_at)}</td>
                 </tr>
@@ -453,6 +471,56 @@ function CollectEpisodeCell({
         <span className="collect-muted"> · {rows.length}</span>
       ) : null}
     </span>
+  )
+}
+
+function CollectDetailFieldsCell({ item }: { item: ManjuCollectTitle }) {
+  if (!(item.detail_collected_at > 0)) {
+    return <span className="collect-muted">{t('未采详情')}</span>
+  }
+  const tags = Array.isArray(item.tags) ? item.tags.filter((tag) => tag.trim()) : []
+  const episodes = Array.isArray(item.episodes) ? item.episodes : []
+  const description = item.description.trim()
+  const views = item.views.trim()
+  const hasBody = Boolean(description || tags.length || episodes.length || views)
+  if (!hasBody) {
+    return (
+      <div className="collect-stack">
+        <span className="collect-muted">{t('已采详情，暂无解析字段')}</span>
+        <span className="collect-muted">{formatTime(item.detail_collected_at)}</span>
+      </div>
+    )
+  }
+  const episodePreview = episodes
+    .slice(0, 8)
+    .map((row) => `E${row.ep} ${row.title || ''}`.trim())
+    .join(' · ')
+  const moreEpisodes = episodes.length > 8 ? ` (+${episodes.length - 8})` : ''
+  return (
+    <div className="collect-detail-fields">
+      {description ? (
+        <p className="collect-detail-desc" title={description}>
+          {description}
+        </p>
+      ) : null}
+      {tags.length ? (
+        <div className="collect-detail-tags" title={tags.join(' / ')}>
+          {tags.slice(0, 8).map((tag) => (
+            <span key={tag} className="collect-detail-tag">{tag}</span>
+          ))}
+          {tags.length > 8 ? (
+            <span className="collect-muted">+{tags.length - 8}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {episodes.length ? (
+        <p className="collect-detail-eps" title={episodes.map((row) => `E${row.ep} ${row.title || ''}`.trim()).join('\n')}>
+          {t('分集')}：{episodePreview}{moreEpisodes}
+        </p>
+      ) : null}
+      {views ? <p className="collect-muted">{t('播放')}：{views}</p> : null}
+      <p className="collect-muted">{t('详情时间')}：{formatTime(item.detail_collected_at)}</p>
+    </div>
   )
 }
 
