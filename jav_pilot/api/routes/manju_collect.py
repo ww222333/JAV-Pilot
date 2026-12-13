@@ -148,16 +148,18 @@ class ManjuCollectRoutes(BaseHandler):
                 for item in channels_raw
                 if str(item).strip()
             ]
-            if clean_channels:
-                if any(item not in allowed for item in clean_channels):
-                    raise ManjuCollectError(
-                        f"该站点频道须为: {', '.join(channels_for_site(site_id))}"
-                    )
-            else:
-                # Empty selection clears every channel configured for the site.
-                clean_channels = list(channels_for_site(site_id))
+            if clean_channels and any(item not in allowed for item in clean_channels):
+                raise ManjuCollectError(
+                    f"该站点频道须为: {', '.join(channels_for_site(site_id))}"
+                )
+            configured = set(channels_for_site(site_id))
             store = manju_collect_store()
-            result = store.delete_titles(site_id=site_id, channels=clean_channels)
+            # Selecting every configured channel (or none) wipes the whole site,
+            # including legacy kinds left from older cross-wired collects.
+            if not clean_channels or set(clean_channels) >= configured:
+                result = store.delete_titles(site_id=site_id, channels=None)
+            else:
+                result = store.delete_titles(site_id=site_id, channels=clean_channels)
             self._send_json({"ok": True, **result})
         except (ManjuCollectError, TypeError, ValueError, sqlite3.Error) as exc:
             self._send_json({"error": str(exc)}, 400)

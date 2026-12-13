@@ -44,8 +44,10 @@ function contentTypeLabel(value: string): string {
 }
 
 function channelLabel(value: string): string {
-  if (value === 'ai-manju' || value === 'manju') return t('漫剧')
-  if (value === 'ai-duanju' || value === 'duanju') return t('短剧')
+  if (value === 'ai-manju') return t('漫剧（ai-manju）')
+  if (value === 'manju') return t('漫剧')
+  if (value === 'ai-duanju') return t('短剧（ai-duanju）')
+  if (value === 'duanju') return t('短剧')
   if (value === 'library') return t('剧库')
   if (value === 'aiav') return t('AI换脸')
   return value
@@ -582,7 +584,7 @@ function ClearCollectDialog({
           <Field
             label={t('站点频道')}
             className="field-span-full"
-            hint={t('只删除勾选频道的已入库条目；本地封面文件一并删除。')}
+            hint={t('勾选部分频道只删这些；全选则清空该站点全部入库（含历史错误频道）。本地封面一并删除。')}
           >
             <div className="site-content-type-options" role="group">
               {channelOptions.map((option) => (
