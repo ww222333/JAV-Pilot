@@ -226,18 +226,27 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
 
     if source in MANJU_WEB_SITE_ID_SET:
         from ..manju_collect.parser import DEFAULT_LIST_ORIGIN
-        from .manju import catalog_url, empty_catalog, parse_search
+        from .manju import (
+            catalog_url,
+            empty_catalog,
+            normalize_page_origin,
+            page_allowed_hosts,
+            parse_search,
+        )
 
         # Huangdou home has no page cursor beyond the first HTML shell.
         if not query.strip() and source == "aihuangdou" and page > 1:
             result = {**empty_catalog(page=page), "source": source}
         else:
-            # Prefer the configured origin; for 黄果 also try CloudFront when apex fails.
-            fetch_origins = [origin]
-            if source == "huangguoai" and "cloudfront.net" not in origin.lower():
+            # Prefer a stable apex; for 黄果 also try CloudFront when apex fails.
+            preferred = normalize_page_origin(origin, source=source)
+            fetch_origins = [preferred]
+            if preferred != origin:
+                fetch_origins.append(origin)
+            if source == "huangguoai" and "cloudfront.net" not in preferred.lower():
                 fetch_origins.append(DEFAULT_LIST_ORIGIN)
             document = ""
-            used_origin = origin
+            used_origin = preferred
             last_error: Exception | None = None
             for fetch_origin in fetch_origins:
                 host = urlsplit(fetch_origin).hostname or ""
@@ -251,7 +260,9 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
                         _session(use_proxy=site_use_proxy(source)),
                         target,
                         40,
-                        allowed_hosts={host},
+                        allowed_hosts=page_allowed_hosts(
+                            fetch_origin, source=source
+                        ),
                     )
                     used_origin = fetch_origin
                     last_error = None

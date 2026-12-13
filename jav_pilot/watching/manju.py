@@ -87,6 +87,43 @@ def is_manju_media_host(hostname: object) -> bool:
     return any(host.endswith(suffix) for suffix in MANJU_MEDIA_HOST_SUFFIXES)
 
 
+# Dead / alias page hosts that still redirect into the live apex.
+_CRDJ91_PAGE_HOSTS = frozenset(
+    {"91crdjai.com", "www.91crdjai.com", "crdj91.com", "www.crdj91.com"}
+)
+
+
+def page_allowed_hosts(origin: str, *, source: str = "") -> set[str]:
+    """Hosts allowed for manju HTML/API fetches (www ↔ apex + known aliases).
+
+    Sites often 301 ``www`` to the bare domain (or the reverse). A single-host
+    allowlist then raises ``host_policy`` on the redirect hop.
+    """
+    host = (urlsplit(str(origin or "").strip()).hostname or "").lower()
+    hosts: set[str] = set()
+    if host:
+        hosts.add(host)
+        if host.startswith("www."):
+            hosts.add(host[4:])
+        else:
+            hosts.add(f"www.{host}")
+    if source == "crdj91":
+        hosts.update(_CRDJ91_PAGE_HOSTS)
+    return {item for item in hosts if item}
+
+
+def normalize_page_origin(origin: str, *, source: str = "") -> str:
+    """Prefer a stable https apex so list/detail requests avoid host redirects."""
+    host = (urlsplit(str(origin or "").strip()).hostname or "").lower()
+    if source == "crdj91" and (not host or host in _CRDJ91_PAGE_HOSTS):
+        return "https://91crdjai.com"
+    if host.startswith("www."):
+        host = host[4:]
+    if not host:
+        return str(origin or "").strip().rstrip("/") or origin
+    return f"https://{host}"
+
+
 def detail_path_allowed(source: str, path: str) -> bool:
     pattern = _DETAIL_PATH.get(source)
     return bool(pattern and pattern.fullmatch(path or ""))
@@ -325,7 +362,7 @@ def parse_search(
 
 def list_episodes(session, source: str, page_url: str, origin: str) -> list[dict[str, str]]:
     video_id = video_id_from_url(source, page_url)
-    detail = _video_detail(session, origin, video_id)
+    detail = _video_detail(session, origin, video_id, source=source)
     items = _episodes_from_detail(detail)
     if items:
         return items
@@ -336,7 +373,7 @@ def list_episodes(session, source: str, page_url: str, origin: str) -> list[dict
             session,
             page_url,
             40,
-            allowed_hosts={urlsplit(origin).hostname or ""},
+            allowed_hosts=page_allowed_hosts(origin, source=source),
         )
     except WebDownloadProviderError:
         document = ""
@@ -482,7 +519,7 @@ def describe(source: str, page_url: str) -> dict:
     video_id = video_id_from_url(source, page_url)
     detail: dict = {}
     try:
-        detail = _video_detail(session, site_origin, video_id)
+        detail = _video_detail(session, site_origin, video_id, source=source)
     except WebDownloadProviderError:
         detail = {}
     title = str((detail or {}).get("title") or "").strip()
@@ -494,7 +531,7 @@ def describe(source: str, page_url: str) -> dict:
             session,
             page_url,
             40,
-            allowed_hosts={urlsplit(site_origin).hostname or ""},
+            allowed_hosts=page_allowed_hosts(site_origin, source=source),
         )
         soup = BeautifulSoup(document, "html.parser")
         heading = soup.select_one("h1")
@@ -533,12 +570,12 @@ def describe(source: str, page_url: str) -> dict:
     }
 
 
-def _video_detail(session, origin: str, video_id: str) -> dict:
+def _video_detail(session, origin: str, video_id: str, *, source: str = "") -> dict:
     raw = _bounded_get(
         session,
         f"{origin.rstrip('/')}/api/videos/{quote(video_id, safe='')}",
         20,
-        allowed_hosts={urlsplit(origin).hostname or ""},
+        allowed_hosts=page_allowed_hosts(origin, source=source),
         headers={"Referer": f"{origin}/", "Accept": "application/json"},
         max_bytes=2 * 1024 * 1024,
     )

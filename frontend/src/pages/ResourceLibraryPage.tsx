@@ -1,14 +1,20 @@
 import '../styles/resourceLibrary.css'
 
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useMemo, useState } from 'react'
 import { Database, RefreshCw } from 'lucide-react'
 
 import { Button, EmptyState, PageHeader, SkeletonRows } from '../components/ui'
 import { api, coverImageUrl } from '../lib/api'
 import { t } from '../lib/i18n'
-import { metaCatalogPath, type MetaDetailSeed } from '../lib/metaCatalog'
+import {
+  metaCatalogPath,
+  metaFallbackWorkId,
+  stashMetaSeed,
+  workFromCollectTitle,
+  type MetaDetailSeed,
+} from '../lib/metaCatalog'
 import type { ContentType } from '../lib/contentTypes'
 import type { ManjuCollectTitle, SiteSettings } from '../types'
 import { StableImage } from './WorkUi'
@@ -84,7 +90,9 @@ function ResourceCard({
   item: ManjuCollectTitle
   sites: readonly SiteSettings[]
 }) {
+  const navigate = useNavigate()
   const [src, setSrc] = useState(() => coverSrc(item))
+  const [opening, setOpening] = useState(false)
   const local = item.cover_local_path ? `/api/manju-collect/covers?id=${item.id}` : ''
   const remote = coverRemote(item)
   const detail = resourceDetailTarget(item)
@@ -139,12 +147,47 @@ function ResourceCard({
     return <article className="resource-card">{body}</article>
   }
 
+  const kind = resourceMetaKind(item)
+  const key = (kind === 'jav'
+    ? (item.external_id.trim() || item.title.trim())
+    : (item.title.trim() || item.external_id.trim())).trim()
+
   return (
     <Link
       className="resource-card resource-card-link"
       to={detail.href}
       state={{ returnTo: '/resources', metaSeed: detail.seed }}
       aria-label={label}
+      aria-busy={opening || undefined}
+      onClick={(event) => {
+        // Persist collect snapshot + seed before leaving so refresh/deep-link
+        // can open without live site enrichment.
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+          stashMetaSeed(kind, key, detail.seed)
+          void api.metaCatalogSave({
+            kind,
+            key,
+            work: workFromCollectTitle(item, metaFallbackWorkId(kind, key)),
+            seed: detail.seed,
+          }).catch(() => undefined)
+          return
+        }
+        event.preventDefault()
+        if (opening) return
+        setOpening(true)
+        stashMetaSeed(kind, key, detail.seed)
+        const workId = metaFallbackWorkId(kind, key)
+        void api.metaCatalogSave({
+          kind,
+          key,
+          work: workFromCollectTitle(item, workId),
+          seed: detail.seed,
+        }).catch(() => undefined).finally(() => {
+          navigate(detail.href, {
+            state: { returnTo: '/resources', metaSeed: detail.seed },
+          })
+        })
+      }}
     >
       {body}
     </Link>

@@ -14,7 +14,13 @@ import { WorkEditions } from '../components/WorkEditions'
 import { Button, EmptyState, InlineNotice, PageHeader, ProgressBar, SkeletonRows, StatusBadge } from '../components/ui'
 import { api, workRecoveryScope } from '../lib/api'
 import { CONTENT_TYPES, type ContentType } from '../lib/contentTypes'
-import { metaFallbackWorkId, takeStashedMetaSeed, type MetaDetailSeed } from '../lib/metaCatalog'
+import {
+  metaFallbackWorkId,
+  takeStashedMetaSeed,
+  workFromCollectTitle,
+  workFromMetaSeed,
+  type MetaDetailSeed,
+} from '../lib/metaCatalog'
 import { externalHttpUrl, formatBytes, formatEta } from '../lib/format'
 import { downloadHistorySummary } from '../lib/downloadHistory'
 import { useTranslationPreferences, useTranslations } from '../lib/translation'
@@ -23,7 +29,7 @@ import { AiTranslateButton, AiTranslationLine } from '../components/AiTranslatio
 import { parseStatusLabel, serviceErrorMessage } from '../lib/presentation'
 import { METADATA_PROFILES } from '../lib/sources'
 import { createWebDownloadIntentKey, currentWebDownloadJob, WEB_DOWNLOAD_HISTORY_QUERY_ROOT, webDownloadCanReselect, webDownloadContinueHint, webDownloadIsActive, webDownloadPollInterval, webDownloadProgress, webDownloadQualityLabel, webDownloadRetryStatus, webDownloadStatusLabel, webDownloadStatusTone, webDownloadVariantLabel } from '../lib/webDownloads'
-import type { DownloadReselection, MagnetProbePayload, MagnetSelectionPayload, RelatedRef, SiteSettings, WebDownloadBatch, WebDownloadJob, WebDownloadListPayload, WorkMagnet, WorkResult, WorkSource, WorkSourceDetails } from '../types'
+import type { DownloadReselection, MagnetProbePayload, MagnetSelectionPayload, ManjuCollectTitle, RelatedRef, SiteSettings, WebDownloadBatch, WebDownloadJob, WebDownloadListPayload, WorkMagnet, WorkResult, WorkSource, WorkSourceDetails } from '../types'
 import {
   canonicalMagnetAction,
   isPrivateTorrentMagnet,
@@ -409,6 +415,34 @@ function seedString(seed: Record<string, unknown> | null | undefined, key: strin
   return typeof value === 'string' ? value.trim() : ''
 }
 
+async function loadWorkFromCollectLibrary(
+  kind: ContentType,
+  key: string,
+  seed: Record<string, unknown>,
+): Promise<WorkResult | null> {
+  const title = seedString(seed, 'title') || key
+  try {
+    const payload = await api.manjuCollectTitles({
+      content_type: kind,
+      title,
+      limit: 5,
+      offset: 0,
+    })
+    const items = payload.items as ManjuCollectTitle[]
+    if (!items.length) return null
+    const detailUrl = seedString(seed, 'detail_url')
+    const sourceId = seedString(seed, 'source')
+    const matched = items.find((item) => {
+      if (detailUrl && item.detail_url.trim() === detailUrl) return true
+      if (sourceId && item.site_id === sourceId && item.title.trim() === title) return true
+      return item.title.trim() === title
+    }) || items[0]
+    return workFromCollectTitle(matched, metaFallbackWorkId(kind, key))
+  } catch {
+    return null
+  }
+}
+
 export function DetailPage() {
   const params = useParams()
   const routeWorkId = params.workId || ''
@@ -474,20 +508,45 @@ export function DetailPage() {
         return api.work(workId, detailSearchParams, signal, publish)
       }
 
-      // Prefer in-memory navigation seed, then the persisted catalog seed.
-      // Query string is optional (kept only for rare deep links).
+      // Prefer catalog / collect snapshots. Live site enrichment is optional and
+      // must not blank the page when resource-library data already exists.
       let seed: Record<string, unknown> = { ...(routeMetaSeed || {}) }
       const forceRefresh = refreshNonce > 0
-      if (!forceRefresh) {
-        const catalog = await api.metaCatalogGet(metaKind, metaKey)
-        if (catalog.found && catalog.complete && catalog.work) {
-          return catalog.work
+      let catalogWork: WorkResult | null = null
+      const catalog = await api.metaCatalogGet(metaKind, metaKey)
+      if (catalog.seed) seed = { ...catalog.seed, ...seed }
+      if (catalog.found && catalog.work) {
+        catalogWork = catalog.work
+        if (!forceRefresh && catalog.complete) return catalog.work
+        if (!forceRefresh) publish(catalog.work)
+      }
+
+      // Resource library entries live in manju-collect; reopen by title without
+      // calling remote metadata sites.
+      if (!forceRefresh && metaKind !== 'jav') {
+        const collectWork = await loadWorkFromCollectLibrary(metaKind, metaKey, seed)
+        if (collectWork) {
+          try {
+            await api.metaCatalogSave({
+              kind: metaKind,
+              key: metaKey,
+              work: collectWork,
+              seed: {
+                ...seed,
+                work_id: collectWork.work_id,
+                title: collectWork.title,
+                code: collectWork.code || '',
+                source: collectWork.sources[0]?.source_id || '',
+                detail_url: collectWork.sources[0]?.detail_url || '',
+                q: metaKey,
+              },
+            })
+          } catch {
+            // Persistence is best-effort.
+          }
+          return collectWork
         }
-        if (catalog.seed) seed = { ...catalog.seed, ...seed }
-        if (catalog.found && catalog.work) publish(catalog.work)
-      } else {
-        const catalog = await api.metaCatalogGet(metaKind, metaKey)
-        if (catalog.seed) seed = { ...catalog.seed, ...seed }
+        if (catalogWork) return catalogWork
       }
 
       const resolvedWorkId = (
@@ -504,22 +563,36 @@ export function DetailPage() {
       if (!fetchParams.get('title')) fetchParams.set('title', metaKey)
       if (!fetchParams.get('code') && metaKind === 'jav') fetchParams.set('code', metaKey)
 
-      const work = await api.work(resolvedWorkId, fetchParams, signal, publish)
-      const saveSeed: Record<string, unknown> = {
-        ...seed,
-        work_id: resolvedWorkId,
-        code: fetchParams.get('code') || work.code || '',
-        title: fetchParams.get('title') || work.title || metaKey,
-        source: fetchParams.get('source') || '',
-        detail_url: fetchParams.get('detail_url') || '',
-        q: fetchParams.get('q') || metaKey,
-      }
       try {
-        await api.metaCatalogSave({ kind: metaKind, key: metaKey, work, seed: saveSeed })
-      } catch {
-        // Catalog persistence is best-effort; the page still shows the live result.
+        const work = await api.work(resolvedWorkId, fetchParams, signal, publish)
+        const saveSeed: Record<string, unknown> = {
+          ...seed,
+          work_id: resolvedWorkId,
+          code: fetchParams.get('code') || work.code || '',
+          title: fetchParams.get('title') || work.title || metaKey,
+          source: fetchParams.get('source') || '',
+          detail_url: fetchParams.get('detail_url') || '',
+          q: fetchParams.get('q') || metaKey,
+        }
+        try {
+          await api.metaCatalogSave({ kind: metaKind, key: metaKey, work, seed: saveSeed })
+        } catch {
+          // Catalog persistence is best-effort; the page still shows the live result.
+        }
+        return work
+      } catch (error) {
+        if (catalogWork) return catalogWork
+        const seedWork = workFromMetaSeed(metaKind, metaKey, {
+          work_id: seedString(seed, 'work_id') || undefined,
+          code: seedString(seed, 'code') || undefined,
+          title: seedString(seed, 'title') || undefined,
+          source: seedString(seed, 'source') || undefined,
+          detail_url: seedString(seed, 'detail_url') || undefined,
+          q: seedString(seed, 'q') || undefined,
+        })
+        if (seedWork) return seedWork
+        throw error
       }
-      return work
     },
     enabled: isMeta ? Boolean(metaKind && metaKey) : Boolean(workId),
     placeholderData: routeWork,

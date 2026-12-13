@@ -1054,6 +1054,7 @@ export const api = {
     site_id?: string
     content_type?: string
     content_kind?: string
+    title?: string
     missing_detail?: boolean
     limit?: number
     offset?: number
@@ -1062,6 +1063,7 @@ export const api = {
     if (params.site_id) search.set('site_id', params.site_id)
     if (params.content_type) search.set('content_type', params.content_type)
     if (params.content_kind) search.set('content_kind', params.content_kind)
+    if (params.title) search.set('title', params.title)
     if (params.missing_detail) search.set('missing_detail', '1')
     search.set('limit', String(params.limit ?? 50))
     search.set('offset', String(params.offset ?? 0))

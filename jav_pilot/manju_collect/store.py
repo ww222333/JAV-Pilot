@@ -444,6 +444,7 @@ class ManjuCollectStore:
         site_id: str = "",
         content_type: str = "",
         content_kind: str = "",
+        title: str = "",
         missing_detail: bool = False,
         limit: int = DEFAULT_LIMIT,
         offset: int = 0,
@@ -467,6 +468,11 @@ class ManjuCollectStore:
                 raise ManjuCollectError("content_kind must be ai-duanju or ai-manju")
             clauses.append("content_kind = ?")
             values.append(kind)
+        title_query = _safe_text(title, 200)
+        if title_query:
+            # Exact title match for resource-library → /meta reopen.
+            clauses.append("title = ?")
+            values.append(title_query)
         if missing_detail:
             clauses.append("detail_collected_at <= 0")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""

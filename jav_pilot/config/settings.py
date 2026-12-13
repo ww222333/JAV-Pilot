@@ -594,6 +594,7 @@ def _settings_migrations() -> tuple[JSONMigration, ...]:
         JSONMigration(18, _merge_manju_image_cdn_hosts),  # rotate pic.* CDN defaults
         JSONMigration(19, _retarget_manju_watch_origins),  # dead crdj91.com / CF for 黄果
         JSONMigration(20, _add_manju_use_proxy),  # per-site proxy toggle for manju
+        JSONMigration(21, _retarget_manju_watch_origins),  # www.91crdjai.com → apex
     )
 
 
@@ -649,6 +650,10 @@ def _retarget_manju_watch_origins(payload: dict[str, Any]) -> dict[str, Any]:
             "https://crdj91.com": "https://91crdjai.com",
             "http://crdj91.com": "https://91crdjai.com",
             "https://www.crdj91.com": "https://91crdjai.com",
+            "http://www.crdj91.com": "https://91crdjai.com",
+            "https://www.91crdjai.com": "https://91crdjai.com",
+            "http://www.91crdjai.com": "https://91crdjai.com",
+            "http://91crdjai.com": "https://91crdjai.com",
         },
         "huangguoai": {
             # Prefer CloudFront (same as collect) when users still point at apex.

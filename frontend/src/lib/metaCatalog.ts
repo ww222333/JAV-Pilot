@@ -1,5 +1,5 @@
 import { CONTENT_TYPES, normalizeContentTypes, type ContentType } from './contentTypes'
-import type { SiteSettings, WorkResult } from '../types'
+import type { ManjuCollectTitle, SiteSettings, WorkResult } from '../types'
 
 const MANJU_SOURCE_IDS = new Set([
   'huangguoai',
@@ -100,6 +100,110 @@ export function buildMetaDetailSeed(result: WorkResult): MetaDetailSeed {
     seed.source = primary.source_id
   }
   return seed
+}
+
+/** Snapshot a collect-library row into a WorkResult so /meta can open offline. */
+export function workFromCollectTitle(item: ManjuCollectTitle, workId: string): WorkResult {
+  const title = item.title.trim() || item.external_id.trim() || workId
+  const code = item.external_id.trim() || null
+  const coverUrl = item.cover_local_path
+    ? `/api/manju-collect/covers?id=${item.id}`
+    : (item.cover_url.trim() || '')
+  const images = coverUrl
+    ? [{ kind: 'cover' as const, url: coverUrl, thumbnail_url: null, width: null, height: null }]
+    : []
+  const description = item.description.trim() || null
+  return {
+    work_id: workId,
+    canonical_code: null,
+    code,
+    title,
+    release_date: null,
+    release_date_conflict: false,
+    actors: [],
+    tags: [...item.tags],
+    magnet_hint: 'unavailable',
+    cover: coverUrl
+      ? { source_id: item.site_id, kind: 'cover', url: coverUrl, thumbnail_url: null, width: null, height: null }
+      : null,
+    sources: [
+      {
+        source_id: item.site_id,
+        title,
+        detail_url: item.detail_url.trim() || null,
+        raw_code: code,
+        release_date: null,
+        images,
+        details: {
+          duration_minutes: null,
+          duration_text: null,
+          rating: null,
+          makers: [],
+          publishers: [],
+          series: [],
+          directors: [],
+          actors: [],
+          tags: item.tags.map((tag) => ({ kind: 'tag' as const, label: tag, url: null })),
+        },
+        magnet_hint: 'unavailable',
+        parse_status: 'summary',
+        error: null,
+        details_error: null,
+        image_error: null,
+        magnet_error: null,
+        field_sources: {},
+        detail_provider: null,
+        detail_identity_verified: false,
+        description,
+      },
+    ],
+    magnets: [],
+    excluded_torrents: [],
+  }
+}
+
+/** Last-resort detail page body when live enrichment fails but navigation seed remains. */
+export function workFromMetaSeed(
+  kind: ContentType,
+  key: string,
+  seed: MetaDetailSeed,
+): WorkResult | null {
+  const title = (seed.title || key).trim()
+  const code = (seed.code || '').trim() || null
+  const detailUrl = (seed.detail_url || '').trim() || null
+  const sourceId = (seed.source || '').trim()
+  if (!title && !detailUrl) return null
+  const workId = (seed.work_id || '').trim() || metaFallbackWorkId(kind, key)
+  return {
+    work_id: workId,
+    canonical_code: null,
+    code,
+    title: title || key,
+    release_date: null,
+    release_date_conflict: false,
+    actors: [],
+    tags: [],
+    magnet_hint: 'unavailable',
+    cover: null,
+    sources: sourceId || detailUrl
+      ? [
+          {
+            source_id: sourceId || 'unknown',
+            title: title || key,
+            detail_url: detailUrl,
+            raw_code: code,
+            release_date: null,
+            images: [],
+            magnet_hint: 'unavailable',
+            parse_status: 'summary',
+            error: null,
+            description: null,
+          },
+        ]
+      : [],
+    magnets: [],
+    excluded_torrents: [],
+  }
 }
 
 function metaSeedStorageKey(kind: string, key: string): string {

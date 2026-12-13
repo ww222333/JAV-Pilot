@@ -86,6 +86,7 @@ class ManjuCollectRoutes(BaseHandler):
                 site_id=single_param(params, "site_id") or "",
                 content_type=single_param(params, "content_type") or "",
                 content_kind=single_param(params, "content_kind") or "",
+                title=single_param(params, "title") or "",
                 missing_detail=single_param(params, "missing_detail") in {"1", "true", "yes"},
                 limit=int_param(params, "limit", 50),
                 offset=int_param(params, "offset", 0),

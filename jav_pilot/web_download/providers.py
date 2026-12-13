@@ -1086,6 +1086,7 @@ def _capture_manju(
     from ..watching.catalog import detail_url
     from ..watching.manju import (
         capture,
+        page_allowed_hosts,
         page_url_from_download_code,
         parse_search,
         search_url,
@@ -1155,7 +1156,7 @@ def _capture_manju(
         session,
         search_url(provider_id, origin, base_code),
         remaining,
-        allowed_hosts={urlsplit(origin).hostname or ""},
+        allowed_hosts=page_allowed_hosts(origin, source=provider_id),
     )
     if cancel_event is not None and cancel_event.is_set():
         raise WebDownloadProviderError("Capture cancelled", code="interrupted")
