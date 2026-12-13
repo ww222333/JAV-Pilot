@@ -1,6 +1,6 @@
 import '../styles/siteLayout.css'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, ArrowDown, ArrowUp, Braces, Check, ChevronDown, ListOrdered, LockKeyhole, Play, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
+import { Activity, ArrowDown, ArrowUp, Braces, Check, ChevronDown, ListOrdered, LockKeyhole, Play, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
@@ -328,6 +328,7 @@ export function SitesPage() {
   const [diagnosticAttempted, setDiagnosticAttempted] = useState<SiteDiagnosticSite[]>([])
   const [diagnosticRequestErrors, setDiagnosticRequestErrors] = useState<Partial<Record<SiteDiagnosticSite, string>>>({})
   const [siteEditorKeys, setSiteEditorKeys] = useState<string[]>([])
+  const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const editorKeySequence = useRef(0)
   const diagnostics = useQuery({
     queryKey: ['site-diagnostics'],
@@ -544,6 +545,11 @@ export function SitesPage() {
   }
 
   function removeSite(index: number) {
+    setEditingIndex((current) => {
+      if (current === null) return null
+      if (current === index) return null
+      return current > index ? current - 1 : current
+    })
     const site = draft?.sites[index]
     if (isBuiltInWebSite(site) || isBuiltInSubtitleSite(site)) return
     setSaveError('')
@@ -831,7 +837,7 @@ export function SitesPage() {
             save.reset()
           }} />
 
-          <section className="site-list" aria-label={t('站点配置')}>
+          <section className="site-card-grid" aria-label={t('站点配置')}>
             {!draft.sites.length ? <EmptyState title={t('暂无站点')} /> : null}
             {draft.sites.map((site, index) => {
               if (
@@ -841,15 +847,27 @@ export function SitesPage() {
                 return null
               }
               return (
-                <SiteEditor
+                <SiteCard
                   site={site}
-                  onChange={(next) => updateSite(index, next)}
-                  onRemove={() => removeSite(index)}
-                  key={siteEditorKeys[index] ?? `site-editor-fallback-${index}`}
+                  key={siteEditorKeys[index] ?? `site-card-fallback-${index}`}
+                  onOpen={() => setEditingIndex(index)}
+                  onToggleEnabled={(enabled) => updateSite(index, { ...site, enabled })}
                 />
               )
             })}
           </section>
+          {editingIndex !== null && draft.sites[editingIndex] ? (
+            <SiteSettingsModal
+              open
+              site={draft.sites[editingIndex]}
+              onChange={(next) => updateSite(editingIndex, next)}
+              onRemove={() => {
+                removeSite(editingIndex)
+                setEditingIndex(null)
+              }}
+              onClose={() => setEditingIndex(null)}
+            />
+          ) : null}
 
           <details className="advanced-editor">
             <summary>
@@ -1041,7 +1059,139 @@ export function DiagnosticStageBadge({ label, status, result, attempted = false,
   )
 }
 
-function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange: (site: SiteSettings) => void; onRemove: () => void }) {
+function SiteCard({
+  site,
+  onOpen,
+  onToggleEnabled,
+}: {
+  site: SiteSettings
+  onOpen: () => void
+  onToggleEnabled: (enabled: boolean) => void
+}) {
+  const subtitleSource = isBuiltInSubtitleSite(site)
+  const special = isBuiltInWebSite(site) || subtitleSource
+  const host = (() => {
+    try {
+      return new URL(site.base_url).host || site.base_url
+    } catch {
+      return site.base_url || '—'
+    }
+  })()
+  const capabilityLabels = site.capabilities
+    .slice(0, 4)
+    .map((capability) => CAPABILITY_LABELS[capability])
+  const extraCapabilities = Math.max(0, site.capabilities.length - capabilityLabels.length)
+
+  return (
+    <article className={`site-card${site.enabled ? '' : ' is-disabled'}`}>
+      <button type="button" className="site-card-main" onClick={onOpen} aria-label={t('站点设置')}>
+        <div className="site-card-top">
+          <span
+            className={`site-card-status${site.enabled ? ' is-on' : ' is-off'}`}
+            aria-hidden="true"
+          />
+          <strong className="site-card-name">{site.name || site.id}</strong>
+          {special ? (
+            <StatusBadge tone="info">{t('内置')}</StatusBadge>
+          ) : (
+            <StatusBadge>{site.parser_profile}</StatusBadge>
+          )}
+        </div>
+        <p className="site-card-url" title={site.base_url}>{host}</p>
+        <div className="site-card-caps">
+          {capabilityLabels.map((label) => (
+            <span key={label}>{label}</span>
+          ))}
+          {extraCapabilities > 0 ? <span>+{extraCapabilities}</span> : null}
+        </div>
+      </button>
+      <div
+        className="site-card-footer"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <Toggle
+          label={t('启用')}
+          checked={site.enabled}
+          onChange={(event) => onToggleEnabled(event.target.checked)}
+        />
+      </div>
+    </article>
+  )
+}
+
+function SiteSettingsModal({
+  open,
+  site,
+  onChange,
+  onRemove,
+  onClose,
+}: {
+  open: boolean
+  site: SiteSettings
+  onChange: (site: SiteSettings) => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const subtitleSource = isBuiltInSubtitleSite(site)
+  const special = isBuiltInWebSite(site) || subtitleSource
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (open && !dialog.open) dialog.showModal()
+    if (!open && dialog.open) dialog.close()
+  }, [open])
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="site-settings-dialog"
+      aria-labelledby="site-settings-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+    >
+      <header className="site-settings-dialog-header">
+        <div>
+          <h2 id="site-settings-title">{t('站点设置')}</h2>
+          <p>{site.name || site.id}</p>
+        </div>
+        <IconButton label={t('关闭')} onClick={onClose}>
+          <X aria-hidden="true" />
+        </IconButton>
+      </header>
+      <div className="site-settings-dialog-body">
+        <SiteEditorForm site={site} onChange={onChange} />
+      </div>
+      <footer className="site-settings-dialog-footer">
+        <IconButton
+          label={special
+            ? subtitleSource
+              ? t('{name} 是内置字幕来源，不能删除', { name: site.name })
+              : t('{name} 是内置 Web 下载站点，不能删除', { name: site.name })
+            : t('删除站点')}
+          className="danger-icon"
+          onClick={onRemove}
+          disabled={special}
+        >
+          {special ? <LockKeyhole aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+        </IconButton>
+        <Button type="button" onClick={onClose}>{t('完成')}</Button>
+      </footer>
+    </dialog>
+  )
+}
+
+function SiteEditorForm({
+  site,
+  onChange,
+}: {
+  site: SiteSettings
+  onChange: (site: SiteSettings) => void
+}) {
   const subtitleSource = isBuiltInSubtitleSite(site)
   const special = isBuiltInWebSite(site) || subtitleSource
   const supportsMetadataSearch = site.capabilities.includes(METADATA_SEARCH_CAPABILITY)
@@ -1070,33 +1220,15 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
     )
 
   return (
-    <article className={`site-item ${site.enabled ? '' : 'disabled'}`}>
-      <header className="site-item-header">
-        <div>
-          <Toggle label={t('启用')} checked={site.enabled} onChange={(event) => set('enabled', event.target.checked)} />
-          <strong>{site.name || site.id}</strong>
-          {special ? (
-            <>
-              <StatusBadge tone="info">{t('内置站点')}</StatusBadge>
-              <StatusBadge>{t('{count} 项能力', { count: site.capabilities.length })}</StatusBadge>
-            </>
-          ) : <StatusBadge>{site.parser_profile}</StatusBadge>}
-        </div>
-        <IconButton
-          label={special
-            ? subtitleSource
-              ? t('{name} 是内置字幕来源，不能删除', { name: site.name })
-              : t('{name} 是内置 Web 下载站点，不能删除', { name: site.name })
-            : t('删除站点')}
-          className="danger-icon"
-          onClick={onRemove}
-          disabled={special}
-        >
-          {special ? <LockKeyhole aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
-        </IconButton>
-      </header>
-
+    <div className="site-editor-form">
       <div className="site-form-grid">
+        <Field label={t('启用')} className="field-span-full">
+          <Toggle
+            label={t('启用此站点')}
+            checked={site.enabled}
+            onChange={(event) => set('enabled', event.target.checked)}
+          />
+        </Field>
         <Field label={t('站点 ID')}>
           <input value={site.id} onChange={(event) => set('id', event.target.value.toLowerCase())} maxLength={64} disabled={special} />
         </Field>
@@ -1288,7 +1420,7 @@ function SiteEditor({ site, onChange, onRemove }: { site: SiteSettings; onChange
       {supportsMetadataSearch && ruleBased
         ? <ParserRulesEditor site={site} onChange={onChange} />
         : null}
-    </article>
+    </div>
   )
 }
 
