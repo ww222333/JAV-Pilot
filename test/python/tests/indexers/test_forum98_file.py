@@ -598,8 +598,8 @@ def test_verified_forum_cdn_uses_clean_pinned_connection_and_uploads_original_by
     assert site.request.call_args.kwargs["headers"]["Referer"] == thread_url("101")
     assert "cookies" not in transport.call_args_list[1].kwargs
     assert transport.call_args_list[1].kwargs["trust_env"] is False
-    assert transport.call_args_list[1].kwargs["curl_options"][CurlOpt.CONNECT_TO] == [
-        "xia.jhdnsd1.courses:443:93.184.216.34:443"
+    assert transport.call_args_list[1].kwargs["curl_options"][CurlOpt.RESOLVE] == [
+        "xia.jhdnsd1.courses:443:93.184.216.34"
     ]
     assert dns.call_args.kwargs == {"allow_fake_ip": False}
     assert cdn.request.call_args.args == ("GET", url)
@@ -608,6 +608,61 @@ def test_verified_forum_cdn_uses_clean_pinned_connection_and_uploads_original_by
     upload = client._opener.open.call_args.args[0].data
     assert BODY in upload and b'name="torrents"; filename="example.TORRENT"' in upload
     assert b'name="urls"' not in upload
+
+
+def test_real_curl_uses_verified_ip_in_proxy_connect_without_site_credentials(monkeypatch):
+    import time
+
+    # Keep both network hops on the synthetic loopback proxy. It deliberately
+    # terminates the tunnel: the actual CONNECT request is the behavior under test.
+    proxy_gets = []
+    proxy_connects = []
+    cdn_url = "https://cdn.example.test"
+    pinned_address = "127.0.0.2"  # DNS-policy stub only; real private targets are rejected.
+
+    class Proxy(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            proxy_gets.append((self.path, self.headers.get("Cookie"), self.headers.get("Referer")))
+            self.send_response(302)
+            self.send_header("Location", cdn_url + "/test.torrent")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_CONNECT(self):
+            proxy_connects.append((
+                self.path, self.headers.get("Cookie"),
+                self.headers.get("Authorization"), self.headers.get("Referer"),
+            ))
+            self.send_response(502)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+    thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for name in ("no_proxy", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+        origin = "http://forum.example.test"
+        monkeypatch.setattr("jav_pilot.net.attachment_http.resolve_public_addresses",
+                            lambda *_args, **_kwargs: (pinned_address,))
+        with pytest.raises(AttachmentTransportError):
+            fetch_attachment(
+                origin + "/file", origin=origin, referer=origin + "/thread",
+                deadline=time.monotonic() + 5, max_bytes=1024,
+                browser_cookies=[{"name": "fixture_session", "value": "site-only", "path": "/"}],
+                user_agent="Fixture Browser", proxy=f"http://127.0.0.1:{proxy.server_port}",
+                check_gate=lambda _: None, public_download_origin=cdn_url,
+            )
+        assert proxy_gets == [(origin + "/file", "fixture_session=site-only", origin + "/thread")]
+        assert proxy_connects == [(pinned_address + ":443", None, None, None)]
+    finally:
+        proxy.shutdown()
+        proxy.server_close()
+        thread.join(timeout=2)
 
 
 @pytest.mark.parametrize("destination", [

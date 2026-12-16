@@ -132,7 +132,7 @@ def fetch_attachment(
     public_download_origin: str | None = None,
 ) -> AttachmentResponse:
     """Use one normal GET per allowed hop, no automatic retries or added auth."""
-    from curl_cffi import CurlOpt, requests
+    from curl_cffi import CurlOpt, ffi, lib, requests
 
     expected = _attachment_origin(origin)
     if _attachment_origin(url) != expected or _attachment_origin(referer) != expected:
@@ -184,10 +184,19 @@ def fetch_attachment(
                 # Pin the connection destination (including a configured CONNECT proxy)
                 # while TLS still verifies the named CDN host. No cookie jar, auth,
                 # Referer or other original request headers cross the origin boundary.
+                # curl_cffi 0.15 accepts lists for RESOLVE, but passes CONNECT_TO
+                # through to libcurl as a raw curl_slist pointer. The ExitStack
+                # closes the streaming session before freeing its options.
+                connect_to = lib.curl_slist_append(
+                    ffi.NULL, f"{host_port}:{destination}:{target_origin[2]}".encode("ascii"),
+                )
+                if connect_to == ffi.NULL:
+                    raise AttachmentTransportError("network")
+                sessions.callback(lib.curl_slist_free_all, connect_to)
                 session = sessions.enter_context(requests.Session(
                     curl_options={
                         CurlOpt.RESOLVE: [f"{host_port}:{destination}"],
-                        CurlOpt.CONNECT_TO: [f"{host_port}:{destination}:{target_origin[2]}"],
+                        CurlOpt.CONNECT_TO: connect_to,
                     },
                     trust_env=False,
                 ))
