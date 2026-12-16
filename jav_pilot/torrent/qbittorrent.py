@@ -266,6 +266,7 @@ class QbittorrentClient:
             form["category"] = category
         if save_path:
             form["savepath"] = save_path
+            form["autoTMM"] = "false"
         if tags:
             form["tags"] = tags
 
@@ -319,6 +320,7 @@ class QbittorrentClient:
             form_fields["category"] = category
         if save_path:
             form_fields["savepath"] = save_path
+            form_fields["autoTMM"] = "false"
         if tags:
             form_fields["tags"] = tags
         name = str(request.name or "").strip()
