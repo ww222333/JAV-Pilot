@@ -6,10 +6,12 @@ import { StatusBadge } from '../components/ui'
 import { InventoryStatus } from '../components/WorkStatus'
 import { WatchLink } from '../components/WatchActions'
 import { coverImageUrl } from '../lib/api'
+import { externalHttpUrl } from '../lib/format'
 import { workOffersWebActions } from '../lib/sources'
-import type { SiteSettings, WorkMagnet, WorkResult } from '../types'
+import type { SiteSettings, WorkMagnet, WorkResult, WorkSource } from '../types'
 import { sourceName, StableImage, type DownloadState, type MagnetSort, WorkMagnetList, workCover } from './WorkUi'
 import { t } from '../lib/i18n'
+import { siteResultMagnetKey } from './SearchResultsView'
 
 export interface SearchResultCardProps {
   result: WorkResult
@@ -26,6 +28,8 @@ export interface SearchResultCardProps {
   /** Replaces the title text, e.g. with a translated title. */
   titleContent?: ReactNode
   extra?: ReactNode
+  site?: WorkSource | null
+  rowId?: string
 }
 
 function formatFivePointRating(value: number): string {
@@ -45,21 +49,28 @@ export function SearchResultCard({
   actions,
   titleContent,
   extra,
+  site,
+  rowId = result.work_id,
 }: SearchResultCardProps) {
   const code = result.code || result.canonical_code || t('未知番号')
   const cover = workCover(result)
   const coverUrl = cover ? coverImageUrl(cover.sourceId, cover.url) : ''
-  const showWebActions = workOffersWebActions(result, sites)
+  const showWebActions = !site && workOffersWebActions(result, sites)
+  const siteHref = externalHttpUrl(site?.detail_url)
+  const siteNote = site?.error || site?.details_error || site?.image_error
+  const siteRating = site?.details?.rating
+  const siteDuration = site?.details?.duration_text
+    || (site?.details?.duration_minutes ? t('{count} 分钟', { count: site.details.duration_minutes }) : '')
 
   return (
     <article className="result-row">
-      <Link data-focus-return-key={'poster:'+result.work_id} className="result-poster result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>
+      <Link data-focus-return-key={'poster:'+rowId} className="result-poster result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>
         <StableImage src={coverUrl} alt={t('{code} 封面', { code })} referrerPolicy="no-referrer" />
       </Link>
       <header className="result-heading">
         <div>
           <div className="result-code-line">
-            <strong><Link data-focus-return-key={'code:'+result.work_id} className="result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>{code}</Link></strong>
+            <strong><Link data-focus-return-key={'code:'+rowId} className="result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>{code}</Link></strong>
             {result.code && <InventoryStatus code={result.code}/>}
             {result.sources.map((source) => (
               <StatusBadge key={source.source_id}>
@@ -68,7 +79,7 @@ export function SearchResultCard({
               </StatusBadge>
             ))}
           </div>
-          <h3><Link data-focus-return-key={'title:'+result.work_id} className="result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>{titleContent ?? result.title}</Link></h3>
+          <h3><Link data-focus-return-key={'title:'+rowId} className="result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>{titleContent ?? result.title}</Link></h3>
         </div>
         <div className="result-actions">
           {showWebActions && (result.code || result.canonical_code) ? (
@@ -83,9 +94,10 @@ export function SearchResultCard({
             />
           ) : null}
           {actions}
+          {siteHref ? <a className="button button-ghost button-small" href={siteHref} target="_blank" rel="noopener noreferrer">{t('原站详情')}</a> : null}
           <Link
             className="button button-secondary button-small result-detail-link"
-            data-focus-return-key={`work:${result.work_id}`}
+            data-focus-return-key={`work:${rowId}`}
             to={detailHref}
             state={detailState}
           >
@@ -94,7 +106,7 @@ export function SearchResultCard({
           </Link>
         </div>
       </header>
-      <Link data-focus-return-key={'meta:'+result.work_id} className="result-meta result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>
+      <Link data-focus-return-key={'meta:'+rowId} className="result-meta result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>
         <span>{result.release_date || t('日期未知')}</span>
         <span>
           {result.magnets.length
@@ -112,6 +124,10 @@ export function SearchResultCard({
                     : t('磁链状态未知')))}
         </span>
         {rating ? <span>{t('{value} 评分 {fivePointRating} / 5', { value: sourceName(rating.sourceId, sites), fivePointRating: formatFivePointRating(rating.value) })}</span> : null}
+        {siteRating && (siteRating.text || siteRating.value != null) && !rating ? <span>{siteRating.text || siteRating.value}</span> : null}
+        {siteDuration ? <span>{siteDuration}</span> : null}
+        {site?.episode_text ? <span>{site.episode_text}</span> : null}
+        {siteNote ? <span className="meta-warning">{siteNote}</span> : null}
         {result.release_date_conflict ? <span className="meta-warning">{t('日期有差异')}</span> : null}
         {result.actors.slice(0, 3).map((actor) => <span key={actor}>{actor}</span>)}
         {result.actors.length > 3 ? <span>{t('另 {value} 位', { value: result.actors.length - 3 })}</span> : null}
@@ -126,6 +142,8 @@ export function SearchResultCard({
         states={downloadStates}
         sort={magnetSort}
         workCode={result.canonical_code || result.code}
+        rowKey={site ? siteResultMagnetKey : undefined}
+        stateKey={site ? siteResultMagnetKey : undefined}
         onDownload={onDownload}
         onOpenDownloads={onOpenDownloads}
       />

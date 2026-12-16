@@ -177,6 +177,29 @@
   gap: 8px;
 }
 
+.result-view-heading,
+.result-view-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.result-view-heading {
+  margin-bottom: 4px;
+}
+
+.result-view-switch {
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.result-view-switch button {
+  white-space: nowrap;
+}
+
 /* Title, counts and the per-source line share one row on wide screens and
    wrap on narrow ones instead of squeezing the heading. */
 .results-section > .section-toolbar > div:first-child {

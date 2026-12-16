@@ -2385,6 +2385,11 @@ const messages: Record<string, string> = {
   "下载确认": "Confirmación de descarga",
   "确认下载": "Confirmar descarga",
   "采集库": "Biblioteca local",
+  "搜索结果视图": "Vista de resultados",
+  "聚合": "Combinados",
+  "按站点": "Por sitio",
+  "原站详情": "Sitio original",
+  "本站未提供标题": "Este sitio no ofrece título",
 }
 
 export default messages

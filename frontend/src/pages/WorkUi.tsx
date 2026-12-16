@@ -459,6 +459,8 @@ export function WorkMagnetList({
   sort,
   workCode,
   onPtListingResolved,
+  rowKey = downloadRowKey,
+  stateKey,
 }: {
   magnets: WorkMagnet[]
   excludedTorrents?: readonly ExcludedTorrent[]
@@ -475,6 +477,8 @@ export function WorkMagnetList({
   workCode?: string | null
   /** Called when a retry recovers a downloadable magnet. */
   onPtListingResolved?: (magnet: WorkMagnet, listing: ExcludedTorrent) => void
+  rowKey?: (magnet: WorkMagnet) => string
+  stateKey?: (magnet: WorkMagnet) => string
 }) {
   const toast = useToast()
   const [expanded, setExpanded] = useState(false)
@@ -506,13 +510,14 @@ export function WorkMagnetList({
   }, [excludedTorrents, reasonOverrides, resolvedMagnets])
 
   const displayMagnets = useMemo(() => {
-    const byHash = new Map<string, WorkMagnet>()
-    for (const magnet of magnets) byHash.set(downloadRowKey(magnet), magnet)
+    const rows = new Map<string, WorkMagnet>()
+    for (const magnet of magnets) rows.set(rowKey(magnet), magnet)
     for (const magnet of Object.values(resolvedMagnets)) {
-      if (!byHash.has(downloadRowKey(magnet))) byHash.set(downloadRowKey(magnet), magnet)
+      const key = rowKey(magnet)
+      if (!rows.has(key)) rows.set(key, magnet)
     }
-    return [...byHash.values()]
-  }, [magnets, resolvedMagnets])
+    return [...rows.values()]
+  }, [magnets, resolvedMagnets, rowKey])
 
   const ordered = useMemo(
     () => sortWorkMagnets(displayMagnets, magnetSort, sites),
@@ -576,7 +581,7 @@ export function WorkMagnetList({
       {visible.map((magnet) => {
         const action = canonicalMagnetAction(magnet)
         const primary = action.primary
-        const state = states[magnet.info_hash]
+        const state = states[stateKey ? stateKey(magnet) : magnet.info_hash]
         const badges = Array.from(new Set(magnet.source_refs.flatMap((source) => source.badges)))
         const sourceIds = Array.from(new Set(magnet.source_refs.map((source) => source.source_id)))
         const probe = probeItems?.[magnet.info_hash]
@@ -587,7 +592,7 @@ export function WorkMagnetList({
         const copyUri = forumFile ? primary?.posted_magnet : (privateListing ? '' : action.uri)
         const downloadLabel = privateListing && !forumFile ? tc('按钮', 'PT 下载') : tc('按钮', 'BT 下载')
         return (
-          <div className="work-magnet-row" key={downloadRowKey(magnet)}>
+          <div className="work-magnet-row" key={rowKey(magnet)}>
             <div className="work-magnet-main">
               <strong title={magnet.display_name || primary?.display_name || magnet.info_hash}>
                 {magnet.display_name || primary?.display_name || magnet.info_hash}

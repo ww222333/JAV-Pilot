@@ -1,0 +1,137 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '../../frontend/src/components/ToastProvider'
+import { coverImageUrl } from '../../frontend/src/lib/api'
+import { SearchResultCard } from '../../frontend/src/pages/SearchResultCard'
+import { searchResultRows, SearchResultViewToggle, useSearchResultView } from '../../frontend/src/pages/SearchResultsView'
+import type { MagnetSourceRef, WorkMagnet, WorkResult, WorkSource } from '../../frontend/src/types'
+
+vi.mock('../../frontend/src/components/WorkStatus', () => ({ InventoryStatus: () => null }))
+
+const hash = '1'.repeat(40)
+const alphaCover = 'https://alpha.example/cover.jpg'
+const betaCover = 'https://beta.example/poster.jpg'
+function source(id: string, title: string, image?: string): WorkSource {
+  return {
+    source_id: id, title, raw_code: 'ABC-123', detail_url: 'https://' + id + '.example/thread',
+    release_date: id === 'alpha' ? '2020-01-02' : id === 'beta' ? '2021-03-04' : null,
+    images: image ? [{ kind: 'cover', url: image, thumbnail_url: null, height: null, width: null }] : [],
+    parse_status: 'resolved', error: null,
+    details: {
+      duration_minutes: null, duration_text: null, rating: null,
+      makers: [], publishers: [], series: [], directors: [],
+      actors: id === 'alpha' ? [{ kind: 'actor', label: 'Alpha performer', url: null }] : [],
+      tags: id === 'alpha' ? [{ kind: 'tag', label: 'Alpha tag', url: null }] : [],
+    },
+  }
+}
+function ref(sourceId: string, id: string): MagnetSourceRef {
+  const uri = 'magnet:?xt=urn:btih:' + hash + '&x.ptlisting=' + id
+  return {
+    source_id: sourceId, uri, display_name: 'Same torrent title', trackers: ['https://' + sourceId + '.example/announce'],
+    badges: [], reported_size_text: sourceId === 'alpha' ? '7.13 GB' : '8.12 GB',
+    reported_size_bytes: null,
+  }
+}
+const listingA = ref('alpha', '001')
+const listingB = ref('alpha', '002')
+const listingC = ref('beta', '001')
+const work: WorkResult = {
+  work_id: 'code:ABC-123', canonical_code: 'ABC-123', code: 'ABC-123',
+  title: 'Merged title', release_date: '2022-12-31', release_date_conflict: true,
+  actors: ['Merged performer'], tags: ['Merged tag'],
+  sources: [
+    source('alpha', 'Alpha title', alphaCover), source('beta', 'Beta title', betaCover),
+    { ...source('gamma', 'Gamma no image'), magnet_error: 'Torznab HTTP 404' },
+  ],
+  cover: { source_id: 'alpha', kind: 'cover', url: alphaCover, thumbnail_url: null, height: null, width: null },
+  magnets: [
+    { info_hash: hash, size_bytes: null, display_name: 'Same torrent title', source_refs: [listingA, listingC] },
+    { info_hash: hash, size_bytes: null, display_name: 'Same torrent title', source_refs: [listingB] },
+  ],
+  excluded_torrents: [{ source_id: 'gamma', title: 'No torrent', reason: 'Torznab HTTP 404', listing_id: 'gone' }],
+}
+const onDownload = vi.fn<(m: WorkMagnet) => void>()
+
+function Screen() {
+  const [view, setView] = useSearchResultView()
+  return (
+    <MemoryRouter>
+      <ToastProvider>
+        <SearchResultViewToggle value={view} onChange={setView} />
+        {searchResultRows([work], view).map(({ key, result, site }) => (
+          <SearchResultCard
+            key={key} rowId={key} result={result} site={site}
+            sites={[]} detailHref="/details" detailState={{}} rating={null}
+            downloadStates={{}} onDownload={onDownload} onOpenDownloads={() => {}}
+          />
+        ))}
+      </ToastProvider>
+    </MemoryRouter>
+  )
+}
+function pick(site: boolean) {
+  const controls = screen.getByRole('group', { name: /Search result view|搜索结果视图/ })
+  fireEvent.click(within(controls).getByRole('button', { name: site ? /By site|按站点/ : /^Merged$|^聚合$/ }))
+}
+function card(title: string): HTMLElement {
+  return screen.getByRole('heading', { name: title }).closest('article')!
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  onDownload.mockClear()
+})
+afterEach(cleanup)
+
+describe('search result view', () => {
+  it('switches between one aggregated work and distinct source cards without borrowing images or metadata', () => {
+    render(<Screen />)
+    expect(card('Merged title')).not.toBeNull()
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    pick(true)
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+    const alpha = card('Alpha title')
+    const beta = card('Beta title')
+    const gamma = card('Gamma no image')
+    expect(within(alpha).getByRole('img').getAttribute('src')).toBe(coverImageUrl('alpha', alphaCover))
+    expect(within(beta).getByRole('img').getAttribute('src')).toBe(coverImageUrl('beta', betaCover))
+    expect(gamma.querySelector('img')).toBeNull()
+    expect(within(gamma).getByRole('img').className).toContain('stable-image-placeholder')
+    expect(within(alpha).getByText('2020-01-02')).toBeTruthy()
+    expect(within(alpha).getByText('Alpha performer')).toBeTruthy()
+    expect(within(alpha).getByText('Alpha tag')).toBeTruthy()
+    expect(within(beta).getByText('2021-03-04')).toBeTruthy()
+    expect(within(beta).queryByText('Alpha performer')).toBeNull()
+    expect(within(gamma).queryByText('2022-12-31')).toBeNull()
+    expect(within(beta).getByRole('link', { name: /Original site|原站详情/ }).getAttribute('href')).toBe('https://beta.example/thread')
+    expect(within(alpha).queryByText('Torznab HTTP 404')).toBeNull()
+    expect(within(gamma).queryByRole('button', { name: /PT Download|PT 下载/i })).toBeNull()
+    pick(false)
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(within(card('Merged title')).getByText('Merged performer')).toBeTruthy()
+  })
+
+  it('keeps equal-hash PT listings separate within the chosen site and never downloads a sibling site’s torrent', () => {
+    render(<Screen />)
+    pick(true)
+    const buttonsA = within(card('Alpha title')).getAllByRole('button', { name: /PT Download|PT 下载/i })
+    const buttonsB = within(card('Beta title')).getAllByRole('button', { name: /PT Download|PT 下载/i })
+    expect(buttonsA).toHaveLength(2)
+    expect(buttonsB).toHaveLength(1)
+    fireEvent.click(buttonsA[0])
+    fireEvent.click(buttonsA[1])
+    fireEvent.click(buttonsB[0])
+    expect(onDownload.mock.calls.map(([magnet]) => magnet.source_refs)).toEqual([[listingA], [listingB], [listingC]])
+  })
+
+  it('restores the selected view on the next visit', () => {
+    const page = render(<Screen />)
+    pick(true)
+    page.unmount()
+    render(<Screen />)
+    expect(card('Alpha title')).not.toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Merged title' })).toBeNull()
+  })
+})

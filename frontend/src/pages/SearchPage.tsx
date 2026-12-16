@@ -46,6 +46,7 @@ import {
 import type { DetailPrefetchBatch, SearchKind, SearchMatch, SearchSort, SiteFilter, SiteSettings, WorkMagnet, WorkResult } from '../types'
 import { QuickWebDownload } from './QuickWebDownload'
 import { SearchResultCard } from './SearchResultCard'
+import { searchResultRows, SearchResultViewToggle, siteResultMagnetKey, useSearchResultView } from './SearchResultsView'
 import { SearchSourceSummary, summarizeSources } from './SearchSourceSummary'
 import '../styles/search.css'
 import {
@@ -413,12 +414,14 @@ export function SearchPage() {
   const [resultKeyword, setResultKeyword] = useState(initialParams.get('result_q')?.trim() ?? '')
   const [minimumRating, setMinimumRating] = useState(initialParams.get('min_rating')?.trim() ?? '')
   const [continuationLimit, setContinuationLimit] = useState(200)
+  const [resultView, changeResultView] = useSearchResultView()
   const [resultSort, setResultSort] = useState<ResultSort>(() => routeResultSort(initialParams))
   const [magnetSort, setMagnetSort] = useState<MagnetSort>(() => loadMagnetSort())
   const { libraryId, setLibraryId, contentType, setContentType, primaryId, targetReady } = useDownloadTarget()
   const [pendingDownload, setPendingDownload] = useState<{
     result: WorkResult
     magnet: WorkMagnet
+    stateKey: string
   } | null>(null)
   const [confirmingDownload, setConfirmingDownload] = useState(false)
   const [match, setMatch] = useState<SearchMatch>(() => (
@@ -624,11 +627,12 @@ export function SearchPage() {
   const pageCount = Math.max(1, Math.ceil(sortedResults.length / pageSize))
   const page = Math.min(requestedPage, pageCount)
   const visibleResults = sortedResults.slice((page - 1) * pageSize, page * pageSize)
+  const visibleRows = searchResultRows(visibleResults, resultView)
   const titleTranslations = useTranslations(
-    visibleResults.map((result) => result.title),
+    visibleRows.map(({ result }) => result.title),
     translation.preferences.enabled,
   )
-  const aiTitles = useAiTranslations(visibleResults.map((result) => result.title))
+  const aiTitles = useAiTranslations(visibleRows.map(({ result }) => result.title))
 
   function remember(update: Partial<SearchFormPreferences>) {
     formTouchedRef.current = true
@@ -772,13 +776,13 @@ export function SearchPage() {
     sessions.continueSession(sessionKey, session.progress.resultLimit)
   }
 
-  function requestDownload(result: WorkResult, magnet: WorkMagnet) {
-    setPendingDownload({ result, magnet })
+  function requestDownload(result: WorkResult, magnet: WorkMagnet, siteScoped = false) {
+    setPendingDownload({ result, magnet, stateKey: siteScoped ? siteResultMagnetKey(magnet) : magnet.info_hash })
   }
 
   async function confirmPendingDownload() {
     if (!pendingDownload || confirmingDownload) return
-    const { result, magnet } = pendingDownload
+    const { result, magnet, stateKey } = pendingDownload
     if (!targetReady) return
     const effectiveLibraryId = libraryId || (contentType ? '' : primaryId)
     const request = magnetDownloadRequest(result, magnet, effectiveLibraryId, libraryId ? '' : contentType)
@@ -787,15 +791,15 @@ export function SearchPage() {
       return
     }
     setConfirmingDownload(true)
-    setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'adding' }))
+    setDownloadStates((current) => ({ ...current, [stateKey]: 'adding' }))
     try {
       const added = await api.addDownload(request)
-      setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'added' }))
+      setDownloadStates((current) => ({ ...current, [stateKey]: 'added' }))
       const message = magnetDownloadAddedMessage(added, result)
       toast.push(message.text, message.tone)
       setPendingDownload(null)
     } catch (error) {
-      setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'error' }))
+      setDownloadStates((current) => ({ ...current, [stateKey]: 'error' }))
       toast.push((error as Error).message, 'error')
     } finally {
       setConfirmingDownload(false)
@@ -1394,7 +1398,10 @@ export function SearchPage() {
           <section className="results-section">
             <div className="section-toolbar" ref={resultStartRef}>
               <div>
-                <h2>{t('聚合作品')}</h2>
+                <div className="result-view-heading">
+                  <h2>{resultView === 'site' ? t('按站点') : t('聚合作品')}</h2>
+                  {results.length ? <SearchResultViewToggle value={resultView} onChange={changeResultView} /> : null}
+                </div>
                 <span aria-live="polite">
                   {results.length
                     ? t('{count} / {count2} 部，第 {page} / {pageCount} 页{value}', { count: filteredResults.length, count2: results.length, page, pageCount, value: elapsed ? t('，{elapsed} ms', { elapsed }) : '' })
@@ -1549,16 +1556,22 @@ export function SearchPage() {
             {status === 'searching' && !results.length ? <SkeletonRows count={5} /> : null}
             {!busy && !results.length ? <EmptyState title={emptyStateTitle} description={emptyStateDescription} /> : null}
             {!busy && results.length && !filteredResults.length ? <EmptyState title={t('没有符合筛选条件的作品')} description={t('调整关键词或最低评分即可恢复当前搜索结果')} /> : null}
-            {visibleResults.length ? (
+            {visibleRows.length ? (
               <div className="result-list">
-                {visibleResults.map((result) => {
+                {visibleRows.map(({ key, result, site }) => {
                   const detailTarget = buildDetailTarget(result, detailTargetContext)
+                  const detailHref = site
+                    ? detailTarget.href + '?' + new URLSearchParams({ source: site.source_id }).toString()
+                    : detailTarget.href
+                  const metaSeed = site ? { ...detailTarget.seed, source: site.source_id } : detailTarget.seed
                   const webCode = result.canonical_code || result.code || ''
                   const translatedTitle = translation.preferences.enabled ? titleTranslations.translate(result.title) : null
                   const aiTitle = aiTitles.translate(result.title)
                   return (
                     <SearchResultCard
-                      key={result.work_id}
+                      key={key}
+                      rowId={key}
+                      site={site}
                       titleContent={translatedTitle || aiTitle ? (
                         <>
                           {translatedTitle || result.title}
@@ -1566,15 +1579,15 @@ export function SearchPage() {
                           <AiTranslationLine text={aiTitle} />
                         </>
                       ) : undefined}
-                      actions={webCode && webDownloadConfigured && workOffersWebActions(result, sites) ? <QuickWebDownload code={webCode} disabled={!webDownloadReady} /> : null}
+                      actions={!site && webCode && webDownloadConfigured && workOffersWebActions(result, sites) ? <QuickWebDownload code={webCode} disabled={!webDownloadReady} /> : null}
                       result={result}
                       sites={sites}
-                      detailHref={detailTarget.href}
-                      detailState={{ work: result, metaSeed: detailTarget.seed, returnTo: detailTarget.returnTo, fromSearch: true }}
+                      detailHref={detailHref}
+                      detailState={{ work: result, metaSeed, returnTo: detailTarget.returnTo, fromSearch: true }}
                       rating={fivePointRating(result, javDbSourceIds)}
                       downloadStates={downloadStates}
                       magnetSort={magnetSort}
-                      onDownload={(magnet) => requestDownload(result, magnet)}
+                      onDownload={(magnet) => requestDownload(result, magnet, Boolean(site))}
                       onOpenDownloads={() => navigate('/downloads')}
                     />
                   )
