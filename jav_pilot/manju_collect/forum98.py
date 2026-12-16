@@ -6,7 +6,7 @@ import unicodedata
 from collections import Counter
 from decimal import Decimal
 from dataclasses import dataclass
-from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+from urllib.parse import SplitResult, parse_qs, urlencode, urljoin, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 
@@ -18,8 +18,103 @@ TYPES = {"cn-original": "domestic", "asia-uncensored": "jav"}
 IMAGE_HOST = "tu.jhdnsd1.courses"
 
 
+_FORUM_PATH = re.compile(r"/forum-([1-9][0-9]{0,8})-([1-9][0-9]{0,8})[.]html")
+_THREAD_PATH = re.compile(r"/thread-([1-9][0-9]{0,15})-[0-9]{1,9}-[0-9]{1,9}[.]html")
+_BOARD_ID = re.compile(r"[1-9][0-9]{0,8}")
+_THREAD_ID = re.compile(r"[1-9][0-9]{0,15}")
+_CHANNELS = {fid: channel for channel, fid in BOARDS.items()}
+
+
+def _split_link(href: str) -> SplitResult | None:
+    if not isinstance(href, str) or not href or len(href) > 4096 or re.search(r"[\\\x00-\x1f\x7f]", href):
+        return None
+    try:
+        return urlsplit(urljoin(ORIGIN, href))
+    except ValueError:
+        return None
+
+
+def _same_site(link: SplitResult) -> bool:
+    try:
+        return (
+            link.scheme == "https" and link.hostname == urlsplit(ORIGIN).hostname
+            and link.port in {None, 443} and link.username is None and link.password is None
+        )
+    except ValueError:
+        return False
+
+
+def _query(link: SplitResult) -> dict[str, list[str]]:
+    try:
+        return parse_qs(link.query, keep_blank_values=True, max_num_fields=32)
+    except ValueError:
+        return {}
+
+
+def _board_link(link: SplitResult) -> tuple[int, int] | None:
+    if not _same_site(link):
+        return None
+    pretty = _FORUM_PATH.fullmatch(link.path)
+    if pretty:
+        return int(pretty[1]), int(pretty[2])
+    if link.path != "/forum.php":
+        return None
+    query = _query(link)
+    fids, pages = query.get("fid", []), query.get("page", ["1"])
+    if query.get("mod") == ["forumdisplay"] and len(fids) == len(pages) == 1:
+        if _BOARD_ID.fullmatch(fids[0]) and _BOARD_ID.fullmatch(pages[0]):
+            return int(fids[0]), int(pages[0])
+    return None
+
+
+def forum_thread_id(href: str) -> str | None:
+    link = _split_link(href)
+    if not link or not _same_site(link):
+        return None
+    pretty = _THREAD_PATH.fullmatch(link.path)
+    if pretty:
+        return pretty[1]
+    if link.path == "/forum.php":
+        query = _query(link)
+        tids = query.get("tid", [])
+        if query.get("mod") == ["viewthread"] and len(tids) == 1 and _THREAD_ID.fullmatch(tids[0]):
+            return tids[0]
+    return None
+
+
+def search_board_channel(hrefs: list[str]) -> str | None:
+    """Use the leaf board link, including a recognizable but invalid or foreign one."""
+    for href in reversed(hrefs):
+        link = _split_link(href)
+        if not link:
+            continue
+        board_like = link.path.startswith("/forum-") or (
+            link.path == "/forum.php" and "forumdisplay" in _query(link).get("mod", [])
+        )
+        if board_like:
+            board = _board_link(link)
+            return _CHANNELS.get(board[0]) if board else None
+    return None
+
+
+def _thread_board(soup: BeautifulSoup) -> str | None:
+    nav = soup.select_one("#pt .z") or soup.select_one("#pt")
+    if not nav:
+        return None
+    for anchor in reversed(nav.select("a[href]")):
+        href = anchor["href"]
+        if href.strip() in {"", "#"} or forum_thread_id(href):
+            continue
+        # The crumb immediately before the thread must name the board.
+        # Don't accept a supported parent above an unknown or unsupported leaf.
+        link = _split_link(href)
+        board = _board_link(link) if link else None
+        return _CHANNELS.get(board[0]) if board else None
+    return None
+
+
 def thread_url(tid: str) -> str:
-    if not re.fullmatch("[0-9]+", tid):
+    if not _THREAD_ID.fullmatch(tid):
         raise ValueError("98堂帖子编号无效")
     return f"{ORIGIN}/thread-{tid}-1-1.html"
 
@@ -34,7 +129,7 @@ def parse_list(html: str, channel: str) -> dict:
     for row in soup.select('tbody[id^="normalthread_"]'):
         tid = row["id"].removeprefix("normalthread_")
         link = row.select_one("a.xst[href]")
-        if not link or not tid.isdecimal():
+        if not link or forum_thread_id(link["href"]) != tid:
             continue
         title = link.get_text(" ", strip=True)
         if not title:
@@ -49,9 +144,9 @@ def parse_list(html: str, channel: str) -> dict:
     if not items and not soup.select_one("#threadlist"):
         raise ValueError("98堂列表无法读取，请检查站点访问验证或登录状态")
     next_link = soup.select_one(".pg a.nxt[href]")
-    next_path = urlsplit(urljoin(ORIGIN, next_link["href"])).path if next_link else ""
-    match = re.fullmatch(rf"/forum-{fid}-([0-9]+)[.]html", next_path)
-    return {"items": items, "next_page": int(match[1]) if match else None}
+    target = _split_link(next_link["href"]) if next_link else None
+    board_page = _board_link(target) if target else None
+    return {"items": items, "next_page": board_page[1] if board_page and board_page[0] == fid else None}
 
 
 def extract_magnets(text: str) -> list[str]:
@@ -74,10 +169,8 @@ def torrent_attachments(html: str) -> tuple[TorrentAttachment, ...]:
     post = soup.select_one('td[id^="postmessage_"]')
     if not post or not soup.select_one("#thread_subject"):
         raise ValueError("98堂无法读取首帖，请检查登录状态和访问权限")
-    boards = [m[1] for a in soup.select("#pt a[href]")
-              if (m := re.search(r"/?forum-([0-9]+)-[0-9]+[.]html$", a["href"]))]
-    if boards and boards[-1] not in {str(fid) for fid in BOARDS.values()}:
-        raise ValueError("98堂帖子已移到不支持的版块")
+    if _thread_board(soup) is None:
+        raise ValueError("无法确认98堂帖子在已支持的版块")
     return _post_attachments(post)
 
 
@@ -212,17 +305,16 @@ def _post_magnets(post: Tag) -> tuple[str, list[str]]:
     return body, extract_magnets("\n".join([*links, body]))
 
 
-def parse_detail(html: str, channel: str) -> dict:
+def parse_detail(html: str, channel: str | None = None) -> dict:
     soup = BeautifulSoup(html, "html.parser")
     title = soup.select_one("#thread_subject")
     post = soup.select_one('td[id^="postmessage_"]')
     if not title or not post:
         raise ValueError("98堂无法读取首帖，请检查帖子权限或访问验证")
-    boards = [
-        match[1] for a in soup.select("#pt a[href]")
-        if (match := re.search(r"/?forum-([0-9]+)-[0-9]+[.]html$", a["href"]))
-    ]
-    if boards and boards[-1] != str(BOARDS[channel]):
+    actual_channel = _thread_board(soup)
+    if actual_channel is None:
+        raise ValueError("无法确认98堂帖子在已支持的版块")
+    if channel is not None and actual_channel != channel:
         raise ValueError("98堂帖子已移动到其他版块")
     body, magnets = _post_magnets(post)
     images = []

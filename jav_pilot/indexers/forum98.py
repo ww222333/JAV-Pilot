@@ -15,7 +15,10 @@ from bs4 import BeautifulSoup
 from ..core.search_diagnostics import search_event
 from ..core.catalog_code import title_catalog_code
 from ..core.models import MagnetInfo, SearchBounds, SearchResult, TorrentVideoPreview
-from ..manju_collect.forum98 import BOARDS, ORIGIN, TYPES, attachment_for_hash, parse_detail, safe_attachment_label, thread_url
+from ..manju_collect.forum98 import (
+    ORIGIN, TYPES, attachment_for_hash, forum_thread_id, parse_detail,
+    safe_attachment_label, search_board_channel, thread_url,
+)
 from ..manju_collect.store import manju_collect_store
 from ..net.attachment_http import AttachmentTransportError, fetch_attachment
 from ..net.browser_fetcher import BrowserFetchError, BrowserInteractionRequired, BrowserPageFetcher
@@ -26,6 +29,7 @@ from .torznab import TorznabError, inspect_torrent_video
 
 
 _MAX_TORRENT_BYTES = 4 * 1024 * 1024
+_ATTACHMENT_CDN = "https://xia.jhdnsd1.courses"
 _VIDEO_CACHE_LIMIT = 256
 _VIDEO_CACHE: OrderedDict[str, TorrentVideoPreview] = OrderedDict()
 _VIDEO_CACHE_LOCK = Lock()
@@ -86,19 +90,16 @@ def _attachment_error(body: bytes, *, status: int = 200, final_url: str = "") ->
 
 def parse_hits(html: str) -> list[dict]:
     soup = BeautifulSoup(html, "html.parser")
-    channels = {f"/forum-{fid}-1.html": key for key, fid in BOARDS.items()}
     hits = []
     for row in soup.select("li.pbw[id]"):
         tid = row["id"]
         link = row.select_one("h3 a[href]")
-        if not tid.isdecimal() or not link:
+        if not link or forum_thread_id(link["href"]) != tid:
             continue
-        for board in row.select('a[href*="forum-"]'):
-            channel = channels.get(urlsplit(urljoin(ORIGIN, board["href"])).path)
-            if channel:
-                hits.append({"external_id": tid, "title": link.get_text(strip=True),
-                             "content_kind": channel, "magnets": []})
-                break
+        channel = search_board_channel([board["href"] for board in row.select("a[href]")])
+        if channel:
+            hits.append({"external_id": tid, "title": link.get_text(strip=True),
+                         "content_kind": channel, "magnets": []})
     if not hits and not soup.select_one(".slst, #threadlist, .sttl"):
         raise BrowserFetchError("98堂搜索暂不可用，请检查访问验证或搜索频率")
     return hits
@@ -148,11 +149,22 @@ class ForumBrowser(BrowserPageFetcher):
                 max_bytes=_MAX_TORRENT_BYTES,
                 deadline=time.monotonic() + self._remaining_ms() / 1000,
                 check_gate=check_gate,
+                public_download_origin=_ATTACHMENT_CDN if (self._session_origin or ORIGIN) == ORIGIN else None,
             )
         except AttachmentTransportError as exc:
+            if exc.kind == "cross_origin" and exc.hostname:
+                if exc.changed == "scheme":
+                    protocol = "HTTP" if exc.scheme == "http" else "HTTPS"
+                    detail = f"目标仍是 {exc.hostname}，但协议变成了 {protocol}"
+                elif exc.changed == "port":
+                    detail = f"目标仍是 {exc.hostname}，但端口不同"
+                else:
+                    detail = f"目标域名变成了 {exc.hostname}"
+                raise Forum98AttachmentError(f"98堂附件跳转被拦截（{detail}），未提交给 qBittorrent") from None
             messages = {
                 "cross_origin": "98堂附件链接跳到了非本站域名，Pilot 已停止",
-                "redirect": "98堂附件返回了无效或循环的重定向",
+                "redirect": "98堂附件重定向循环或次数过多",
+                "malformed_redirect": "98堂附件返回了格式异常的重定向地址，未提交给 qBittorrent",
                 "dns": "Pilot 无法解析 98堂附件服务器的公网地址",
                 "proxy": "Pilot 无法通过配置的代理连接 98堂附件服务器",
                 "tls": "Pilot 无法验证 98堂附件服务器的 HTTPS 连接",
@@ -290,21 +302,18 @@ def result_for(row: dict, *, from_collection: bool = False) -> SearchResult:
 
 
 def resolve(browser, result: SearchResult) -> SearchResult:
+    tid = forum_thread_id(result.url or "")
+    if not tid:
+        raise ValueError("98堂帖子链接不属于本站")
     identity = result.code or result.title
     search_event("98tang", identity, "thread_started", "开始读取帖子首帖")
     try:
-        html = browser.fetch(result.url)
+        html = browser.fetch(thread_url(tid))
     except Exception as exc:
         search_event("98tang", identity, "thread_failed", "帖子详情无法访问", error=exc)
         raise
     search_event("98tang", identity, "thread_received", "帖子详情已读取，开始解析正文和磁链")
-    board = BeautifulSoup(html, "html.parser").select_one('#pt a[href*="forum-"]')
-    path = urlsplit(urljoin(ORIGIN, board["href"])).path if board else ""
-    channel = next((key for key, fid in BOARDS.items() if path == f"/forum-{fid}-1.html"), None)
-    if not channel:
-        raise ValueError("帖子不属于已支持的版块")
-    detail = parse_detail(html, channel)
-    tid = urlsplit(result.url).path.split("-")[1]
+    detail = parse_detail(html)
     magnets = _file_handles(tid, detail["magnets"], detail.get("forum_torrent_meta"))
     search_event("98tang", identity, "thread_magnets",
                  f"首帖解析完成，磁链 {len(magnets)} 条，图片 {len(detail['images'])} 张",
@@ -324,7 +333,7 @@ class Forum98Indexer(Indexer):
     source_id = "98tang"
 
     def detail_url_allowed(self, url: str) -> bool:
-        return bool(re.fullmatch(re.escape(ORIGIN) + r"/thread-[0-9]+-1-1[.]html", url))
+        return url.lower().startswith("https://") and forum_thread_id(url) is not None
 
     def search(self, query: str, bounds: SearchBounds) -> tuple[SearchResult, ...]:
         bounds = bounds.normalized()

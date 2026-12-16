@@ -1,6 +1,7 @@
 """Offline Discuz -> search -> real multipart encoder; no real HTTP or torrent jobs."""
 
 import hashlib
+import html
 import http.server
 import threading
 from collections import OrderedDict
@@ -12,12 +13,15 @@ import pytest
 from jav_pilot.api.services.torrents import submit_qb_download
 from jav_pilot.config.app_config import QbittorrentConfig
 from jav_pilot.core.models import SearchBounds
-from jav_pilot.indexers.forum98 import Forum98AttachmentError, ForumBrowser, resolve, result_for
+from jav_pilot.indexers.forum98 import Forum98AttachmentError, Forum98Indexer, ForumBrowser, parse_hits, resolve, result_for
 from jav_pilot.indexers.torznab import TorznabError, inspect_torrent_video, parse_torrent, torrent_v1_infohash
 from jav_pilot.library import cloud_download
-from jav_pilot.manju_collect.forum98 import ORIGIN, parse_detail, thread_url, torrent_attachments
+from jav_pilot.manju_collect.forum98 import ORIGIN, parse_detail, parse_list, thread_url, torrent_attachments
 from jav_pilot.manju_collect.store import ManjuCollectStore
-from jav_pilot.net.attachment_http import AttachmentResponse, AttachmentTransportError, fetch_attachment
+from jav_pilot.net.attachment_http import (
+    AttachmentResponse, AttachmentTransportError, _attachment_origin, _redirect_origin_error,
+    fetch_attachment,
+)
 from jav_pilot.net.browser_fetcher import BrowserInteractionRequired
 from jav_pilot.search.detail_prefetch import _magnet_group
 from jav_pilot.search.engine import aggregate_results
@@ -189,6 +193,79 @@ def test_qb_preserves_attachment_filename_and_verified_preview_is_cached_by_hash
     (after,) = result_for({**ROW, "magnets": [magnet]}, from_collection=True).magnets
     assert after.torrent_video.to_dict() == result["torrent_video"]
     assert result_for(ROW).magnets[0].torrent_video is None  # A different hash cannot borrow it.
+
+
+@pytest.mark.parametrize("board,channel", [
+    ("forum-36-4.html", "asia-uncensored"),
+    ("/forum-2-19.html", "cn-original"),
+    ("/forum.php?mod=forumdisplay&fid=36&page=8", "asia-uncensored"),
+    (ORIGIN + ":443/forum.php?fid=2&mod=forumdisplay", "cn-original"),
+])
+def test_search_and_collection_choose_leaf_board_independent_of_page(board, channel):
+    crumb = (
+        '<div id="pt"><div class="z"><a href="/">Home</a><a href="/forum-19-1.html">Parent</a>'
+        + '<a href="' + html.escape(board) + '">Board</a>'
+        + '<a href="/forum.php?mod=viewthread&amp;tid=101">Thread</a></div>'
+        + '<a href="/other">Not part of the trail</a></div>'
+    )
+    page = HTML.replace('<div id="pt"><a href="/forum-2-1.html">Board</a></div>', crumb)
+    assert parse_detail(page, channel)["magnets"] == [MAGNET]
+    assert torrent_attachments(page)
+    browser = Mock()
+    browser.fetch.return_value = page
+    live = resolve(browser, result_for({**ROW, "magnets": []}))
+    assert live.magnets[0].uri == REQUEST.magnet
+    browser.fetch.assert_called_once_with(thread_url("101"))
+
+
+@pytest.mark.parametrize("bad_leaf", [
+    '/forum-91-3.html', '/unknown-section',
+    'https://other.example/forum-36-4.html',
+    ORIGIN.replace("https:", "http:") + '/forum-36-4.html',
+    ORIGIN + ':9443/forum-36-4.html',
+    '/forum.php?mod=forumdisplay&fid=36&fid=2',
+])
+def test_supported_parent_never_overrides_a_bad_leaf(bad_leaf):
+    page = HTML.replace(
+        '<a href="/forum-2-1.html">Board</a>',
+        '<a href="/forum-2-1.html">Parent</a><a href="' + html.escape(bad_leaf) + '">Leaf</a>',
+    )
+    with pytest.raises(ValueError, match="已支持的版块"):
+        parse_detail(page, "cn-original")
+    with pytest.raises(ValueError, match="已支持的版块"):
+        torrent_attachments(page)
+
+
+def test_missing_breadcrumb_login_page_and_wrong_expected_collection_board():
+    without_nav = HTML.replace('<div id="pt"><a href="/forum-2-1.html">Board</a></div>', "")
+    with pytest.raises(ValueError, match="已支持的版块"):
+        parse_detail(without_nav)
+    with pytest.raises(ValueError, match="已支持的版块"):
+        torrent_attachments(without_nav)
+    with pytest.raises(ValueError, match="无法读取"):
+        parse_detail('<div id="pt"><a href="/forum-36-4.html">Board</a></div><h1>Log in</h1>')
+    with pytest.raises(ValueError, match="其他版块"):
+        parse_detail(HTML.replace("/forum-2-1.html", "/forum-36-4.html"), "cn-original")
+
+
+def test_search_hit_links_need_matching_same_origin_thread_and_leaf_board():
+    def hit(board, thread="/forum.php?mod=viewthread&tid=101"):
+        return '<li class="pbw" id="101"><h3><a href="' + html.escape(thread) + '">Fixture</a></h3>' + (
+            '<a href="/forum-2-9.html">Parent</a><a href="' + html.escape(board) + '">Board</a></li>'
+        )
+    data = parse_hits('<ul class="slst">' + hit("/forum-36-4.html") + "</ul>")
+    assert data[0]["external_id"] == "101" and data[0]["content_kind"] == "asia-uncensored"
+    dynamic = '/forum.php?mod=forumdisplay&fid=36&page=5'
+    assert parse_hits('<div class="slst">' + hit(dynamic, ORIGIN + "/thread-101-9-1.html") + '</div>')
+    assert not parse_hits('<div class="slst">' + hit("https://other.example/forum-36-4.html") + '</div>')
+    assert not parse_hits('<div class="slst">' + hit("/forum-9-4.html") + '</div>')
+    assert not parse_hits('<div class="slst">' + hit("/forum-2-4.html", 'https://other.example/thread-101-1-1.html') + '</div>')
+    assert not parse_hits('<div class="slst">' + hit("/forum-2-4.html", '/thread-103-1-1.html') + '</div>')
+    assert Forum98Indexer().detail_url_allowed(ORIGIN + "/forum.php?mod=viewthread&tid=101")
+    assert not Forum98Indexer().detail_url_allowed("https://other.example/thread-101-1-1.html")
+    page = '<div id="threadlist"></div><div class="pg"><a class="nxt" href="' + html.escape(dynamic) + '">Next</a></div>'
+    assert parse_list(page, "asia-uncensored")["next_page"] == 5
+    assert parse_list(page, "cn-original")["next_page"] is None
 
 
 def test_first_post_attachment_only():
@@ -370,6 +447,34 @@ def test_transport_failure_is_specific_and_no_second_fetch_or_qb_job(kind, messa
     client.add_magnet.assert_not_called()
 
 
+def test_rejected_redirect_diagnostics_disclose_only_normalized_origin():
+    expected = _attachment_origin(ORIGIN)
+    assert _attachment_origin(ORIGIN + ":443/example") == expected
+    assert _attachment_origin(ORIGIN.upper() + ":443/example") == expected
+    targets = [
+        ("https://Static.Example:9443/private?token=fixture-secret", "hostname", "static.example", "域名变成了"),
+        (ORIGIN.replace("https:", "http:") + "/private?token=fixture-secret", "scheme", "ianx.t5zcq.com", "协议变成了 HTTP"),
+        (ORIGIN + ":9443/private?token=fixture-secret", "port", "ianx.t5zcq.com", "端口不同"),
+    ]
+    browser = ForumBrowser(SearchBounds(), session_origin=ORIGIN, allowed_origins=(ORIGIN,))
+    browser._page = Mock()
+    browser._page.evaluate.return_value = "Fixture Browser"
+    browser._context = Mock()
+    browser._context.cookies.return_value = []
+    for target, changed, hostname, message in targets:
+        error = _redirect_origin_error(target, _attachment_origin(target), expected)
+        assert error.changed == changed and error.hostname == hostname
+        with patch("jav_pilot.indexers.forum98.fetch_attachment", side_effect=error):
+            with pytest.raises(Forum98AttachmentError, match=message) as exc:
+                browser.attachment(torrent_attachments(HTML)[0].url, thread_url("101"))
+        text = str(exc.value)
+        assert hostname in text
+        assert all(secret not in text for secret in ("/private", "fixture-secret", "9443", "token="))
+    with patch("jav_pilot.indexers.forum98.fetch_attachment", side_effect=AttachmentTransportError("malformed_redirect")):
+        with pytest.raises(Forum98AttachmentError, match="格式异常"):
+            browser.attachment(torrent_attachments(HTML)[0].url, thread_url("101"))
+
+
 def test_scoped_http_transport_follows_only_normal_same_origin_redirects(monkeypatch):
     import time
 
@@ -382,10 +487,14 @@ def test_scoped_http_transport_follows_only_normal_same_origin_redirects(monkeyp
             hits.append((self.path, self.headers.get("Cookie"), self.headers.get("Referer")))
             if self.path == "/file":
                 status, location, data = 302, "/storage/fixture.torrent", b""
+            elif self.path == "/scheme":
+                status, location, data = 302, f"//127.0.0.1:{server.server_port}/storage/fixture.torrent", b""
             elif self.path == "/cross":
                 status, location, data = 302, f"http://127.0.0.1:{sink.server_port}/no", b""
             elif self.path == "/self":
                 status, location, data = 302, "/self", b""
+            elif self.path == "/bad":
+                status, location, data = 302, "https://[broken/private?token=fixture-secret", b""
             elif self.path == "/login":
                 status, location, data = 302, "/member.php?mod=logging&action=login", b""
             elif self.path == "/large":
@@ -425,7 +534,9 @@ def test_scoped_http_transport_follows_only_normal_same_origin_redirects(monkeyp
             ("/file", "fixture=allowed", origin + "/thread"),
             ("/storage/fixture.torrent", "fixture=allowed", origin + "/thread"),
         ]
-        for path, kind in [("/cross", "cross_origin"), ("/self", "redirect"), ("/large", "size")]:
+        scheme_relative = fetch_attachment(origin + "/scheme", deadline=time.monotonic()+5, **options)
+        assert scheme_relative.body == BODY and scheme_relative.url == result.url
+        for path, kind in [("/cross", "cross_origin"), ("/self", "redirect"), ("/bad", "malformed_redirect"), ("/large", "size")]:
             with pytest.raises(AttachmentTransportError, match=kind):
                 fetch_attachment(origin + path, deadline=time.monotonic()+5, **options)
         browser = ForumBrowser(SearchBounds(), session_origin=origin, allowed_origins=(origin,))
@@ -443,6 +554,120 @@ def test_scoped_http_transport_follows_only_normal_same_origin_redirects(monkeyp
         for process in (server, sink):
             process.shutdown()
             process.server_close()
+
+
+def _fake_http_response(status=200, *, location="", body=BODY):
+    response = Mock(status_code=status)
+    response.headers = {"location": location}
+    response.iter_content.return_value = iter((body,))
+    return response
+
+
+CDN = "https://xia.jhdnsd1.courses"
+
+
+def test_verified_forum_cdn_uses_clean_pinned_connection_and_uploads_original_bytes():
+    from curl_cffi import CurlOpt
+
+    real = ForumBrowser(SearchBounds(), session_origin=ORIGIN, allowed_origins=(ORIGIN,))
+    real._page = Mock()
+    real._page.evaluate.return_value = "Fixture Browser"
+    real._context = Mock()
+    real._context.cookies.return_value = [{"name": "fixture_session", "value": "first-origin-only", "path": "/"}]
+    site, cdn = MagicMock(), MagicMock()
+    site.__enter__.return_value = site
+    cdn.__enter__.return_value = cdn
+    url = CDN + "/fixture.torrent?token=synthetic"
+    site.request.return_value = _fake_http_response(302, location=url)
+    cdn.request.return_value = _fake_http_response()
+    client = QbittorrentClient(QbittorrentConfig(url="http://localhost:8080"))
+    client._opener = MagicMock()
+    client._opener.open.return_value.__enter__.return_value.read.return_value = b"Ok."
+    with (
+        patch("jav_pilot.indexers.forum98.ForumBrowser") as browser_factory,
+        patch("curl_cffi.requests.Session", side_effect=[site, cdn]) as transport,
+        patch("jav_pilot.net.attachment_http.resolve_public_addresses", return_value=("93.184.216.34",)) as dns,
+    ):
+        browser = browser_factory.return_value.__enter__.return_value
+        browser.fetch.return_value = HTML
+        browser.attachment.side_effect = real.attachment
+        result = submit_qb_download(REQUEST, client=client)
+
+    assert result["mode"] == "torrent_file" and result["info_hash"] == HASH
+    assert site.request.call_count == cdn.request.call_count == 1
+    assert site.request.call_args.kwargs["headers"]["Referer"] == thread_url("101")
+    assert "cookies" not in transport.call_args_list[1].kwargs
+    assert transport.call_args_list[1].kwargs["trust_env"] is False
+    assert transport.call_args_list[1].kwargs["curl_options"][CurlOpt.CONNECT_TO] == [
+        "xia.jhdnsd1.courses:443:93.184.216.34:443"
+    ]
+    assert dns.call_args.kwargs == {"allow_fake_ip": False}
+    assert cdn.request.call_args.args == ("GET", url)
+    cdn_headers = cdn.request.call_args.kwargs["headers"]
+    assert {"cookie", "authorization", "referer"}.isdisjoint(key.lower() for key in cdn_headers)
+    upload = client._opener.open.call_args.args[0].data
+    assert BODY in upload and b'name="torrents"; filename="example.TORRENT"' in upload
+    assert b'name="urls"' not in upload
+
+
+@pytest.mark.parametrize("destination", [
+    "https://unknown.example/file", "https://xia.jhdnsd1.courses.evil.example/file",
+    "http://xia.jhdnsd1.courses/file", "https://xia.jhdnsd1.courses:9443/file",
+    "https://localhost/file", "https://127.0.0.1/file",
+    "https://fake-user:fake-password@xia.jhdnsd1.courses/file",
+])
+def test_only_the_confirmed_https_attachment_host_can_receive_the_redirect(destination):
+    import time
+
+    site = MagicMock()
+    site.__enter__.return_value = site
+    site.request.return_value = _fake_http_response(302, location=destination)
+    with (
+        patch("curl_cffi.requests.Session", return_value=site) as transport,
+        patch("jav_pilot.net.attachment_http.resolve_public_addresses", return_value=("93.184.216.34",)) as dns,
+    ):
+        with pytest.raises(AttachmentTransportError) as error:
+            fetch_attachment(
+                ORIGIN + "/attachment", origin=ORIGIN, referer=thread_url("101"), deadline=time.monotonic()+5,
+                max_bytes=1234, browser_cookies=[], user_agent="Fixture", proxy=None,
+                check_gate=lambda _: None, public_download_origin=CDN,
+            )
+        assert error.value.kind in {"malformed_redirect", "cross_origin"}
+        assert "fake-password" not in str(error.value)
+        with pytest.raises(AttachmentTransportError, match="cross_origin"):
+            fetch_attachment(
+                CDN + "/direct", origin=ORIGIN, referer=thread_url("101"), deadline=time.monotonic()+5,
+                max_bytes=1234, browser_cookies=[], user_agent="Fixture", proxy=None,
+                check_gate=lambda _: None, public_download_origin=CDN,
+            )
+    assert site.request.call_count == dns.call_count == transport.call_count == 1
+
+
+def test_cdn_private_dns_and_cdn_bounce_cannot_reach_a_third_request():
+    import time
+
+    options = dict(origin=ORIGIN, referer=thread_url("101"), max_bytes=1024,
+                   browser_cookies=[], user_agent="Fixture", proxy=None,
+                   check_gate=lambda _: None, public_download_origin=CDN)
+    site, cdn = MagicMock(), MagicMock()
+    site.__enter__.return_value = site
+    cdn.__enter__.return_value = cdn
+    site.request.return_value = _fake_http_response(302, location=CDN + "/file")
+    cdn.request.return_value = _fake_http_response(302, location=ORIGIN + "/sensitive")
+    with (
+        patch("curl_cffi.requests.Session", side_effect=[site, cdn]) as transport,
+        patch("jav_pilot.net.attachment_http.resolve_public_addresses", side_effect=[("93.184.216.34",), ()]),
+    ):
+        with pytest.raises(AttachmentTransportError, match="dns"):
+            fetch_attachment(ORIGIN + "/attachment", deadline=time.monotonic()+5, **options)
+        assert transport.call_count == 1
+    with (
+        patch("curl_cffi.requests.Session", side_effect=[site, cdn]) as transport,
+        patch("jav_pilot.net.attachment_http.resolve_public_addresses", return_value=("93.184.216.34",)),
+    ):
+        with pytest.raises(AttachmentTransportError, match="cross_origin"):
+            fetch_attachment(ORIGIN + "/attachment", deadline=time.monotonic()+5, **options)
+        assert transport.call_count == 2 and cdn.request.call_count == 1
 
 
 def test_private_file_can_be_uploaded_without_exporting_its_magnet():
