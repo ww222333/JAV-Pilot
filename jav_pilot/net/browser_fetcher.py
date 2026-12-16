@@ -300,6 +300,8 @@ class BrowserPageFetcher:
                 "static/safe/js/" in html or "确认访问" in html
             ):
                 ready = "#thread_subject" if "/thread-" in url else "#threadlist"
+                if "gid=1" in url:
+                    ready = "#scbar_txt"
                 self._page.wait_for_selector(
                     f"{ready}, :text-is('确认访问 / Continue')",
                     timeout=max(1, int((deadline - time.monotonic()) * 1000)),

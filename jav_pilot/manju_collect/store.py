@@ -518,6 +518,22 @@ class ManjuCollectStore:
             "removed_covers": removed_covers,
         }
 
+    def forum98_matches(self, query: str, *, limit: int, offset: int) -> list[dict]:
+        terms = query.lower().replace("-", "").replace("_", "").split()
+        if not terms:
+            return []
+        conditions = " AND ".join(
+            "instr(replace(replace(lower(title), '-', ''), '_', ''), ?) > 0" for _ in terms[:16]
+        )
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT * FROM manju_titles WHERE site_id = '98tang' "
+                "AND content_kind IN ('cn-original', 'asia-uncensored') "
+                f"AND {conditions} ORDER BY collected_at DESC, id DESC LIMIT ? OFFSET ?",
+                (*terms[:16], limit, offset),
+            ).fetchall()
+        return [_title_row(row) for row in rows]
+
     def list_titles(
         self,
         *,

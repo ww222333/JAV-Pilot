@@ -59,7 +59,7 @@ SUBTITLE_CATALOG = {
 }
 METADATA_PROFILES = frozenset({"javbus", "javdb", "fc2", *METADATA_CATALOG})
 TORZNAB_PROFILES = frozenset({"torznab", "torznab-private"})
-SEARCH_PROFILES = METADATA_PROFILES | TORZNAB_PROFILES
+SEARCH_PROFILES = METADATA_PROFILES | TORZNAB_PROFILES | {"98tang"}
 MAX_SEARCH_SOURCES = 128
 
 
@@ -135,4 +135,11 @@ def additional_sites() -> list[dict]:
             "content_types": list(DEFAULT_CONTENT_TYPES),
             "search": {"url_template": "{base_url}/"}, "filters": [],
         })
+    sites.append({
+        "id": "98tang", "name": "98堂", "base_url": "https://ianx.t5zcq.com",
+        "parser_profile": "98tang", "enabled": True,
+        "capabilities": ["torrent_search", "collection"],
+        "content_types": ["domestic", "jav"],
+        "search": {"url_template": "{base_url}/search.php"}, "filters": [],
+    })
     return sites

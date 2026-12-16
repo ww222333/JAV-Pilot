@@ -595,7 +595,15 @@ def _settings_migrations() -> tuple[JSONMigration, ...]:
         JSONMigration(19, _retarget_manju_watch_origins),  # dead crdj91.com / CF for 黄果
         JSONMigration(20, _add_manju_use_proxy),  # per-site proxy toggle for manju
         JSONMigration(21, _retarget_manju_watch_origins),  # www.91crdjai.com → apex
+        JSONMigration(22, _add_forum98),
     )
+
+
+def _add_forum98(payload: dict[str, Any]) -> dict[str, Any]:
+    sites = payload.setdefault("sites", copy.deepcopy(DEFAULT_SETTINGS["sites"]))
+    if isinstance(sites, list) and not any(isinstance(s, dict) and s.get("id") == "98tang" for s in sites):
+        sites.append(_default_site("98tang"))
+    return payload
 
 
 def _add_manju_image_cdn_hosts(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1372,6 +1380,8 @@ def _normalize_sites(
             "search": search,
             "filters": filters,
         }
+        if parser_profile == "98tang":
+            normalized_site["capabilities"] = [TORRENT_SEARCH_CAPABILITY, COLLECTION_CAPABILITY]
         if parser_profile in METADATA_CATALOG:
             capabilities = (
                 [METADATA_SEARCH_CAPABILITY, METADATA_DETAIL_CAPABILITY]

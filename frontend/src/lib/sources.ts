@@ -29,7 +29,7 @@ export const DEFAULT_IMAGE_CDN_HOSTS: Record<string, string[]> = {
   'javday-manju': ['img.javday.app'],
   huangguodrama: [],
 }
-export const SEARCH_PARSER_PROFILES = new Set<string>([...METADATA_PROFILES, 'torznab', 'torznab-private'])
+export const SEARCH_PARSER_PROFILES = new Set<string>([...METADATA_PROFILES, 'torznab', 'torznab-private', '98tang'])
 export const SEARCH_CAPABILITIES: SiteCapability[] = ['metadata_search', 'metadata_detail', 'torrent_search']
 export const PROFILE_LABELS: Record<string, string> = {
   javbus: 'JavBus', javdb: 'JavDB', fc2: t('FC2（AVSOX + 官方 + PPV DataBank）'),
@@ -40,6 +40,7 @@ export const PROFILE_LABELS: Record<string, string> = {
   aihuangdou: '黄豆短剧',
   'javday-manju': 'JAVDAY漫剧',
   torznab: t('Torznab 种子索引'),
+  '98tang': '98堂',
   'torznab-private': t('私有 PT 索引'),
 }
 
@@ -60,6 +61,7 @@ export function workOffersWebActions(
   return result.sources.some((source) => {
     const site = byId.get(source.source_id)
     if (!site) return false
+    if (site.parser_profile === '98tang') return false
     return site.capabilities.some((capability) => capability !== 'torrent_search')
   })
 }
@@ -73,6 +75,7 @@ export function prioritizeMetadataWorks(results: readonly WorkResult[]): WorkRes
 }
 
 export function profileCapabilities(profile: string): SiteCapability[] {
+  if (profile === '98tang') return ['torrent_search', 'collection']
   if (isTorznabProfile(profile)) return ['torrent_search']
   if (profile === 'fc2db') return ['metadata_detail']
   return ['metadata_search', 'metadata_detail']

@@ -33,6 +33,7 @@ from ..indexers.huangguodrama import HuangguodramaIndexer
 from ..indexers.crdj91 import Crdj91Indexer
 from ..indexers.aihuangdou import AihuangdouIndexer
 from ..indexers.javday_manju import JavdayManjuIndexer
+from ..indexers.forum98 import Forum98Indexer
 from ..indexers.jackett import bundled_torznab_indexer
 from ..indexers.torznab import TorznabConfig, TorznabIndexer
 from ..indexers.torznab_private import (
@@ -99,7 +100,9 @@ def default_indexers(settings: dict | None = None) -> dict[str, Indexer]:
             and isinstance(site.get("parser_rules"), dict)
             else None
         )
-        if profile == "javbus":
+        if profile == "98tang" and site_id == "98tang":
+            registry[site_id] = Forum98Indexer()
+        elif profile == "javbus":
             registry[site_id] = JavBusIndexer(
                 base_url=base_url,
                 search_template=template,
@@ -253,7 +256,7 @@ def search(
     skipped: dict[str, str] = {}
     jobs: dict[str, Indexer] = {}
     # Public + private torrent adapters (for skip / torrent-only checks).
-    _torrent_types = (TorznabIndexer, PrivateTorznabIndexer)
+    _torrent_types = (TorznabIndexer, PrivateTorznabIndexer, Forum98Indexer)
     # Only official public Torznab stays magnet-supplementary.
     _supplementary_types = (TorznabIndexer,)
     torrent_only = all(
