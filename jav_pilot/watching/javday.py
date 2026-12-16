@@ -21,11 +21,13 @@ MAX_EPISODES = 120
 # Site nav categories → browse paths. Default section is "new".
 SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("home", "首页", "/"),
-    ("new", "最新更新", "/label/new/"),
+    ("new", "全部", "/label/new/"),
     ("censored", "有码", "/category/censored/"),
+    ("new-release", "新作上市", "/category/new-release/"),
     ("uncensored-leaked", "无码流出", "/category/uncensored-leaked/"),
     ("chinese-av", "国产AV", "/category/chinese-av/"),
-    ("aiav", "AI 换脸", "/category/aiav/"),
+    ("aiav", "AI 短剧", "/category/aiav/"),
+    ("hot-issue", "热门事件", "/category/hot-issue/"),
     ("realhshorts", "色情短片", "/category/realhshorts/"),
 )
 DEFAULT_SECTION = "new"
@@ -51,12 +53,21 @@ def section_options() -> list[dict[str, str]]:
 
 def normalize_section(value: object) -> str:
     section = str(value or "").strip().lower()
+    if section.endswith("-hot") and section[:-4] in _SECTION_IDS - {"home"}:
+        return section
     return section if section in _SECTION_IDS else DEFAULT_SECTION
 
 
 def browse_path(section: object, page: int) -> str:
     section_id = normalize_section(section)
-    path = next(item[2] for item in SECTIONS if item[0] == section_id)
+    channel = section_id.removesuffix("-hot")
+    path = next(item[2] for item in SECTIONS if item[0] == channel)
+    if channel == "new" and section_id.endswith("-hot"):
+        path = "/label/hot/"
+    elif path.startswith("/category/"):
+        # The site spells its sorting route "fiter".
+        sort = "hits" if section_id.endswith("-hot") else "time"
+        path = f"/fiter/by/{sort}/id/{channel}/"
     if path == "/":
         return "/" if page <= 1 else f"/?page={page}"
     if page <= 1:

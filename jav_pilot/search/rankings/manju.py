@@ -297,21 +297,36 @@ def _huangguoai_rankings(kind: str, label: str) -> list[Item]:
 
 
 def _crdj91_rankings(path: str, label: str) -> list[Item]:
+    from ...config.settings import site_use_proxy
+    from ...watching.manju import normalize_page_origin, page_allowed_hosts
+    from ...web_download.providers import _bounded_page, _session
+
     origin = _site_origin("crdj91", disabled_message="91成人短剧站点未启用")
+    preferred = normalize_page_origin(origin, source="crdj91")
+    origins = tuple(dict.fromkeys((preferred, origin)))
+    client = _session(use_proxy=site_use_proxy("crdj91"))
     detail_re = re.compile(_CRDJ91_DETAIL, re.I)
     items: list[Item] = []
     seen: set[str] = set()
     page = 1
     while len(items) < MAX_ITEMS and page <= _MAX_PAGES:
         page_path = path if page <= 1 else f"{path.rstrip('/')}/page/{page}/"
-        url = urljoin(origin + "/", page_path.lstrip("/"))
-        try:
-            html = fetch_page(url)
-        except FetchError as exc:
-            if page == 1:
-                raise RankingError("91热播榜暂时不可用", code="unavailable") from exc
-            break
-        soup = BeautifulSoup(html or "", "html.parser")
+        for candidate in origins:
+            url = urljoin(candidate + "/", page_path.lstrip("/"))
+            try:
+                html = _bounded_page(
+                    client, url, 25,
+                    allowed_hosts=page_allowed_hosts(candidate, source="crdj91"),
+                )
+            except WebDownloadProviderError as exc:
+                if candidate != origins[-1]:
+                    continue
+                if page == 1:
+                    raise RankingError("91热播榜暂时不可用", code="unavailable") from exc
+                return items
+            soup = BeautifulSoup(html or "", "html.parser")
+            if soup.select_one("a.card[href]"):
+                break
         page_hits = 0
         for anchor in soup.select("a.card[href]"):
             href = str(anchor.get("href") or "").strip()

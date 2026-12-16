@@ -287,12 +287,18 @@ function SiteResults({ site, query }: { site: WatchSite; query: string }) {
   const requestedSection = params.get('section') ?? ''
   const section = sections.some(item => item.id === requestedSection) ? requestedSection : defaultSection
   const filter = (name: string, value: string) => setParams(previous => { const next = new URLSearchParams(previous); if (value) next.set(name, value); else next.delete(name); return next }, { replace: true })
-  const selection = useSelection(`${site.id}:${query}:${section}`)
+  const isManju = ['crdj91', 'huangguoai', 'aihuangdou'].includes(site.id)
+  const isJavday = site.id === 'javday'
+  const hasChannels = isManju || isJavday
+  const sortable = !query && (isJavday ? section !== 'home' : isManju && ['duanju', 'manju'].includes(section))
+  const hot = sortable && order === 'hot'
+  const feed = hot ? `${section}-hot` : section
+  const selection = useSelection(`${site.id}:${query}:${feed}`)
   const toast = useToast()
-  const result = useSiteCatalog(site, query, section)
+  const result = useSiteCatalog(site, query, feed)
   const allEntries = Array.from(new Map(result.data?.pages.flatMap(page => page.items).map(entry => [entry.url, entry]) ?? []).values())
-  const entries = allEntries.filter(entry => (!edition || entry.editions.includes(edition)) && (!keyword || `${entry.code} ${entry.title}`.toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))
-  if (order) entries.sort((a, b) => (order === 'desc' ? -1 : 1) * a.code.localeCompare(b.code, undefined, { numeric: true }))
+  const entries = allEntries.filter(entry => (hasChannels || !edition || entry.editions.includes(edition)) && (!keyword || `${entry.code} ${entry.title}`.toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))
+  if (!hasChannels && order) entries.sort((a, b) => (order === 'desc' ? -1 : 1) * a.code.localeCompare(b.code, undefined, { numeric: true }))
   const selectableIds = entries.filter(entry => entry.code).map(entry => entry.url)
   const submit = useSubmitSelection(site.id)
   const { libraryId, setLibraryId, contentType, setContentType, primaryId, targetReady } = useDownloadTarget()
@@ -318,12 +324,32 @@ function SiteResults({ site, query }: { site: WatchSite; query: string }) {
   return <section className="watch-site-results" aria-label={site.name}>
     <header className="watch-section-heading"><h2>{site.name}</h2><div className="watch-inline-actions"><span className="watch-help">{t('已加载 {count} 个作品', { count: allEntries.length })}</span><Button type="button" size="small" disabled={result.isFetching} onClick={() => void result.refetch()}><RefreshCw aria-hidden="true" />{t('刷新')}</Button></div></header>
     <fieldset className="web-site-filters"><legend>{t('筛选当前站点已加载作品')}</legend>
-      {sections.length && !query ? (
+      {!hasChannels && sections.length > 0 && !query ? (
         <label>{t('分类')}<select aria-label={t('分类')} value={section} onChange={event => filter('section', event.target.value === defaultSection ? '' : event.target.value)}>{sections.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
       ) : null}
       <label>{t('关键词')}<input value={keyword} onChange={event => filter('filter', event.target.value)} placeholder={t('番号或标题')} /></label>
-      <label>{t('版本')}<select aria-label={t('版本')} value={edition} onChange={event => filter('edition', event.target.value)}><option value="">{t('全部')}</option>{['原片', '中文字幕', '无码', '无码流出', '英文字幕'].map(value => <option key={value} value={value}>{editionLabel(value)}</option>)}</select></label>
-      <label>{t('排序')}<select aria-label={t('排序')} value={order} onChange={event => filter('order', event.target.value)}><option value="">{t('站点默认')}</option><option value="asc">{t('番号升序')}</option><option value="desc">{t('番号降序')}</option></select></label>
+      {hasChannels && !query && (
+        <div className="watch-channel-controls">
+          <div role="group" aria-label={t('频道')}>
+            <span>{t('频道')}</span>
+            {sections.map(item => (
+              <button type="button" key={item.id} aria-pressed={section === item.id}
+                onClick={() => filter('section', item.id)}>{item.label}</button>
+            ))}
+          </div>
+          {sortable && (
+            <div role="group" aria-label={t('排序')}>
+              <span>{t('排序')}</span>
+              <button type="button" aria-pressed={!hot} onClick={() => filter('order', '')}>{t('最新')}</button>
+              <button type="button" aria-pressed={hot} onClick={() => filter('order', 'hot')}>{t('最热')}</button>
+            </div>
+          )}
+        </div>
+      )}
+      {!hasChannels && <>
+        <label>{t('版本')}<select aria-label={t('版本')} value={edition} onChange={event => filter('edition', event.target.value)}><option value="">{t('全部')}</option>{['原片', '中文字幕', '无码', '无码流出', '英文字幕'].map(value => <option key={value} value={value}>{editionLabel(value)}</option>)}</select></label>
+        <label>{t('排序')}<select aria-label={t('排序')} value={order} onChange={event => filter('order', event.target.value)}><option value="">{t('站点默认')}</option><option value="asc">{t('番号升序')}</option><option value="desc">{t('番号降序')}</option></select></label>
+      </>}
     </fieldset>
         <SelectionTools selection={selection} ids={selectableIds} busy={bulk.isPending} exitAction="cancel">
       <Button type="button" size="small" disabled={!selection.selected.size || bulk.isPending} onClick={() => setPendingBulk(true)}><Download aria-hidden="true" />{t('下载所选')}</Button>

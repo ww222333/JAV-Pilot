@@ -46,6 +46,8 @@ def _browse_cache_seconds() -> int:
 
 
 def sites() -> list[dict]:
+    from .manju import MANJU_WEB_SITE_ID_SET, channel_options
+
     rows = []
     for site in load_settings()["sites"]:
         if site["id"] not in PROVIDERS:
@@ -63,6 +65,9 @@ def sites() -> list[dict]:
 
             row["sections"] = section_options()
             row["default_section"] = DEFAULT_SECTION
+        elif site["id"] in MANJU_WEB_SITE_ID_SET:
+            row["sections"] = channel_options(site["id"])
+            row["default_section"] = "duanju"
         rows.append(row)
     return rows
 
@@ -229,7 +234,7 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
 
     if source in MANJU_WEB_SITE_ID_SET:
         from .manju import (
-            catalog_url,
+            catalog_url, channel_path, parse_channel,
             empty_catalog,
             normalize_page_origin,
             page_allowed_hosts,
@@ -237,7 +242,7 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
         )
 
         # Huangdou home has no page cursor beyond the first HTML shell.
-        if not query.strip() and source == "aihuangdou" and page > 1:
+        if not section and not query.strip() and source == "aihuangdou" and page > 1:
             result = {**empty_catalog(page=page), "source": source}
         else:
             # Prefer apex; for 黄果 keep CloudFront as a last-resort fallback.
@@ -255,9 +260,10 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
                 if not host:
                     continue
                 try:
-                    target = catalog_url(
-                        source, fetch_origin, query=query, page=page
-                    )
+                    if section and not query.strip():
+                        target = fetch_origin.rstrip("/") + channel_path(source, section, page)
+                    else:
+                        target = catalog_url(source, fetch_origin, query=query, page=page)
                     document = _bounded_page(
                         _session(use_proxy=site_use_proxy(source)),
                         target,
@@ -273,19 +279,14 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
                     last_error = exc
             if last_error is not None and not document:
                 raise last_error
-            match = "contains" if query.strip() else "any"
-            result = {
-                **parse_search(
-                    source,
-                    used_origin,
-                    document,
-                    query=query,
-                    page=page,
-                    match=match,
-                ),
-                "source": source,
-                "page": page,
-            }
+            if section and not query.strip():
+                result = parse_channel(source, used_origin, document, section, page)
+            else:
+                result = parse_search(
+                    source, used_origin, document, query=query, page=page,
+                    match="contains" if query.strip() else "any",
+                )
+            result["source"] = source
     else:
         if source == "jable":
             path = (f"/search/{encoded}/" if query else "/latest-updates/") + (f"{page}/" if page > 1 else "")
@@ -306,6 +307,8 @@ def browse(source: str, query: str, page: int, section: str = "") -> dict:
             from .javday import normalize_section
 
             result["section"] = normalize_section(section)
+            if result["section"] in {"home", "new", "new-hot"}:
+                result["has_more"] = False
 
     if ttl > 0:
         with _BROWSE_CACHE_LOCK:

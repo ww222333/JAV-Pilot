@@ -421,7 +421,7 @@ def image_url_allowed(
                     r"^/(?:"
                     r"upload_01/(?:upload|xiao)/\d{8}/[^/]+|"
                     r"m-one/upload-images/.+|"
-                    r"yp225/upload-images/.+"
+                    r"[a-z]{2}[0-9]{3}/upload-images/.+"
                     r")\.(?:jpe?g|png|webp)$",
                     path,
                     re.I,

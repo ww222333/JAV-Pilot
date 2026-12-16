@@ -95,3 +95,27 @@
 }
 
 .web-site-rail .catalog-load-boundary { align-self: center; width: 80px; }
+
+.watch-channel-controls, .watch-channel-controls [role="group"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.watch-channel-controls { gap: 12px 24px; }
+.watch-channel-controls span { font-size: 13px; color: var(--ink-soft); margin-inline-end: 4px; }
+.watch-channel-controls button {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 7px 12px;
+  min-height: 36px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.watch-channel-controls button:hover { border-color: var(--primary); }
+.watch-channel-controls button[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}

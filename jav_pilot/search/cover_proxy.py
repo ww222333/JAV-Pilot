@@ -824,7 +824,7 @@ def _policy_for_source(
             raise CoverRequestError("cover URL host must resolve to a public address")
 
     if source == "missav":
-        if _origin(target) != ("https", "fourhoi.com", 443):
+        if _origin(target) not in {("https", "fourhoi.com", 443), ("https", "d.surrit.com", 443)}:
             raise CoverRequestError("cover URL is outside the configured source")
         return _CoverPolicy(origin=_origin(target), referer=base_url + "/",
                             path_pattern=re.compile(r"/[a-zA-Z0-9._-]+/cover(?:-[nt])?\.jpg"),

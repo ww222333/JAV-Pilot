@@ -202,6 +202,77 @@ def search_url(source: str, origin: str, query: str) -> str:
     return origin.rstrip("/") + template.format(query=quote(query, safe=""))
 
 
+def channel_options(source: str) -> list[dict[str, str]]:
+    channels = [("duanju", "短剧"), ("manju", "漫剧")]
+    if source == "huangguoai":
+        channels.append(("original", "黄果原创"))
+    channels.append(("ranking", "排行榜"))
+    return [{"id": key, "label": label} for key, label in channels]
+
+
+def channel_path(source: str, section: str, page: int) -> str:
+    channel = section.removesuffix("-hot")
+    if channel not in {item["id"] for item in channel_options(source)}:
+        raise ValueError("频道无效")
+    hot = section.endswith("-hot")
+    if channel == "ranking":
+        path = {"crdj91": "/paihang/", "aihuangdou": "/rankings/", "huangguoai": "/ranks/hot/"}[source]
+    elif channel == "original":
+        path = "/original/"
+    elif source == "huangguoai":
+        path = f"/ai-{channel}/"
+        if hot and page > 1:
+            path += "hot/"
+    elif hot:
+        scope = "category" if source == "crdj91" else "ninechannel"
+        key = "dongman-sm" if channel == "manju" else "duanju"
+        return f"/api/list/fragment?scope={scope}&key={key}&sort=hot&page={page}"
+    else:
+        path = f"/{channel}/" if source == "crdj91" else f"/ai-{channel}/"
+    if page == 1:
+        return path
+    return path + (f"page/{page}/" if source == "crdj91" else f"{page}/")
+
+
+def parse_channel(source: str, origin: str, document: str, section: str, page: int) -> dict:
+    soup = BeautifulSoup(document, "html.parser")
+    if source == "huangguoai" and section != "ranking":
+        panel = "hot" if section.endswith("-hot") else "latest"
+        if section == "original":
+            panel = "drama"
+        cards = soup.select_one(f'.hg-card-grid[data-channel-panel="{panel}"]')
+        if not cards or not cards.select_one("img"):
+            cards = soup.select_one(f'template[data-panel-cards="{panel}"]')
+    else:
+        cards = soup.select_one("main") or soup
+    selectors = {
+        "crdj91": "a.card[href]",
+        "aihuangdou": 'a[href^="/drama/"]',
+        "huangguoai": 'a[href^="/video/"]',
+    }
+    items = {}
+    for anchor in cards.select(selectors[source]) if cards else []:
+        path = urlsplit(anchor["href"]).path
+        image = anchor.select_one("img")
+        if image is None or not detail_path_allowed(source, path):
+            continue
+        title = str(anchor.get("data-track-item-name") or image.get("alt") or "").strip()
+        if not title or path in items:
+            continue
+        cover = image.get("data-src") or image.get("src")
+        items[path] = {
+            "source": source, "url": urljoin(origin, path), "title": title[:200],
+            "code": title[:200], "editions": ["原片"], "preview": "",
+            "cover": _absolute_https_cover(cover, origin),
+        }
+    next_path = channel_path(source, section, page + 1)
+    more = soup.find("a", href=next_path) is not None
+    if section.endswith("-hot") and source != "huangguoai":
+        pager = soup.select_one("[data-pages]")
+        more = bool(pager and str(pager["data-pages"]).isdigit() and int(pager["data-pages"]) > page)
+    return {"items": list(items.values()), "page": page, "has_more": bool(items) and more}
+
+
 def catalog_url(source: str, origin: str, *, query: str = "", page: int = 1) -> str:
     """Watch-catalog URL: title search, or site home / list feed."""
     clean_query = str(query or "").strip()
