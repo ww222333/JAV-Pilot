@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import unicodedata
 from collections import Counter, deque
@@ -33,7 +34,6 @@ from ..indexers.huangguodrama import HuangguodramaIndexer
 from ..indexers.crdj91 import Crdj91Indexer
 from ..indexers.aihuangdou import AihuangdouIndexer
 from ..indexers.javday_manju import JavdayManjuIndexer
-from ..indexers.forum98 import Forum98Indexer
 from ..indexers.jackett import bundled_torznab_indexer
 from ..indexers.torznab import TorznabConfig, TorznabIndexer
 from ..indexers.torznab_private import (
@@ -101,6 +101,11 @@ def default_indexers(settings: dict | None = None) -> dict[str, Indexer]:
             else None
         )
         if profile == "98tang" and site_id == "98tang":
+            try:
+                from ..indexers.forum98 import Forum98Indexer
+            except ImportError:
+                logging.getLogger(__name__).exception("98tang indexer unavailable")
+                continue
             registry[site_id] = Forum98Indexer()
         elif profile == "javbus":
             registry[site_id] = JavBusIndexer(
@@ -256,11 +261,13 @@ def search(
     skipped: dict[str, str] = {}
     jobs: dict[str, Indexer] = {}
     # Public + private torrent adapters (for skip / torrent-only checks).
-    _torrent_types = (TorznabIndexer, PrivateTorznabIndexer, Forum98Indexer)
+    def is_torrent_source(source: str) -> bool:
+        return source == "98tang" or isinstance(registry.get(source), (TorznabIndexer, PrivateTorznabIndexer))
+
     # Only official public Torznab stays magnet-supplementary.
     _supplementary_types = (TorznabIndexer,)
     torrent_only = all(
-        isinstance(registry.get(source), _torrent_types) for source in selected
+        is_torrent_source(source) for source in selected
     )
 
     for source in selected:
@@ -273,7 +280,7 @@ def search(
             reason is None
             and not include_torrent_sources
             and not torrent_only
-            and isinstance(indexer, _torrent_types)
+            and is_torrent_source(source)
         ):
             reason = "未开启解析磁链"
         if reason is not None:

@@ -20,7 +20,6 @@ from ...core.models import (
 from ...indexers import Fc2Indexer, JavBusIndexer, JavDbIndexer
 from ...indexers.html_parsers import merge_magnet_info
 from ...indexers.metadata_catalog import MetadataCatalogIndexer
-from ...indexers.forum98 import Forum98Indexer
 from ...indexers.torznab import TorznabIndexer
 from ...indexers.torznab_private import PrivateTorznabIndexer
 from ...search.engine import merge_work_records, sanitize_source_error
@@ -194,9 +193,8 @@ def _enrich_stream_result(
         if cancelled is not None and cancelled():
             return result
         return enriched[0] if enriched else result
-    if isinstance(
-        indexer,
-        (Fc2Indexer, MetadataCatalogIndexer, TorznabIndexer, Forum98Indexer),
+    if isinstance(indexer, (Fc2Indexer, MetadataCatalogIndexer, TorznabIndexer)) or (
+        result.source == "98tang" and indexer is not None
     ):
         enriched = indexer.enrich_results(
             (result,),
