@@ -87,10 +87,19 @@ class PlaybackSession:
     resolver: PublicHostResolver = field(default_factory=lambda: PublicHostResolver(max_hosts=32), repr=False)
 
 
+def _resource_hosts(session: PlaybackSession, url: str) -> tuple[str, ...]:
+    from .manju import MANJU_WEB_SITE_ID_SET
+
+    if session.manifest.provider in MANJU_WEB_SITE_ID_SET:
+        # Only the captured manifest and URIs parsed from its playlists enter the session.
+        return (urlsplit(url).hostname or "",)
+    return session.manifest.allowed_media_hosts
+
+
 def _resource_url(token: str, session: PlaybackSession, url: str) -> str:
     # Reject a malicious playlist before it can manufacture proxy destinations.
     with _LOCK:
-        with media_provider_scope(session.manifest.provider, allowed_hosts=session.manifest.allowed_media_hosts):
+        with media_provider_scope(session.manifest.provider, allowed_hosts=_resource_hosts(session, url)):
             require_allowed_media_url(url, resolver=session.resolver)
         key = session.reverse.get(url)
         if key is None:
@@ -196,7 +205,7 @@ def _fetch(session: PlaybackSession, url: str, headers: dict, playlist: bool):
     from yt_dlp.networking.impersonate import ImpersonateTarget
 
     limit = 4 * 1024 * 1024 if playlist else MAX_BODY
-    with media_provider_scope(session.manifest.provider, allowed_hosts=session.manifest.allowed_media_hosts):
+    with media_provider_scope(session.manifest.provider, allowed_hosts=_resource_hosts(session, url)):
         require_allowed_media_url(url, resolver=PublicHostResolver(max_hosts=1))
         client_type = allowlisted_youtube_dl_type(yt_dlp)
         with client_type({"quiet": True, "no_warnings": True, "logger": SilentYtdlpLogger(),

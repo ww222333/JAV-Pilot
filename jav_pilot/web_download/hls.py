@@ -779,7 +779,7 @@ def _is_manju_cdn_host(hostname: object) -> bool:
     host = str(hostname or "").strip().lower()
     if not host:
         return False
-    if host in {"tjyyjk.cn", "elcvgx.com", "qnlycc.cn"}:
+    if host in {"tjyyjk.cn", "elcvgx.com", "qnlycc.cn", "yd-zhqr-hls.bustvg.cn", "tp1.hfdqcn.cn"}:
         return True
     return (
         host.endswith(".tjyyjk.cn")

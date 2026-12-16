@@ -47,10 +47,6 @@ _TITLE_KEY_RE = re.compile(
 
 MANJU_WEB_SITE_IDS = ("huangguoai", "aihuangdou", "crdj91")
 MANJU_WEB_SITE_ID_SET = frozenset(MANJU_WEB_SITE_IDS)
-MANJU_MEDIA_HOST_SUFFIXES = (".tjyyjk.cn", ".elcvgx.com", ".qnlycc.cn")
-MANJU_MEDIA_ROOT_HOSTS = frozenset(
-    suffix[1:] for suffix in MANJU_MEDIA_HOST_SUFFIXES
-)
 MAX_EPISODES = 120
 
 _DETAIL_PATH = {
@@ -76,15 +72,6 @@ _DOWNLOAD_ID_CODE_RE = {
     "huangguoai": re.compile(r"^HGAI(?P<id>\d+)$", re.I),
     "aihuangdou": re.compile(r"^AHD(?P<id>\d+)$", re.I),
 }
-
-
-def is_manju_media_host(hostname: object) -> bool:
-    host = str(hostname or "").strip().lower()
-    if not host:
-        return False
-    if host in MANJU_MEDIA_ROOT_HOSTS:
-        return True
-    return any(host.endswith(suffix) for suffix in MANJU_MEDIA_HOST_SUFFIXES)
 
 
 # Dead / alias page hosts that still redirect into the live apex.
@@ -494,8 +481,6 @@ def capture(
     if not manifest.startswith("https://") or ".m3u8" not in manifest.lower():
         raise WebDownloadProviderError("暂无可用播放线路", code="not_found")
     host = (urlsplit(manifest).hostname or "").lower()
-    if not is_manju_media_host(host):
-        raise WebDownloadProviderError("媒体域名被拒绝", code="host_policy")
     cdn = payload.get("cdn") if isinstance(payload.get("cdn"), dict) else {}
     headers = {
         "Referer": f"{origin}/",
@@ -679,18 +664,17 @@ def _media_hosts_from_playlist(
     manifest_url: str, body: str, primary_host: str
 ) -> tuple[str, ...]:
     hosts = {primary_host}
-    for match in re.finditer(
-        r'(?:URI="(https://[^"]+)"|^(https://\S+))',
-        body or "",
-        flags=re.M,
-    ):
-        raw = match.group(1) or match.group(2) or ""
-        host = (urlsplit(raw).hostname or "").lower()
-        if is_manju_media_host(host):
-            hosts.add(host)
-    manifest_host = (urlsplit(manifest_url).hostname or "").lower()
-    if is_manju_media_host(manifest_host):
-        hosts.add(manifest_host)
+    for line in body.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        urls = re.findall(r'URI="([^"]+)"', line) if line.startswith("#") else [line]
+        for raw in urls:
+            host = urlsplit(urljoin(manifest_url, raw)).hostname
+            if host:
+                hosts.add(host)
+            if len(hosts) > 32:
+                raise WebDownloadProviderError("Too many media hosts", code="host_policy")
     return tuple(sorted(hosts))
 
 
@@ -703,7 +687,6 @@ __all__ = [
     "detail_path_allowed",
     "download_code_for_url",
     "empty_catalog",
-    "is_manju_media_host",
     "list_episodes",
     "page_url_from_download_code",
     "parse_search",

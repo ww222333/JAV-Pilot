@@ -149,7 +149,7 @@ def allowlisted_youtube_dl_type(yt_dlp_module: object):
 
     try:
         import curl_cffi.requests as curl_requests
-        from curl_cffi.const import CurlOpt
+        from curl_cffi.const import CurlHttpVersion, CurlOpt
         from yt_dlp.networking._curlcffi import CurlCFFIRH
         from yt_dlp.networking.exceptions import HTTPError, RequestError
     except Exception as exc:  # noqa: BLE001 - exact pinned runtime dependency.
@@ -159,6 +159,9 @@ def allowlisted_youtube_dl_type(yt_dlp_module: object):
         def request(self, *args: object, **kwargs: object):
             kwargs.pop("max_redirects", None)
             kwargs["allow_redirects"] = False
+            # JAVDAY segment servers send Keep-Alive, which curl rejects over HTTP/2.
+            if _ACTIVE_MEDIA_PROVIDER.get() == "javday":
+                kwargs["http_version"] = CurlHttpVersion.V1_1
             total_timeout = _ACTIVE_TOTAL_TIMEOUT.get()
             # curl-cffi clones this handle for streaming responses.
             self.curl.setopt(
@@ -290,14 +293,9 @@ def require_allowed_media_url(
     elif provider == "javday":
         allowed_host = hostname == "javday.homes" or hostname.endswith(".javday.homes")
     elif provider in _MANJU_MEDIA_PROVIDERS:
-        session_hosts = _SESSION_MEDIA_HOSTS.get()
-        allowed_host = (
-            hostname in {"tjyyjk.cn", "elcvgx.com", "qnlycc.cn"}
-            or hostname.endswith(".tjyyjk.cn")
-            or hostname.endswith(".elcvgx.com")
-            or hostname.endswith(".qnlycc.cn")
-            or hostname in session_hosts
-        )
+        allowed_host = hostname in _SESSION_MEDIA_HOSTS.get()
+        if not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,63}", hostname) or "\\" in parsed.netloc:
+            raise SafeMediaError("media hostname was rejected")
     else:
         allowed_host = provider == "av123" and hostname in _SESSION_MEDIA_HOSTS.get()
     if (
@@ -309,7 +307,7 @@ def require_allowed_media_url(
     ):
         raise SafeMediaError("media URL was rejected")
     # Process proxy resolves DNS via CONNECT; skip local public-DNS gate.
-    if not proxy_env_configured() and not resolver.is_public(hostname):
+    if (provider in _MANJU_MEDIA_PROVIDERS or not proxy_env_configured()) and not resolver.is_public(hostname):
         raise SafeMediaError("media URL was rejected")
     return raw
 
