@@ -15,6 +15,7 @@ from jav_pilot.api.routes.downloads import DownloadRoutes
 from jav_pilot.api.services.torrents import submit_qb_download
 from jav_pilot.config.app_config import QbittorrentConfig
 from jav_pilot.core.models import SearchBounds
+from jav_pilot.core.observability import emit_json_log
 from jav_pilot.indexers import forum98
 from jav_pilot.indexers.forum98 import Forum98AttachmentError, Forum98Indexer, Forum98PreparationRequired, ForumBrowser, parse_hits, prepare_torrent, resolve, result_for
 from jav_pilot.indexers.torznab import TorznabError, inspect_torrent_video, parse_torrent, torrent_v1_infohash
@@ -26,6 +27,7 @@ from jav_pilot.net.attachment_http import (
     fetch_attachment,
 )
 from jav_pilot.net.browser_fetcher import BrowserInteractionRequired
+from jav_pilot.net.challenges import is_challenge
 from jav_pilot.search.detail_prefetch import _magnet_group
 from jav_pilot.search.engine import aggregate_results
 from jav_pilot.torrent.magnet import parse_magnet
@@ -141,6 +143,32 @@ def test_reading_the_post_adds_display_metadata_but_keeps_download_identity():
     ref = work.magnets[0].source_refs[0].to_dict()
     assert ref["attachment_name"] == "example.TORRENT"
     assert ref["post_size_bytes"] == magnet.post_size_bytes
+    browser.attachment.assert_not_called()
+
+
+def test_posted_copy_button_attribute_survives_same_thread_hash_merging_and_cache():
+    posted = MAGNET + "&dn=Fixture&tr=udp%3A%2F%2Ftracker.example%3A1234"
+    other = "magnet:?xt=urn:btih:" + "a" * 40
+    markup = (
+        '<button data-clipboard-text="' + html.escape(posted) + '">Copy</button>'
+        '<div class="quote"><button data-clipboard-text="' + other + '">Copy quote</button></div>'
+    )
+    browser = Mock()
+    browser.fetch.return_value = HTML.replace(MAGNET + "\n", markup, 1)
+    recovered = resolve(browser, result_for({**ROW, "magnets": []}))
+    (item,) = recovered.magnets
+    assert item.posted_magnet == posted
+    assert result_for({**ROW, "magnets": [item.uri]}).magnets[0].posted_magnet is None
+    stale = replace(recovered, magnets=(replace(item, posted_magnet=None),))
+    sibling = replace(recovered, magnets=(replace(item, uri=item.uri.replace("=101", "=102"), posted_magnet=None),))
+    wrong = replace(recovered, magnets=(replace(item, posted_magnet=other),))
+    assert aggregate_results((wrong,))[0].magnets[0].source_refs[0].posted_magnet is None
+    (group,) = aggregate_results((stale, wrong, sibling, recovered))
+    refs = {ref.uri: ref for magnet in group.magnets for ref in magnet.source_refs}
+    assert refs[item.uri].posted_magnet == posted
+    assert refs[sibling.magnets[0].uri].posted_magnet is None
+    selected = next(magnet for magnet in group.magnets if magnet.source_refs[0].uri == item.uri)
+    assert _magnet_group(selected.to_dict()).source_refs[0].posted_magnet == posted
     browser.attachment.assert_not_called()
 
 
@@ -468,7 +496,7 @@ def test_multiple_files_fetch_only_the_identified_attachment_even_if_qb_fails():
     (404, "forum.php", b"<html/>", "HTTP 404"),
     (200, "member.php?mod=logging&action=login", b"<html/>", "登录"),
     (200, "forum.php?mod=misc&action=attachcredit", b"<html/>", "积分"),
-    (200, "forum.php", b"<title>Just a moment</title>", "人工验证"),
+    (200, "forum.php", b"<title>Just a moment</title>", "不是 .torrent"),
     (200, "forum.php", b"<html>other</html>", "网页"),
     (200, "forum.php", "<div id='messagetext'>请先登录后下载附件</div>".encode(), "登录"),
 ])
@@ -820,6 +848,77 @@ def test_private_file_can_be_uploaded_without_exporting_its_magnet():
         assert prepare_torrent(parse_magnet(request.magnet))["ok"]
         submit_qb_download(request, client=client)
     assert client.add_torrent_file.call_args.args[0] == torrent
+    client.add_magnet.assert_not_called()
+
+
+def test_regular_thread_title_is_not_an_interstitial_and_can_prepare_then_submit(monkeypatch):
+    html = "<html><title>Fixture - 请稍候</title>" + HTML + "</html>"
+    assert is_challenge(html)  # The old rule stopped here even with a valid forum post.
+    browser = ForumBrowser(SearchBounds(), session_origin=ORIGIN, allowed_origins=(ORIGIN,))
+    browser._page = Mock()
+    browser._page.url = thread_url("101")
+    browser._page.goto.return_value.status = 200
+    browser._read_html = Mock(return_value=html)
+    browser.attachment = Mock(return_value=BODY)
+    monkeypatch.setattr("jav_pilot.net.browser_fetcher.PublicHostResolver", lambda **_: Mock(is_public=lambda _: True))
+    client = Mock()
+    client.add_torrent_file.return_value = {"ok": True}
+    with patch("jav_pilot.indexers.forum98.ForumBrowser") as factory:
+        factory.return_value.__enter__.return_value = browser
+        assert prepare_torrent(parse_magnet(REQUEST.magnet))["ok"]
+        client.add_torrent_file.assert_not_called()
+        assert submit_qb_download(REQUEST, client=client)["mode"] == "torrent_file"
+    browser._page.get_by_text.assert_not_called()
+    browser.attachment.assert_called_once()
+    assert client.add_torrent_file.call_args.args[0] == BODY
+    client.add_magnet.assert_not_called()
+
+
+@pytest.mark.parametrize(("body", "status", "header", "destination", "stage", "marker"), [
+    ("<title>请稍候</title><p>Ordinary error page</p>", 200, False, ORIGIN,
+     "forum_attachment", "unexpected_html"),
+    ("<title>请稍候</title><p>您即将访问 / You are about to visit</p><a>确认访问 / Continue</a>",
+     200, False, ORIGIN, "forum_attachment", "browser_confirmation"),
+    ('<title>Hold</title><form id="challenge-form"></form>', 200, False, ORIGIN,
+     "forum_attachment", "challenge_form"),
+    ('<html>Temporary gate</html>', 403, True, CDN, "cdn_attachment", "challenge_header"),
+    ('<div id="cf-challenge-running"></div>', 403, False, CDN, "cdn_attachment", "challenge_form"),
+])
+def test_preparation_diagnostics_classify_the_page_without_secrets(body, status, header, destination, stage, marker):
+    from urllib.parse import urlsplit
+
+    real = ForumBrowser(SearchBounds(), session_origin=ORIGIN, allowed_origins=(ORIGIN,))
+    real._page = Mock()
+    real._page.evaluate.return_value = "Fixture Browser"
+    real._context = Mock()
+    real._context.cookies.return_value = []
+    handler = Mock()
+    handler._read_json_body.return_value = {"magnet": REQUEST.magnet}
+    response = AttachmentResponse(body.encode(), status, destination + "/private?aid=fixture-secret", header)
+    client = Mock()
+    with (
+        patch("jav_pilot.indexers.forum98.ForumBrowser") as factory,
+        patch("jav_pilot.indexers.forum98.fetch_attachment", return_value=response),
+        patch("jav_pilot.api.routes.downloads.emit_json_log", wraps=emit_json_log) as log,
+    ):
+        browser = factory.return_value.__enter__.return_value
+        browser.fetch.return_value = HTML
+        browser.attachment.side_effect = real.attachment
+        DownloadRoutes._handle_prepare_forum98(handler)
+        with pytest.raises(Forum98PreparationRequired):
+            submit_qb_download(REQUEST, client=client)
+        diagnostic = {
+            "stage": stage, "hostname": urlsplit(destination).hostname,
+            "upstream_status": status, "reason": marker,
+        }
+        assert handler._send_json.call_args.args[0]["diagnostic"] == diagnostic
+        assert log.call_args.args == ("forum98", f"torrent_preparation_failed_{stage}")
+        assert log.call_args.kwargs["error_code"] == marker
+        assert log.call_args.kwargs["status"] == status
+        serialized = repr(handler._send_json.call_args) + repr(log.call_args)
+        assert "fixture-secret" not in serialized and "/private" not in serialized
+        assert "Temporary gate" not in serialized
+    client.add_torrent_file.assert_not_called()
     client.add_magnet.assert_not_called()
 
 

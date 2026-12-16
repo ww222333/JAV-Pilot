@@ -299,6 +299,9 @@ class BrowserPageFetcher:
             self._document_status = response.status
             self._document_generation += 1
 
+    def _challenge_pending(self, html: str, *, allow_interstitial_clicks: bool) -> bool:
+        return is_challenge(html)
+
     def fetch(self, url: str, *, allow_interstitial_clicks: bool = True) -> str:
         if not self._page:
             raise BrowserFetchError("browser fetcher is not started")
@@ -356,7 +359,7 @@ class BrowserPageFetcher:
                         "HTTP 403: source firewall blocked this network"
                     )
                 gate = age_gate(html, self._page.url)
-                pending = is_challenge(html) or gate is not None
+                pending = self._challenge_pending(html, allow_interstitial_clicks=allow_interstitial_clicks) or gate is not None
                 if pending:
                     if not allow_interstitial_clicks:
                         raise BrowserInteractionRequired("site requires manual verification")

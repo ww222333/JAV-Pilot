@@ -23,7 +23,7 @@ from ..manju_collect.forum98 import (
 from ..manju_collect.store import manju_collect_store
 from ..net.attachment_http import AttachmentTransportError, fetch_attachment
 from ..net.browser_fetcher import BrowserFetchError, BrowserInteractionRequired, BrowserPageFetcher
-from ..net.challenges import is_challenge, is_firewall_block
+from ..net.challenges import forum_verification_marker, is_firewall_block
 from ..torrent.magnet import parse_magnet, parse_magnet_text
 from .base import Indexer
 from .torznab import TorznabError, inspect_torrent_video
@@ -49,32 +49,79 @@ def _remember_video(info_hash: str, video: TorrentVideoPreview) -> None:
             _VIDEO_CACHE.popitem(last=False)
 
 
+_DIAGNOSTIC_STAGES = {
+    "thread": "读取帖子",
+    "forum_attachment": "原站附件",
+    "cdn_attachment": "附件服务器",
+    "metainfo": "种子文件校验",
+}
+_DIAGNOSTIC_HOSTS = frozenset({urlsplit(ORIGIN).hostname, urlsplit(_ATTACHMENT_CDN).hostname})
+_GATE_LABELS = {
+    "challenge_header": "验证响应头",
+    "challenge_form": "验证表单",
+    "challenge_script": "验证页脚本",
+    "browser_confirmation": "站点确认页",
+    "browser_gate": "浏览器验证页",
+}
+
+
 class Forum98AttachmentError(ValueError):
-    pass
+    def __init__(self, message: str, *, stage: str = "", host: str | None = None,
+                 status: int | None = None, reason: str = ""):
+        self.diagnostic: dict[str, str | int] = {}
+        if stage in _DIAGNOSTIC_STAGES:
+            self.diagnostic["stage"] = stage
+            parts = [_DIAGNOSTIC_STAGES[stage]]
+            if host and host in _DIAGNOSTIC_HOSTS:
+                self.diagnostic["hostname"] = host
+                parts.append(host)
+            if type(status) is int and 100 <= status <= 599:
+                self.diagnostic["upstream_status"] = status
+                parts.append(f"HTTP {status}")
+            if reason:
+                self.diagnostic["reason"] = reason
+                if reason in _GATE_LABELS:
+                    parts.append(_GATE_LABELS[reason])
+            message += " (" + " / ".join(parts) + ")"
+        super().__init__(message)
 
 
-def _attachment_error(body: bytes, *, status: int = 200, final_url: str = "") -> Forum98AttachmentError:
+def _attachment_error(
+    body: bytes, *, status: int | None = None, final_url: str = "",
+    stage: str = "", challenge_header: bool = False,
+) -> Forum98AttachmentError:
     parsed = urlsplit(final_url)
+    host = parsed.hostname
+    stage = stage or ("cdn_attachment" if host == urlsplit(_ATTACHMENT_CDN).hostname
+                      else "forum_attachment" if host else "metainfo")
+
+    def failure(message: str, reason: str) -> Forum98AttachmentError:
+        return Forum98AttachmentError(message, stage=stage, host=host, status=status, reason=reason)
+
     query = dict(parse_qsl(parsed.query))
     text = body[:65536].decode("utf-8-sig", errors="replace")
     if "\ufffd" in text:
         text = body[:65536].decode("gb18030", errors="replace")
     if is_firewall_block(text):
-        return Forum98AttachmentError("98堂拦截了 Pilot 所在设备的网络请求")
-    if is_challenge(text):
-        return Forum98AttachmentError("98堂要求 Pilot 的浏览会话进行人工验证；可先在浏览器下载种子，再导入 qBittorrent")
+        return failure("98堂拦截了 Pilot 所在设备的网络请求", "firewall_block")
+    if not challenge_header and "\u786e\u8ba4\u8bbf\u95ee" in text and (
+        "\u60a8\u5373\u5c06\u8bbf\u95ee" in text or "you are about to visit" in text.lower()
+    ):
+        return failure("98堂返回访问确认页，并未提供种子文件", "browser_confirmation")
+    if marker := forum_verification_marker(text, challenge_header=challenge_header):
+        return failure("98堂返回人工验证页，并未提供种子文件", marker)
     login_page = parsed.path == "/member.php" and query.get("mod") == "logging"
     if login_page or status == 401:
-        return Forum98AttachmentError("98堂要求 Pilot 的浏览会话登录；你的普通浏览器登录不会自动共享")
+        return failure("98堂要求 Pilot 的浏览会话登录；你的普通浏览器登录不会自动共享", "login_required")
     confirm_page = parsed.path == "/forum.php" and query.get("mod") == "misc" and query.get("action") in {"attachcredit", "attachpay"}
     if confirm_page:
-        return Forum98AttachmentError("98堂要求手动确认或使用积分；请在站内下载种子后导入 qBittorrent")
+        return failure("98堂要求手动确认或使用积分", "credit_confirmation")
     if status in {404, 410}:
-        return Forum98AttachmentError(f"98堂附件已找不到（HTTP {status}）")
+        return failure("98堂附件已找不到", "attachment_missing")
     if status == 403:
-        return Forum98AttachmentError("98堂拒绝 Pilot 的附件请求（HTTP 403）；请检查容器网络或附件权限")
-    if status != 200:
-        return Forum98AttachmentError(f"98堂附件请求失败（HTTP {status}）")
+        return failure("98堂拒绝 Pilot 的附件请求；请检查容器网络或附件权限", "attachment_denied")
+    if status is not None and status != 200:
+        return failure(f"98堂附件请求失败（HTTP {status}）", "http_error")
     if text.lstrip().startswith("<"):
         soup = BeautifulSoup(text, "html.parser")
         message = soup.select_one("#messagetext")
@@ -85,8 +132,8 @@ def _attachment_error(body: bytes, *, status: int = 200, final_url: str = "") ->
             return Forum98AttachmentError("98堂报告 Pilot 的浏览会话没有附件下载权限")
         if re.search(r"附件.{0,12}(?:过期|過期|不存在)", text):
             return Forum98AttachmentError("98堂报告附件链接已失效")
-        return Forum98AttachmentError("98堂返回的是网页，不是 .torrent 文件；可在原帖手动下载后导入 qBittorrent")
-    return Forum98AttachmentError("98堂返回的附件不是可验证的 .torrent 文件")
+        return failure("98堂返回的是网页，不是 .torrent 文件", "unexpected_html")
+    return failure("98堂返回的附件不是可验证的 .torrent 文件", "invalid_metainfo")
 
 
 def parse_hits(html: str) -> list[dict]:
@@ -118,6 +165,11 @@ class ForumBrowser(BrowserPageFetcher):
         # Startup gets its own budget before verification and search begin.
         self._deadline = time.monotonic() + search_bounds.timeout_seconds
         return self
+
+    def _challenge_pending(self, html: str, *, allow_interstitial_clicks: bool) -> bool:
+        if allow_interstitial_clicks:
+            return super()._challenge_pending(html, allow_interstitial_clicks=True)
+        return forum_verification_marker(html) is not None
 
     def attachment(self, url: str, referer: str) -> bytes:
         if not self._page or not self._navigation_allowed(url) or not self._navigation_allowed(referer):
@@ -173,8 +225,12 @@ class ForumBrowser(BrowserPageFetcher):
                 "size": "98堂返回的种子文件超过 4 MB",
             }
             raise Forum98AttachmentError(messages.get(exc.kind, "Pilot 与 98堂附件服务器的连接失败")) from None
-        if attachment.status != 200 or attachment.body.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"<"):
-            raise _attachment_error(attachment.body, status=attachment.status, final_url=attachment.url)
+        if (attachment.challenge_header or attachment.status != 200
+                or attachment.body.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"<")):
+            raise _attachment_error(
+                attachment.body, status=attachment.status, final_url=attachment.url,
+                challenge_header=attachment.challenge_header,
+            )
         return attachment.body
 
     def search_forum(self, query: str, number: int, search_url: str = "") -> str:
@@ -212,16 +268,18 @@ class ForumBrowser(BrowserPageFetcher):
         return self._page_html()
 
 
-def _posted_magnet(magnet: MagnetInfo) -> str:
-    # Keep the posted tracker, display name and other fields; never carry Pilot routing keys.
-    internal = {"x.98tang", "x.ptlisting"}
-    uri = magnet.uri
-    if not any(key.casefold() in internal for key in magnet.params):
-        return uri
-    parts = urlsplit(uri)
+def _posted_magnet(magnet: MagnetInfo) -> str | None:
+    routing = {"x.98tang", "x.ptlisting"}
+    names = {key.casefold() for key in magnet.params}
+    if not names.intersection(routing):
+        return magnet.uri
+    # An identifier and an internal routing key alone are not an original link.
+    if not names.difference(routing | {"xt"}):
+        return None
+    parts = urlsplit(magnet.uri)
     query = "&".join(
         segment for segment in parts.query.split("&")
-        if unquote_plus(segment.partition("=")[0]).casefold() not in internal
+        if unquote_plus(segment.partition("=")[0]).casefold() not in routing
     )
     return urlunsplit(parts._replace(query=query))
 
@@ -340,6 +398,7 @@ def require_prepared_torrent(magnet: MagnetInfo) -> ForumTorrentFile:
 
 def download_torrent(tid: str, info_hash: str) -> ForumTorrentFile:
     url = thread_url(tid)
+    browser = None
     try:
         with ForumBrowser(SearchBounds(timeout_seconds=30), session_origin=ORIGIN,
                           allowed_origins=(ORIGIN,)) as browser:
@@ -349,7 +408,10 @@ def download_torrent(tid: str, info_hash: str) -> ForumTorrentFile:
             except ValueError as exc:
                 # A missing post often means the thread itself has gated access.
                 if not BeautifulSoup(html, "html.parser").select_one("#thread_subject"):
-                    raise _attachment_error(html.encode(), final_url=browser._page.url) from None
+                    raise _attachment_error(
+                        html.encode(), status=browser._document_status, final_url=browser._page.url,
+                        stage="thread",
+                    ) from None
                 raise Forum98AttachmentError(str(exc)) from None
             body = browser.attachment(attachment.url, url)
             try:
@@ -361,12 +423,23 @@ def download_torrent(tid: str, info_hash: str) -> ForumTorrentFile:
             if video is not None:
                 _remember_video(info_hash, video)
             return ForumTorrentFile(body, attachment.filename, video)
-    except BrowserInteractionRequired:
-        raise Forum98AttachmentError("98堂要求 Pilot 的浏览会话手动验证；可先在浏览器下载种子，再导入 qBittorrent") from None
+    except BrowserInteractionRequired as exc:
+        confirmation = str(exc) == "site requires browser confirmation"
+        raise Forum98AttachmentError(
+            "98堂返回访问确认页" if confirmation else "98堂要求 Pilot 的浏览会话手动验证",
+            stage="thread", host=urlsplit(ORIGIN).hostname, status=getattr(browser, "_document_status", None),
+            reason="browser_confirmation" if confirmation else "browser_gate",
+        ) from None
     except ValueError:
         raise
+    except BrowserFetchError:
+        # Browser exceptions can contain signed URLs; only report the controlled phase.
+        raise Forum98AttachmentError(
+            "Pilot 无法读取 98堂帖子，请检查容器到站点的网络",
+            stage="thread", host=urlsplit(ORIGIN).hostname, status=getattr(browser, "_document_status", None),
+            reason="thread_read_failed",
+        ) from None
     except Exception:
-        # Browser errors may include a session-specific URL; keep them out of user messages.
         raise Forum98AttachmentError("Pilot 无法读取 98堂帖子，请检查容器到站点的网络") from None
 
 

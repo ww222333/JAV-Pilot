@@ -8,6 +8,7 @@ from http import HTTPStatus
 from ...config.app_config import AppConfig
 from ...config.settings import SettingsError, load_settings, normalize_settings
 from ...core.guards import QueryError
+from ...core.observability import current_correlation_id, emit_json_log
 from ...downloads.history import (
     DownloadHistoryError,
     code_identities_in_name,
@@ -333,7 +334,7 @@ class DownloadRoutes(CommonErrorResponses):
         self._send_json(result)
 
     def _handle_prepare_forum98(self) -> None:
-        from ...indexers.forum98 import prepare_torrent
+        from ...indexers.forum98 import Forum98AttachmentError, prepare_torrent
 
         try:
             payload = self._read_json_body(4096)
@@ -341,6 +342,15 @@ class DownloadRoutes(CommonErrorResponses):
             if set(payload) != {"magnet"} or not isinstance(magnet, str):
                 raise ValueError("缺少有效的 98 堂附件标识")
             result = prepare_torrent(parse_magnet(magnet))
+        except Forum98AttachmentError as exc:
+            if exc.diagnostic:
+                safe_status = ({"status": exc.diagnostic["upstream_status"]}
+                               if "upstream_status" in exc.diagnostic else {})
+                emit_json_log("forum98", f"torrent_preparation_failed_{exc.diagnostic['stage']}", level="warning",
+                              correlation_id=current_correlation_id(),
+                              error_code=exc.diagnostic.get("reason", "unknown"), **safe_status)
+            self._send_json({"ok": False, "error": str(exc), "diagnostic": exc.diagnostic}, HTTPStatus.BAD_REQUEST)
+            return
         except ValueError as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return

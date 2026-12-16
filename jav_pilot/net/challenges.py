@@ -87,6 +87,28 @@ def is_challenge(html: str) -> bool:
     )
 
 
+def forum_verification_marker(html: str, *, challenge_header: bool = False) -> str | None:
+    """Identify an actual interstitial, not a generic title or passive widget script."""
+    if challenge_header:
+        return "challenge_header"
+    lower = html.lower()
+    has_form_hint = "challenge-form" in lower or "cf-challenge-running" in lower
+    has_script_hint = "/cdn-cgi/challenge-platform/" in lower and (
+        "_cf_chl_opt" in lower or re.search(r"function\s+_0x[0-9a-f]+\b", lower) is not None
+    )
+    if not has_form_hint and not has_script_hint:
+        return None
+    from bs4 import BeautifulSoup
+
+    document = BeautifulSoup(html, "html.parser")
+    if document.select_one("form#challenge-form, #cf-challenge-running"):
+        return "challenge_form"
+    # Do not treat security JavaScript on a regular post as an interstitial.
+    if has_script_hint and not document.select_one("#thread_subject, [id^=postmessage_], main, article"):
+        return "challenge_script"
+    return None
+
+
 def try_verification_checkbox(page: object, deadline: float) -> bool:
     """Interact only with a visible checkbox in the trusted verification frame."""
     if time.monotonic() >= deadline:

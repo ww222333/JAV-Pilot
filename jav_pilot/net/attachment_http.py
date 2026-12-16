@@ -69,6 +69,7 @@ class AttachmentResponse:
     body: bytes
     status: int
     url: str
+    challenge_header: bool = False
 
 
 def _cookie_jar(requests, browser_cookies: list[dict], hostname: str):
@@ -245,7 +246,10 @@ def fetch_attachment(
                     raise
                 except Exception as exc:
                     raise _request_failure(exc, deadline) from None
-                return AttachmentResponse(bytes(body), status, url)
+                return AttachmentResponse(
+                    bytes(body), status, url,
+                    challenge_header=response.headers.get("cf-mitigated", "").strip().lower() == "challenge",
+                )
             finally:
                 response.close()
     raise AttachmentTransportError("redirect")

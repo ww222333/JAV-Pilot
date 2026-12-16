@@ -300,7 +300,14 @@ def attachment_for_hash(html: str, info_hash: str) -> TorrentAttachment:
 def _post_magnets(post: Tag) -> tuple[str, list[str]]:
     for node in post.select("script, style, .quote, .pstatus, .aimg_tip"):
         node.decompose()
-    links = [a["href"] for a in post.select("a[href]") if a["href"].lower().startswith("magnet:?")]
+    links = []
+    # A visible copy control can keep its original URI out of the text node.
+    # Only use explicit first-post magnet fields, not scripts or quoted replies.
+    for selector, attribute in (("[data-clipboard-text]", "data-clipboard-text"), ("a[href]", "href")):
+        for node in post.select(selector):
+            value = str(node[attribute]).strip()
+            if value.casefold().startswith("magnet:?"):
+                links.append(value)
     body = post.get_text("\n", strip=True)
     return body, extract_magnets("\n".join([*links, body]))
 

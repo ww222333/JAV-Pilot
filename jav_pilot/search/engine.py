@@ -24,6 +24,7 @@ from ..core.search_diagnostics import search_event
 from ..core.diagnostic_log import record_diagnostic, record_source_errors
 from ..core.guards import looks_like_catalog_query, normalize_query
 from ..core.observability import current_correlation_id
+from ..torrent.magnet import parse_magnet
 from ..indexers import Fc2Indexer, Indexer, JavBusIndexer, JavDbIndexer
 from ..indexers.fc2 import fc2_product_id
 from ..indexers.fanza import FanzaIndexer
@@ -1215,8 +1216,25 @@ class _MagnetBuilder:
         elif self.size_bytes is None and reported_size is not None:
             self.size_bytes = reported_size
 
+        posted = None
+        if source_id == "98tang" and magnet.posted_magnet:
+            try:
+                original = parse_magnet(magnet.posted_magnet)
+            except ValueError:
+                pass
+            else:
+                if (original.info_hash == self.info_hash
+                        and not any(key.casefold() in {"x.98tang", "x.ptlisting"} for key in original.params)):
+                    posted = original.uri
         ref_key = (source_id, magnet.uri)
         if ref_key in self.ref_keys:
+            if posted:
+                # A live response can recover the original link for the exact
+                # same 98 thread+hash that previously came from an old cache.
+                for index, ref in enumerate(self.source_refs):
+                    if (ref.source_id, ref.uri) == ref_key and not ref.posted_magnet:
+                        self.source_refs[index] = replace(ref, posted_magnet=posted)
+                        break
             return
         self.ref_keys.add(ref_key)
         self.source_refs.append(
@@ -1231,7 +1249,7 @@ class _MagnetBuilder:
                 reported_seeders=magnet.reported_seeders,
                 reported_leechers=magnet.reported_leechers,
                 reported_at=magnet.reported_at,
-                posted_magnet=magnet.posted_magnet if source_id == "98tang" else None,
+                posted_magnet=posted,
                 attachment_name=magnet.attachment_name if source_id == "98tang" else None,
                 post_size_bytes=magnet.post_size_bytes if source_id == "98tang" else None,
                 torrent_video=magnet.torrent_video if source_id == "98tang" else None,
