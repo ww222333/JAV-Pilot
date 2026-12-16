@@ -295,12 +295,12 @@ def _file_handles(tid: str, magnets: list[str], forum_meta: object = None) -> tu
         post_size = meta.get("post_size_bytes")
         size = post_size if type(post_size) is int and 0 < post_size <= 10**16 else None
         handles.append(replace(
-            parse_magnet(f"magnet:?xt=urn:btih:{m.info_hash}&x.98tang={tid}"),
+            parse_magnet(m.uri),
             display_name=m.display_name, exact_length=m.exact_length,
             posted_magnet=_posted_magnet(m),
             attachment_name=safe_attachment_label(meta.get("attachment_name")) or None,
             post_size_bytes=size if not (m.exact_length and m.exact_length > 0) else None,
-            torrent_video=_cached_video(m.info_hash),
+            torrent_video=None,
         ))
     return tuple(handles)
 

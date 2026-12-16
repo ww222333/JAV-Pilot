@@ -214,18 +214,15 @@ def submit_qb_download(
     parsed_magnet = parse_magnet(request.magnet)
     thread_ids = parsed_magnet.params.get("x.98tang")
     if thread_ids is not None or request.magnet_info.get("source_id") == "98tang":
-        # Fail closed, including stale search results, rejected files and qB errors.
-        if not thread_ids or len(thread_ids) != 1:
-            raise DownloaderError("98堂帖子标识丢失，请刷新搜索结果后重试")
-        from ...indexers.forum98 import require_prepared_torrent
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-        torrent = require_prepared_torrent(parsed_magnet)
-        result = downloader.add_torrent_file(
-            torrent.body, request, before_submit=before_submit, filename=torrent.filename
-        )
-        result["mode"] = "torrent_file"
-        if torrent.video is not None:
-            result["torrent_video"] = torrent.video.to_dict()
+        parts = urlsplit(request.magnet)
+        query = urlencode([
+            (key, value) for key, value in parse_qsl(parts.query)
+            if key.casefold() not in {"x.98tang", "x.ptlisting"}
+        ])
+        request = replace(request, magnet=urlunsplit(parts._replace(query=query)))
+        result = downloader.add_magnet(request, before_submit=before_submit)
     else:
         result = None
         try:

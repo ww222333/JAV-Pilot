@@ -51,7 +51,8 @@ function setPreparation(key: string, state?: Preparation) {
 }
 
 export function isForumTorrent(magnet: WorkMagnet) {
-  return magnet.source_refs[0]?.source_id === '98tang'
+  // Forum results are real magnets and use the normal qB submission path.
+  return false
 }
 
 export function forumTorrentKey(magnet: WorkMagnet): string {

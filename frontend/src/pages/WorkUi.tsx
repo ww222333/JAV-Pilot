@@ -215,7 +215,7 @@ export function isPrivateTorrentMagnet(
     sites.filter((site) => site.parser_profile === 'torznab-private').map((site) => site.id),
   )
   return magnet.source_refs.some((source) => {
-    if (source.source_id === '98tang' || privateSiteIds.has(source.source_id)) return true
+    if (privateSiteIds.has(source.source_id)) return true
     try {
       const parsed = new URL(source.uri)
       return parsed.protocol === 'magnet:' && parsed.searchParams.has('x.ptlisting')
