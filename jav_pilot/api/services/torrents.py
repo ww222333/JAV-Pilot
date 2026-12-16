@@ -20,7 +20,6 @@ from ...torrent.inputs import (
 )
 from ...torrent.magnet import parse_magnet
 from ...torrent.magnet_probe import MagnetProbeConflictError
-from ...torrent.organizer import apply_organizer
 from ...torrent.pt_import import (
     PtImportError,
     expand_pt_import_urls,
@@ -194,12 +193,8 @@ def submit_qb_download(
     settings: dict[str, object] | None = None,
     register_metadata: bool = True,
 ) -> dict[str, object]:
-    organize_match = None
-    if request.auto_organize:
-        request, organize_match = apply_organizer(
-            request,
-            load_settings() if settings is None else settings,
-        )
+    # Destination selection belongs to download submission. Completion-time
+    # organization independently matches its rules after the files are ready.
     metadata_code = download_metadata_code(request.result)
     before_submit: Callable[[str], None] | None = None
     metadata_registered: bool | None = None
@@ -241,8 +236,6 @@ def submit_qb_download(
         if result is None:
             result = downloader.add_magnet(request, before_submit=before_submit)
     invalidate_torrent_history_cache()
-    if organize_match:
-        result["organize"] = organize_match
     if (
         metadata_code is not None
         and register_metadata
