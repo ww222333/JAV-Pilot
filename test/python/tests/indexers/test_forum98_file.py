@@ -1,7 +1,8 @@
 """Offline Discuz -> search -> real multipart encoder; no real HTTP or torrent jobs."""
 
-import base64
 import hashlib
+import http.server
+import threading
 from collections import OrderedDict
 from dataclasses import replace
 from unittest.mock import Mock, MagicMock, patch
@@ -16,7 +17,9 @@ from jav_pilot.indexers.torznab import TorznabError, inspect_torrent_video, pars
 from jav_pilot.library import cloud_download
 from jav_pilot.manju_collect.forum98 import ORIGIN, parse_detail, thread_url, torrent_attachments
 from jav_pilot.manju_collect.store import ManjuCollectStore
+from jav_pilot.net.attachment_http import AttachmentResponse, AttachmentTransportError, fetch_attachment
 from jav_pilot.net.browser_fetcher import BrowserInteractionRequired
+from jav_pilot.search.detail_prefetch import _magnet_group
 from jav_pilot.search.engine import aggregate_results
 from jav_pilot.torrent.magnet import parse_magnet
 from jav_pilot.torrent.qbittorrent import (
@@ -287,17 +290,19 @@ def test_unicode_safe_multipart_name_is_preserved():
     assert 'filename="测试 附件.torrent"'.encode() in sent
 
 
-def test_multiple_files_and_qb_failure_do_not_fall_back():
+def test_multiple_files_fetch_only_the_identified_attachment_even_if_qb_fails():
     client = Mock()
     client.add_torrent_file.side_effect = DownloaderError("rejected")
     with patch("jav_pilot.indexers.forum98.ForumBrowser") as factory:
         browser = factory.return_value.__enter__.return_value
         other = ANCHOR.replace("YWJjZA", "other").replace("example.TORRENT", "wrong.torrent")
-        browser.fetch.return_value = HTML.replace(ANCHOR, other + ANCHOR)
-        browser.attachment.side_effect = [BODY.replace(b"a.bin", b"b.bin"), BODY]
+        browser.fetch.return_value = HTML.replace(ANCHOR, other + ANCHOR).replace(
+            MAGNET + "\n", MAGNET + "&dn=example\n", 1
+        )
+        browser.attachment.return_value = BODY
         with pytest.raises(DownloaderError, match="rejected"):
             submit_qb_download(REQUEST, client=client)
-    assert browser.attachment.call_count == 2
+    browser.attachment.assert_called_once_with(torrent_attachments(HTML)[0].url, thread_url("101"))
     assert client.add_torrent_file.call_args.args[0] == BODY
     assert client.add_torrent_file.call_args.kwargs["filename"] == "example.TORRENT"
     client.add_magnet.assert_not_called()
@@ -316,14 +321,128 @@ def test_multiple_files_and_qb_failure_do_not_fall_back():
 def test_attachment_response_reports_distinct_failure(status, location, data, message):
     browser = ForumBrowser(SearchBounds(), session_origin=ORIGIN, allowed_origins=(ORIGIN,))
     browser._page = Mock()
-    browser._page.evaluate.return_value = {
-        "status": status, "finalUrl": f"{ORIGIN}/{location}", "body": base64.b64encode(data)
-    }
-    with pytest.raises(Forum98AttachmentError, match=message):
-        browser.attachment(torrent_attachments(HTML)[0].url, thread_url("101"))
-    js = browser._page.evaluate.call_args.args[0]
-    assert 'mode: "same-origin"' in js
-    assert 'credentials: "same-origin"' in js
+    browser._page.evaluate.return_value = "Fixture Browser"
+    browser._context = Mock()
+    browser._context.cookies.return_value = []
+    with patch("jav_pilot.indexers.forum98.fetch_attachment",
+               return_value=AttachmentResponse(data, status, f"{ORIGIN}/{location}")) as transport:
+        with pytest.raises(Forum98AttachmentError, match=message):
+            browser.attachment(torrent_attachments(HTML)[0].url, thread_url("101"))
+    assert browser._page.evaluate.call_args.args[0] == "navigator.userAgent"
+    assert transport.call_args.kwargs["origin"] == ORIGIN
+
+
+def test_ambiguous_attachments_do_not_make_a_download_request():
+    client = Mock()
+    other = ANCHOR.replace("YWJjZA", "other")
+    with patch("jav_pilot.indexers.forum98.ForumBrowser") as factory:
+        browser = factory.return_value.__enter__.return_value
+        browser.fetch.return_value = HTML.replace(ANCHOR, other + ANCHOR)
+        with pytest.raises(Forum98AttachmentError, match="多个附件"):
+            submit_qb_download(REQUEST, client=client)
+    browser.attachment.assert_not_called()
+    client.add_torrent_file.assert_not_called()
+    client.add_magnet.assert_not_called()
+
+
+@pytest.mark.parametrize("kind,message", [
+    ("cross_origin", "非本站"),
+    ("tls", "HTTPS"),
+    ("timeout", "超时"),
+    ("network", "连接失败"),
+])
+def test_transport_failure_is_specific_and_no_second_fetch_or_qb_job(kind, message):
+    client = Mock()
+    with patch("jav_pilot.indexers.forum98.ForumBrowser") as factory:
+        browser = factory.return_value.__enter__.return_value
+        browser.fetch.return_value = HTML
+        real = ForumBrowser(SearchBounds(), session_origin=ORIGIN, allowed_origins=(ORIGIN,))
+        real._page = Mock()
+        real._page.evaluate.return_value = "Fixture Browser"
+        real._context = Mock()
+        real._context.cookies.return_value = []
+        browser.attachment.side_effect = real.attachment
+        with patch("jav_pilot.indexers.forum98.fetch_attachment", side_effect=AttachmentTransportError(kind)) as fetch:
+            with pytest.raises(Forum98AttachmentError, match=message):
+                submit_qb_download(REQUEST, client=client)
+    fetch.assert_called_once()
+    client.add_torrent_file.assert_not_called()
+    client.add_magnet.assert_not_called()
+
+
+def test_scoped_http_transport_follows_only_normal_same_origin_redirects(monkeypatch):
+    import time
+
+    hits = []
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            hits.append((self.path, self.headers.get("Cookie"), self.headers.get("Referer")))
+            if self.path == "/file":
+                status, location, data = 302, "/storage/fixture.torrent", b""
+            elif self.path == "/cross":
+                status, location, data = 302, f"http://127.0.0.1:{sink.server_port}/no", b""
+            elif self.path == "/self":
+                status, location, data = 302, "/self", b""
+            elif self.path == "/login":
+                status, location, data = 302, "/member.php?mod=logging&action=login", b""
+            elif self.path == "/large":
+                status, location, data = 200, "", b"d" * (4 * 1024 * 1024 + 1)
+            else:
+                status, location, data = 200, "", BODY
+            self.send_response(status)
+            if location:
+                self.send_header("Location", location)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except OSError:
+                pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    sink = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    for process in (server, sink):
+        threading.Thread(target=process.serve_forever, daemon=True).start()
+    try:
+        origin = f"http://127.0.0.1:{server.server_port}"
+        monkeypatch.setattr("jav_pilot.net.attachment_http.resolve_public_addresses", lambda *_: ("127.0.0.1",))
+        options = dict(
+            origin=origin, referer=origin + "/thread", max_bytes=4 * 1024 * 1024,
+            browser_cookies=[
+                {"name": "fixture", "value": "allowed", "path": "/"},
+                {"name": "do_not_send", "value": "no", "path": "/unrelated"},
+                {"name": "partitioned", "value": "no", "path": "/", "partitionKey": "https://elsewhere.example"},
+            ],
+            user_agent="Fixture Browser", proxy=None, check_gate=lambda _url: None,
+        )
+        result = fetch_attachment(origin + "/file", deadline=time.monotonic()+5, **options)
+        assert result.body == BODY and result.url.endswith("fixture.torrent")
+        assert hits[:2] == [
+            ("/file", "fixture=allowed", origin + "/thread"),
+            ("/storage/fixture.torrent", "fixture=allowed", origin + "/thread"),
+        ]
+        for path, kind in [("/cross", "cross_origin"), ("/self", "redirect"), ("/large", "size")]:
+            with pytest.raises(AttachmentTransportError, match=kind):
+                fetch_attachment(origin + path, deadline=time.monotonic()+5, **options)
+        browser = ForumBrowser(SearchBounds(), session_origin=origin, allowed_origins=(origin,))
+        browser._page = Mock()
+        browser._page.evaluate.return_value = "Fixture Browser"
+        browser._context = Mock()
+        browser._context.cookies.return_value = options["browser_cookies"]
+        for key in ("JAV_PILOT_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+            monkeypatch.delenv(key, raising=False)
+        with pytest.raises(Forum98AttachmentError, match="登录"):
+            browser.attachment(origin + "/login", origin + "/thread")
+        assert not any(path.startswith(("/no", "/member.php")) for path, *_ in hits)
+        assert sum(path == "/self" for path, *_ in hits) == 1
+    finally:
+        for process in (server, sink):
+            process.shutdown()
+            process.server_close()
 
 
 def test_private_file_can_be_uploaded_without_exporting_its_magnet():
@@ -356,6 +475,20 @@ def test_site_verification_is_not_clicked_and_no_qb_submission():
     browser.attachment.assert_not_called()
     client.add_magnet.assert_not_called()
     client.add_torrent_file.assert_not_called()
+
+
+def test_detail_prefetch_roundtrip_keeps_only_original_matching_98_link():
+    posted = MAGNET + "&dn=Fixture%20Name&tr=udp%3A%2F%2Ftracker.example%3A1234"
+    (work,) = aggregate_results((result_for({**ROW, "magnets": [posted]}),))
+    saved = work.to_dict()["magnets"][0]
+    original = saved["source_refs"][0]
+    kept = _magnet_group(saved).to_dict()["source_refs"][0]
+    assert kept["posted_magnet"] == posted
+    assert kept["uri"] == REQUEST.magnet
+    for value in (None, REQUEST.magnet, posted + "&x%2Eptlisting=forged",
+                  "magnet:?xt=urn:btih:" + "f" * 40):
+        snapshot = {**saved, "source_refs": [{**original, "posted_magnet": value}]}
+        assert "posted_magnet" not in _magnet_group(snapshot).to_dict()["source_refs"][0]
 
 
 def test_old_98_results_blocked_non_98_magnets_unchanged():

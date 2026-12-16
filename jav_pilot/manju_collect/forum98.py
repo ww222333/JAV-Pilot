@@ -185,6 +185,33 @@ def torrent_display_metadata(
     return output
 
 
+def attachment_for_hash(html: str, info_hash: str) -> TorrentAttachment:
+    """Identify one download before making a request that could count as a download."""
+    links = torrent_attachments(html)
+    if not links:
+        raise ValueError("98堂首帖未显示可用的 .torrent 附件")
+    if len(links) == 1:
+        return links[0]
+    soup = BeautifulSoup(html, "html.parser")
+    post = soup.select_one('td[id^="postmessage_"]')
+    assert post is not None  # torrent_attachments() already required the first post.
+    body, magnets = _post_magnets(post)
+    label = torrent_display_metadata(magnets, links, body).get(info_hash, {}).get("attachment_name")
+    if label:
+        matches = [link for link in links if link.filename == label]
+        if len(matches) == 1:
+            return matches[0]
+    raise ValueError("98堂首帖有多个附件，无法确认所选种子对应哪一个；请在原帖手动选择")
+
+
+def _post_magnets(post: Tag) -> tuple[str, list[str]]:
+    for node in post.select("script, style, .quote, .pstatus, .aimg_tip"):
+        node.decompose()
+    links = [a["href"] for a in post.select("a[href]") if a["href"].lower().startswith("magnet:?")]
+    body = post.get_text("\n", strip=True)
+    return body, extract_magnets("\n".join([*links, body]))
+
+
 def parse_detail(html: str, channel: str) -> dict:
     soup = BeautifulSoup(html, "html.parser")
     title = soup.select_one("#thread_subject")
@@ -197,11 +224,7 @@ def parse_detail(html: str, channel: str) -> dict:
     ]
     if boards and boards[-1] != str(BOARDS[channel]):
         raise ValueError("98堂帖子已移动到其他版块")
-    for node in post.select("script, style, .quote, .pstatus, .aimg_tip"):
-        node.decompose()
-    links = [a["href"] for a in post.select("a[href]") if a["href"].lower().startswith("magnet:?")]
-    body = post.get_text("\n", strip=True)
-    magnets = extract_magnets("\n".join([*links, body]))
+    body, magnets = _post_magnets(post)
     images = []
     for img in post.select("img"):
         url = str(img.get("file") or img.get("zoomfile") or img.get("src") or "")

@@ -30,6 +30,7 @@ from ..core.models import (
     WorkResult,
     WorkSource,
 )
+from ..torrent.magnet import MagnetError, parse_magnet
 
 
 LOGGER = logging.getLogger(__name__)
@@ -1765,15 +1766,34 @@ def _magnet_group(value: object) -> MagnetGroup:
     )
 
 
+def _forum_posted_magnet(value: object, handle: str) -> str | None:
+    # The original is optional. Never synthesize a copy link from an internal handle.
+    if not isinstance(value, str):
+        return None
+    try:
+        original = parse_magnet(value.strip())
+        internal = parse_magnet(handle)
+    except (MagnetError, ValueError):
+        return None
+    if (
+        original.info_hash != internal.info_hash
+        or any(key.casefold() in {"x.98tang", "x.ptlisting"} for key in original.params)
+    ):
+        return None
+    return original.uri
+
+
 def _magnet_ref(value: object) -> MagnetSourceRef:
     if not isinstance(value, Mapping):
         raise DetailPrefetchValidationError("detail prefetch magnet source is invalid")
     source_id = _required_text(value.get("source_id"), "source_id", 64).lower()
     if _SITE_ID_RE.fullmatch(source_id) is None:
         raise DetailPrefetchValidationError("detail prefetch source_id is invalid")
+    uri = _required_text(value.get("uri"), "magnet uri", 16_384)
     return MagnetSourceRef(
         source_id=source_id,
-        uri=_required_text(value.get("uri"), "magnet uri", 16_384),
+        uri=uri,
+        posted_magnet=_forum_posted_magnet(value.get("posted_magnet"), uri) if source_id == "98tang" else None,
         display_name=_optional_text(value.get("display_name"), 2_000),
         reported_size_text=_optional_text(value.get("reported_size_text"), 128),
         reported_size_bytes=_optional_int(
