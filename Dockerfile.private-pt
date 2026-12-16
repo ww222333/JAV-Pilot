@@ -1,4 +1,4 @@
-# Thin overlay + rebuilt frontend for the private-PT fork.
+# Rebuilt frontend and Python package over the runtime image.
 ARG BASE_IMAGE=drdon1234/jav-pilot:latest
 ARG NODE_IMAGE=node:22-bookworm
 
@@ -11,118 +11,11 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.164
+ARG PT_VERSION=0.3.16-pt.165
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
-COPY jav_pilot/__init__.py /app/jav_pilot/__init__.py
-COPY jav_pilot/cli.py /app/jav_pilot/cli.py
-COPY jav_pilot/net/browser_fetcher.py /app/jav_pilot/net/browser_fetcher.py
-COPY jav_pilot/net/http_client.py /app/jav_pilot/net/http_client.py
-COPY jav_pilot/net/network_guard.py /app/jav_pilot/net/network_guard.py
-COPY jav_pilot/net/proxy_policy.py /app/jav_pilot/net/proxy_policy.py
-COPY jav_pilot/core/diagnostic_log.py /app/jav_pilot/core/diagnostic_log.py
-COPY jav_pilot/core/catalog_code.py /app/jav_pilot/core/catalog_code.py
-COPY jav_pilot/api/handler.py /app/jav_pilot/api/handler.py
-COPY jav_pilot/api/static_files.py /app/jav_pilot/api/static_files.py
-COPY jav_pilot/api/routes/meta_catalog.py /app/jav_pilot/api/routes/meta_catalog.py
-COPY jav_pilot/api/routes/diagnostics.py /app/jav_pilot/api/routes/diagnostics.py
-COPY jav_pilot/api/routes/settings.py /app/jav_pilot/api/routes/settings.py
-COPY jav_pilot/api/routes/sites.py /app/jav_pilot/api/routes/sites.py
-COPY jav_pilot/api/routes/system.py /app/jav_pilot/api/routes/system.py
-COPY jav_pilot/api/routes/watching.py /app/jav_pilot/api/routes/watching.py
-COPY jav_pilot/api/routes/search.py /app/jav_pilot/api/routes/search.py
-COPY jav_pilot/api/routes/downloads.py /app/jav_pilot/api/routes/downloads.py
-COPY jav_pilot/api/routes/library.py /app/jav_pilot/api/routes/library.py
-COPY jav_pilot/api/routes/collection.py /app/jav_pilot/api/routes/collection.py
-COPY jav_pilot/api/routes/manju_collect.py /app/jav_pilot/api/routes/manju_collect.py
-COPY jav_pilot/manju_collect/ /app/jav_pilot/manju_collect/
-COPY jav_pilot/api/routing.py /app/jav_pilot/api/routing.py
-COPY jav_pilot/api/state.py /app/jav_pilot/api/state.py
-COPY jav_pilot/api/services/enrichment.py /app/jav_pilot/api/services/enrichment.py
-COPY jav_pilot/api/services/detail_prefetch.py /app/jav_pilot/api/services/detail_prefetch.py
-COPY jav_pilot/api/services/meta_catalog.py /app/jav_pilot/api/services/meta_catalog.py
-COPY jav_pilot/api/services/media.py /app/jav_pilot/api/services/media.py
-COPY jav_pilot/api/services/metadata_search.py /app/jav_pilot/api/services/metadata_search.py
-COPY jav_pilot/api/services/torrents.py /app/jav_pilot/api/services/torrents.py
-COPY jav_pilot/api/services/rss_favorites.py /app/jav_pilot/api/services/rss_favorites.py
-COPY jav_pilot/api/services/pt_listing_retry.py /app/jav_pilot/api/services/pt_listing_retry.py
-COPY jav_pilot/api/services/download_history.py /app/jav_pilot/api/services/download_history.py
-COPY jav_pilot/api/services/selection_batches.py /app/jav_pilot/api/services/selection_batches.py
-COPY jav_pilot/config/schema.py /app/jav_pilot/config/schema.py
-COPY jav_pilot/config/source_catalog.py /app/jav_pilot/config/source_catalog.py
-COPY jav_pilot/config/settings.py /app/jav_pilot/config/settings.py
-COPY jav_pilot/config/app_config.py /app/jav_pilot/config/app_config.py
-COPY jav_pilot/config/runtime_config.py /app/jav_pilot/config/runtime_config.py
-COPY jav_pilot/config/qb_libraries.py /app/jav_pilot/config/qb_libraries.py
-COPY jav_pilot/config/qb_paths.py /app/jav_pilot/config/qb_paths.py
-COPY jav_pilot/config/library_browse.py /app/jav_pilot/config/library_browse.py
-COPY jav_pilot/config/paths.py /app/jav_pilot/config/paths.py
-COPY jav_pilot/config/content_types.py /app/jav_pilot/config/content_types.py
-COPY jav_pilot/config/workflow_defaults.py /app/jav_pilot/config/workflow_defaults.py
-COPY jav_pilot/core/models.py /app/jav_pilot/core/models.py
-COPY jav_pilot/api/routes/media_metadata.py /app/jav_pilot/api/routes/media_metadata.py
-COPY jav_pilot/media_metadata/manager.py /app/jav_pilot/media_metadata/manager.py
-COPY jav_pilot/media_metadata/store.py /app/jav_pilot/media_metadata/store.py
-COPY jav_pilot/media_metadata/sources.py /app/jav_pilot/media_metadata/sources.py
-COPY jav_pilot/media_metadata/custom_source.py /app/jav_pilot/media_metadata/custom_source.py
-COPY jav_pilot/media_metadata/review/manager.py /app/jav_pilot/media_metadata/review/manager.py
-COPY jav_pilot/subtitles/manager.py /app/jav_pilot/subtitles/manager.py
-COPY jav_pilot/indexers/forum98.py /app/jav_pilot/indexers/forum98.py
-COPY jav_pilot/indexers/torznab.py /app/jav_pilot/indexers/torznab.py
-COPY jav_pilot/indexers/torznab_private.py /app/jav_pilot/indexers/torznab_private.py
-COPY jav_pilot/indexers/metadata_catalog.py /app/jav_pilot/indexers/metadata_catalog.py
-COPY jav_pilot/indexers/manju_common.py /app/jav_pilot/indexers/manju_common.py
-COPY jav_pilot/indexers/manju_cover_crypto.py /app/jav_pilot/indexers/manju_cover_crypto.py
-COPY jav_pilot/indexers/huangguoai.py /app/jav_pilot/indexers/huangguoai.py
-COPY jav_pilot/indexers/huangguodrama.py /app/jav_pilot/indexers/huangguodrama.py
-COPY jav_pilot/indexers/crdj91.py /app/jav_pilot/indexers/crdj91.py
-COPY jav_pilot/indexers/aihuangdou.py /app/jav_pilot/indexers/aihuangdou.py
-COPY jav_pilot/indexers/javday_manju.py /app/jav_pilot/indexers/javday_manju.py
-COPY jav_pilot/search/engine.py /app/jav_pilot/search/engine.py
-COPY jav_pilot/search/cover_proxy.py /app/jav_pilot/search/cover_proxy.py
-COPY jav_pilot/search/meta_catalog.py /app/jav_pilot/search/meta_catalog.py
-COPY jav_pilot/maintenance/schema_contract.py /app/jav_pilot/maintenance/schema_contract.py
-COPY jav_pilot/search/rankings/__init__.py /app/jav_pilot/search/rankings/__init__.py
-COPY jav_pilot/search/rankings/common.py /app/jav_pilot/search/rankings/common.py
-COPY jav_pilot/search/rankings/javday.py /app/jav_pilot/search/rankings/javday.py
-COPY jav_pilot/search/rankings/manju.py /app/jav_pilot/search/rankings/manju.py
-COPY jav_pilot/sites/probe_adapters.py /app/jav_pilot/sites/probe_adapters.py
-COPY jav_pilot/sites/smoke_adapters.py /app/jav_pilot/sites/smoke_adapters.py
-COPY jav_pilot/torrent/qbittorrent.py /app/jav_pilot/torrent/qbittorrent.py
-COPY jav_pilot/torrent/completed.py /app/jav_pilot/torrent/completed.py
-COPY jav_pilot/torrent/organizer_history.py /app/jav_pilot/torrent/organizer_history.py
-COPY jav_pilot/torrent/private_cache.py /app/jav_pilot/torrent/private_cache.py
-COPY jav_pilot/torrent/pt_lane.py /app/jav_pilot/torrent/pt_lane.py
-COPY jav_pilot/torrent/pt_import.py /app/jav_pilot/torrent/pt_import.py
-COPY jav_pilot/translation/chinese.py /app/jav_pilot/translation/chinese.py
-COPY jav_pilot/watching/catalog.py /app/jav_pilot/watching/catalog.py
-COPY jav_pilot/watching/javday.py /app/jav_pilot/watching/javday.py
-COPY jav_pilot/watching/manju.py /app/jav_pilot/watching/manju.py
-COPY jav_pilot/watching/playback.py /app/jav_pilot/watching/playback.py
-COPY jav_pilot/watching/previews.py /app/jav_pilot/watching/previews.py
-COPY jav_pilot/library/archive.py /app/jav_pilot/library/archive.py
-COPY jav_pilot/library/transfer.py /app/jav_pilot/library/transfer.py
-COPY jav_pilot/library/worker.py /app/jav_pilot/library/worker.py
-COPY jav_pilot/web_download/archive_writer.py /app/jav_pilot/web_download/archive_writer.py
-COPY jav_pilot/api/routes/web_downloads.py /app/jav_pilot/api/routes/web_downloads.py
-COPY jav_pilot/web_download/archives.py /app/jav_pilot/web_download/archives.py
-COPY jav_pilot/web_download/cleanup.py /app/jav_pilot/web_download/cleanup.py
-COPY jav_pilot/web_download/config.py /app/jav_pilot/web_download/config.py
-COPY jav_pilot/web_download/hls.py /app/jav_pilot/web_download/hls.py
-COPY jav_pilot/web_download/job_schema.py /app/jav_pilot/web_download/job_schema.py
-COPY jav_pilot/web_download/job_store.py /app/jav_pilot/web_download/job_store.py
-COPY jav_pilot/web_download/jobs.py /app/jav_pilot/web_download/jobs.py
-COPY jav_pilot/web_download/library_target.py /app/jav_pilot/web_download/library_target.py
-COPY jav_pilot/web_download/manager.py /app/jav_pilot/web_download/manager.py
-COPY jav_pilot/web_download/media.py /app/jav_pilot/web_download/media.py
-COPY jav_pilot/web_download/progressive.py /app/jav_pilot/web_download/progressive.py
-COPY jav_pilot/web_download/providers.py /app/jav_pilot/web_download/providers.py
-COPY jav_pilot/web_download/resume.py /app/jav_pilot/web_download/resume.py
-COPY jav_pilot/web_download/runner.py /app/jav_pilot/web_download/runner.py
-COPY jav_pilot/web_download/worker_files.py /app/jav_pilot/web_download/worker_files.py
-COPY jav_pilot/web_download/worker_task.py /app/jav_pilot/web_download/worker_task.py
-COPY jav_pilot/maintenance/archive_migration.py /app/jav_pilot/maintenance/archive_migration.py
+COPY jav_pilot/ /app/jav_pilot/
 
 RUN cd /app && python -c "import jav_pilot.cli, jav_pilot.indexers.forum98"
 
