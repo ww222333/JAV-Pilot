@@ -125,6 +125,15 @@ def _normalized_semantic_refs(values: dict[str, str] | None) -> dict[str, str]:
 
 
 @dataclass(frozen=True)
+class TorrentVideoPreview:
+    name: str
+    size_bytes: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"name": self.name, "size_bytes": self.size_bytes}
+
+
+@dataclass(frozen=True)
 class MagnetInfo:
     uri: str
     info_hash: str
@@ -139,11 +148,17 @@ class MagnetInfo:
     reported_leechers: int | None = None
     reported_at: str | None = None
     posted_magnet: str | None = None
+    attachment_name: str | None = None
+    post_size_bytes: int | None = None
+    torrent_video: TorrentVideoPreview | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "uri": self.uri,
             **({"posted_magnet": self.posted_magnet} if self.posted_magnet else {}),
+            **({"attachment_name": self.attachment_name} if self.attachment_name else {}),
+            **({"post_size_bytes": self.post_size_bytes} if self.post_size_bytes else {}),
+            **({"torrent_video": self.torrent_video.to_dict()} if self.torrent_video else {}),
             "info_hash": self.info_hash,
             "display_name": self.display_name,
             "trackers": list(self.trackers),
@@ -480,12 +495,18 @@ class MagnetSourceRef:
     reported_leechers: int | None = None
     reported_at: str | None = None
     posted_magnet: str | None = None
+    attachment_name: str | None = None
+    post_size_bytes: int | None = None
+    torrent_video: TorrentVideoPreview | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "source_id": self.source_id,
             "uri": self.uri,
             **({"posted_magnet": self.posted_magnet} if self.posted_magnet else {}),
+            **({"attachment_name": self.attachment_name} if self.attachment_name else {}),
+            **({"post_size_bytes": self.post_size_bytes} if self.post_size_bytes else {}),
+            **({"torrent_video": self.torrent_video.to_dict()} if self.torrent_video else {}),
             "display_name": self.display_name,
             "reported_size_text": self.reported_size_text,
             "reported_size_bytes": self.reported_size_bytes,

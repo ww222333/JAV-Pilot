@@ -1232,6 +1232,9 @@ class _MagnetBuilder:
                 reported_leechers=magnet.reported_leechers,
                 reported_at=magnet.reported_at,
                 posted_magnet=magnet.posted_magnet if source_id == "98tang" else None,
+                attachment_name=magnet.attachment_name if source_id == "98tang" else None,
+                post_size_bytes=magnet.post_size_bytes if source_id == "98tang" else None,
+                torrent_video=magnet.torrent_video if source_id == "98tang" else None,
             )
         )
 

@@ -4,24 +4,42 @@ from __future__ import annotations
 import base64
 import re
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, replace
+from threading import Lock
 from urllib.parse import parse_qsl, unquote_plus, urlencode, urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
 from ..core.search_diagnostics import search_event
 from ..core.catalog_code import title_catalog_code
-from ..core.models import MagnetInfo, SearchBounds, SearchResult
-from ..manju_collect.forum98 import BOARDS, ORIGIN, TYPES, parse_detail, thread_url, torrent_attachments
+from ..core.models import MagnetInfo, SearchBounds, SearchResult, TorrentVideoPreview
+from ..manju_collect.forum98 import BOARDS, ORIGIN, TYPES, parse_detail, safe_attachment_label, thread_url, torrent_attachments
 from ..manju_collect.store import manju_collect_store
 from ..net.browser_fetcher import BrowserFetchError, BrowserInteractionRequired, BrowserPageFetcher
 from ..net.challenges import is_challenge, is_firewall_block
 from ..torrent.magnet import parse_magnet, parse_magnet_text
 from .base import Indexer
-from .torznab import TorznabError, torrent_v1_infohash
+from .torznab import TorznabError, inspect_torrent_video
 
 
 _MAX_TORRENT_BYTES = 4 * 1024 * 1024
+_VIDEO_CACHE_LIMIT = 256
+_VIDEO_CACHE: OrderedDict[str, TorrentVideoPreview] = OrderedDict()
+_VIDEO_CACHE_LOCK = Lock()
+
+
+def _cached_video(info_hash: str) -> TorrentVideoPreview | None:
+    with _VIDEO_CACHE_LOCK:
+        return _VIDEO_CACHE.get(info_hash)
+
+
+def _remember_video(info_hash: str, video: TorrentVideoPreview) -> None:
+    with _VIDEO_CACHE_LOCK:
+        _VIDEO_CACHE[info_hash] = video
+        _VIDEO_CACHE.move_to_end(info_hash)
+        if len(_VIDEO_CACHE) > _VIDEO_CACHE_LIMIT:
+            _VIDEO_CACHE.popitem(last=False)
 
 
 class Forum98AttachmentError(ValueError):
@@ -231,21 +249,32 @@ def _posted_magnet(magnet: MagnetInfo) -> str:
     return urlunsplit(parts._replace(query=query))
 
 
-def _file_handles(tid: str, magnets: list[str]) -> tuple[MagnetInfo, ...]:
-    # Only the hash and thread number travel to the UI, never an expiring Discuz aid.
+def _file_handles(tid: str, magnets: list[str], forum_meta: object = None) -> tuple[MagnetInfo, ...]:
+    # Internal handles never contain attachment links or expiring Discuz aid values.
     thread_url(tid)
-    return tuple(
-        replace(parse_magnet(f"magnet:?xt=urn:btih:{m.info_hash}&x.98tang={tid}"),
-                display_name=m.display_name, exact_length=m.exact_length,
-                posted_magnet=_posted_magnet(m))
-        for m in parse_magnet_text(" ".join(magnets))
-    )
+    stored = forum_meta if isinstance(forum_meta, dict) else {}
+    handles = []
+    for m in parse_magnet_text(" ".join(value for value in magnets if isinstance(value, str))):
+        meta = stored.get(m.info_hash)
+        meta = meta if isinstance(meta, dict) else {}
+        post_size = meta.get("post_size_bytes")
+        size = post_size if type(post_size) is int and 0 < post_size <= 10**16 else None
+        handles.append(replace(
+            parse_magnet(f"magnet:?xt=urn:btih:{m.info_hash}&x.98tang={tid}"),
+            display_name=m.display_name, exact_length=m.exact_length,
+            posted_magnet=_posted_magnet(m),
+            attachment_name=safe_attachment_label(meta.get("attachment_name")) or None,
+            post_size_bytes=size if not (m.exact_length and m.exact_length > 0) else None,
+            torrent_video=_cached_video(m.info_hash),
+        ))
+    return tuple(handles)
 
 
 @dataclass(frozen=True)
 class ForumTorrentFile:
     body: bytes
     filename: str
+    video: TorrentVideoPreview | None = None
 
 
 def download_torrent(tid: str, info_hash: str) -> ForumTorrentFile:
@@ -268,7 +297,7 @@ def download_torrent(tid: str, info_hash: str) -> ForumTorrentFile:
             for attachment in links:
                 try:
                     body = browser.attachment(attachment.url, url)
-                    verified_hash = torrent_v1_infohash(body)
+                    verified_hash, video = inspect_torrent_video(body)
                 except Forum98AttachmentError as exc:
                     errors.append(exc)
                     continue
@@ -276,7 +305,9 @@ def download_torrent(tid: str, info_hash: str) -> ForumTorrentFile:
                     errors.append(_attachment_error(body))
                     continue
                 if verified_hash == info_hash:
-                    return ForumTorrentFile(body, attachment.filename)
+                    if video is not None:
+                        _remember_video(info_hash, video)
+                    return ForumTorrentFile(body, attachment.filename, video)
                 mismatch = True
     except BrowserInteractionRequired:
         raise Forum98AttachmentError("98堂要求 Pilot 的浏览会话手动验证；可先在浏览器下载种子，再导入 qBittorrent") from None
@@ -294,7 +325,7 @@ def download_torrent(tid: str, info_hash: str) -> ForumTorrentFile:
 
 def result_for(row: dict, *, from_collection: bool = False) -> SearchResult:
     channel = row["content_kind"]
-    magnets = _file_handles(row["external_id"], row["magnets"])
+    magnets = _file_handles(row["external_id"], row["magnets"], row.get("forum_torrent_meta"))
     return SearchResult(
         source="98tang", title=row["title"], code=title_catalog_code(row["title"]),
         url=thread_url(row["external_id"]), magnets=magnets,
@@ -324,7 +355,7 @@ def resolve(browser, result: SearchResult) -> SearchResult:
         raise ValueError("帖子不属于已支持的版块")
     detail = parse_detail(html, channel)
     tid = urlsplit(result.url).path.split("-")[1]
-    magnets = _file_handles(tid, detail["magnets"])
+    magnets = _file_handles(tid, detail["magnets"], detail.get("forum_torrent_meta"))
     search_event("98tang", identity, "thread_magnets",
                  f"首帖解析完成，磁链 {len(magnets)} 条，图片 {len(detail['images'])} 张",
                  magnet_count=len(magnets))

@@ -2390,6 +2390,10 @@ const messages: Record<string, string> = {
   "按站点": "サイト別",
   "原站详情": "元サイト",
   "本站未提供标题": "このサイトにタイトルはありません",
+  "种子名称未知": "トレント名不明",
+  "约 {value} · 帖子标注": "約 {value} · 投稿記載",
+  "最大视频 · {value}": "最大の動画 · {value}",
+  "整包 {value}": "トレント全体 {value}",
 }
 
 export default messages

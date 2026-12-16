@@ -6,6 +6,7 @@ import { useToast } from '../components/ToastProvider'
 import { Button, StatusBadge } from '../components/ui'
 import { api } from '../lib/api'
 import { formatBytes } from '../lib/format'
+import { useForumTorrentVideos } from '../lib/forumTorrentVideo'
 import { MERGED_SOURCE_ID } from '../lib/sourceMerge'
 import type { DownloadRequest, DownloadResult, ExcludedTorrent, MagnetProbeItem, MagnetSelectionItem, SiteSettings, WorkImage, WorkMagnet, WorkResult } from '../types'
 import { t, tc } from '../lib/i18n'
@@ -461,6 +462,7 @@ export function WorkMagnetList({
   onPtListingResolved,
   rowKey = downloadRowKey,
   stateKey,
+  forumFallbackTitle,
 }: {
   magnets: WorkMagnet[]
   excludedTorrents?: readonly ExcludedTorrent[]
@@ -479,8 +481,10 @@ export function WorkMagnetList({
   onPtListingResolved?: (magnet: WorkMagnet, listing: ExcludedTorrent) => void
   rowKey?: (magnet: WorkMagnet) => string
   stateKey?: (magnet: WorkMagnet) => string
+  forumFallbackTitle?: string
 }) {
   const toast = useToast()
+  const forumVideos = useForumTorrentVideos()
   const [expanded, setExpanded] = useState(false)
   const [excludedOpen, setExcludedOpen] = useState(false)
   const [localSort, setLocalSort] = useState<MagnetSort>(() => loadMagnetSort())
@@ -586,19 +590,32 @@ export function WorkMagnetList({
         const sourceIds = Array.from(new Set(magnet.source_refs.map((source) => source.source_id)))
         const probe = probeItems?.[magnet.info_hash]
         const selection = selectionItems?.[magnet.info_hash]
-        const accessibleName = magnet.display_name || primary?.display_name || magnet.info_hash.slice(0, 12)
         const privateListing = isPrivateTorrentMagnet(magnet, sites)
         const forumFile = primary?.source_id === '98tang'
+        const video = forumFile ? forumVideos.get(magnet.info_hash) ?? primary?.torrent_video : undefined
+        const forumName = [primary?.attachment_name, forumFallbackTitle].map((value) => value?.trim())
+          .find((value) => value && !/^(?:[0-9a-f]{40}|[a-z2-7]{32})(?:[.]torrent)?$/i.test(value))
+        const name = forumFile
+          ? video?.name || forumName || t('种子名称未知')
+          : magnet.display_name || primary?.display_name || magnet.info_hash
+        const accessibleName = forumFile ? name : magnet.display_name || primary?.display_name || magnet.info_hash.slice(0, 12)
+        const postSize = forumFile && (!magnet.size_bytes || magnet.size_is_exact === false)
+          ? primary?.post_size_bytes
+          : undefined
+        const packageSize = postSize && postSize > 0
+          ? t('约 {value} · 帖子标注', { value: formatBytes(postSize) })
+          : magnet.size_bytes
+            ? (magnet.size_is_exact === false ? t('约 ') : '') + formatBytes(magnet.size_bytes)
+            : primary?.reported_size_text || ''
         const copyUri = forumFile ? primary?.posted_magnet : (privateListing ? '' : action.uri)
         const downloadLabel = privateListing && !forumFile ? tc('按钮', 'PT 下载') : tc('按钮', 'BT 下载')
         return (
           <div className="work-magnet-row" key={rowKey(magnet)}>
             <div className="work-magnet-main">
-              <strong title={magnet.display_name || primary?.display_name || magnet.info_hash}>
-                {magnet.display_name || primary?.display_name || magnet.info_hash}
-              </strong>
+              <strong title={name}>{name}</strong>
               <div className="work-magnet-meta">
-                <span>{magnet.size_bytes ? `${magnet.size_is_exact === false ? t('约 ') : ''}${formatBytes(magnet.size_bytes)}` : primary?.reported_size_text || t('大小未知')}</span>
+                <span>{video ? t('最大视频 · {value}', { value: formatBytes(video.size_bytes) }) : packageSize || t('大小未知')}</span>
+                {video && packageSize ? <span>{t('整包 {value}', { value: packageSize })}</span> : null}
                 {!privateListing && action.trackers.length ? <span>{t('{count} 个 Tracker', { count: action.trackers.length })}</span> : null}
                 {sourceIds.map((sourceId) => <StatusBadge key={sourceId}>{sourceName(sourceId, sites)}</StatusBadge>)}
                 {magnet.source_refs.filter((source) => source.reported_seeders != null).map((source) => (

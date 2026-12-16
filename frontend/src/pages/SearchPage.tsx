@@ -58,6 +58,7 @@ import {
   magnetDownloadRequest,
 } from './WorkUi'
 import { t } from '../lib/i18n'
+import { rememberForumTorrentVideo } from '../lib/forumTorrentVideo'
 
 const WebCatalogWorkspace = lazy(() => recoverableImport(
   'src/pages/WatchPage.tsx',
@@ -794,6 +795,7 @@ export function SearchPage() {
     setDownloadStates((current) => ({ ...current, [stateKey]: 'adding' }))
     try {
       const added = await api.addDownload(request)
+      rememberForumTorrentVideo(added)
       setDownloadStates((current) => ({ ...current, [stateKey]: 'added' }))
       const message = magnetDownloadAddedMessage(added, result)
       toast.push(message.text, message.tone)

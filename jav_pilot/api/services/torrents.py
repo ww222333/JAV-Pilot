@@ -224,6 +224,8 @@ def submit_qb_download(
             torrent.body, request, before_submit=before_submit, filename=torrent.filename
         )
         result["mode"] = "torrent_file"
+        if torrent.video is not None:
+            result["torrent_video"] = torrent.video.to_dict()
     else:
         result = None
         try:

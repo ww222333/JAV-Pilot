@@ -24,7 +24,7 @@ from jav_pilot.core.catalog_code import (
 from jav_pilot.core.guards import looks_like_catalog_query, normalize_query
 from jav_pilot.net.http_client import FetchError
 from jav_pilot.torrent.magnet import MagnetError, parse_magnet
-from jav_pilot.core.models import MagnetInfo, SearchBounds, SearchResult
+from jav_pilot.core.models import MagnetInfo, SearchBounds, SearchResult, TorrentVideoPreview
 from jav_pilot.net.network_guard import resolve_public_addresses
 
 from .base import Indexer
@@ -532,6 +532,41 @@ def torrent_v1_infohash(body: bytes) -> str:
     """Validate file metainfo and hash the raw v1 info dictionary, without creating a magnet."""
     _, info_hash, _, _, _ = _torrent_metainfo(body)
     return info_hash
+
+
+_VIDEO_EXTENSION = re.compile(r"\.(?:mkv|mp4|avi|mov|webm|wmv|ts|m2ts|mpg|mpeg|rmvb|flv|vob|ogv|m4v)$", re.I)
+
+
+def _video_basename(value: str) -> str:
+    # Only the basename leaves the torrent reader, even for odd legacy path entries.
+    name = re.split(r"[/\\]", value)[-1].strip()
+    if re.match(r"^[a-zA-Z]:", name):
+        name = name[2:].lstrip()
+    if not _VIDEO_EXTENSION.search(name):
+        return ""
+    if any(unicodedata.category(char).startswith("C") for char in name):
+        return ""
+    return name if len(name.encode("utf-8")) <= 255 else ""
+
+
+def inspect_torrent_video(body: bytes) -> tuple[str, TorrentVideoPreview | None]:
+    """Inspect validated v1 file metadata, keeping the first video in a size tie."""
+    payload, info_hash, single_name, total_size, _private = _torrent_metainfo(body)
+    info = payload[b"info"]
+    if b"files" not in info:
+        name = _video_basename(single_name)
+        return info_hash, TorrentVideoPreview(name, total_size) if name else None
+    best = None
+    for item in info[b"files"]:
+        length = item[b"length"]
+        if not length or (best is not None and length <= best.size_bytes):
+            continue
+        raw_path = item.get(b"path.utf-8")
+        path = raw_path if isinstance(raw_path, list) and raw_path else item[b"path"]
+        name = _video_basename(_torrent_text(path[-1]))
+        if name:
+            best = TorrentVideoPreview(name, length)
+    return info_hash, best
 
 
 def _torrent_metainfo(body: bytes) -> tuple[dict[bytes, Any], str, str, int, bool]:

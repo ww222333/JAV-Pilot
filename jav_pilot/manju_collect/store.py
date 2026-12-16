@@ -748,11 +748,17 @@ def _title_row(row: sqlite3.Row) -> dict[str, object]:
             for item in episodes
         ]
     magnets = []
+    forum_torrent_meta = {}
     if site_id == "98tang":
-        from .forum98 import extract_magnets
+        from .forum98 import extract_magnets, torrent_display_metadata
 
         saved = detail_payload.get("magnets") if isinstance(detail_payload, dict) else None
         magnets = saved if isinstance(saved, list) else extract_magnets(description)
+        stored = detail_payload.get("forum_torrent_meta") if isinstance(detail_payload, dict) else None
+        # Older records have the first-post text but no stored attachment labels.
+        forum_torrent_meta = (
+            stored if isinstance(stored, dict) else torrent_display_metadata(magnets, (), description)
+        )
     return {
         "id": int(row["id"]),
         "site_id": site_id,
@@ -770,6 +776,7 @@ def _title_row(row: sqlite3.Row) -> dict[str, object]:
         "episode_count": episode_count,
         "episodes": episodes,
         "magnets": magnets,
+        **({"forum_torrent_meta": forum_torrent_meta} if site_id == "98tang" else {}),
         "views": row["views"],
         "tags": tag_list,
         "detail_url": row["detail_url"],

@@ -2447,6 +2447,10 @@ const messages: Record<string, string> = {
   "按站点": "按網站",
   "原站详情": "原站詳情",
   "本站未提供标题": "此網站未提供標題",
+  "种子名称未知": "種子名稱未知",
+  "约 {value} · 帖子标注": "約 {value} · 貼文標註",
+  "最大视频 · {value}": "最大影片 · {value}",
+  "整包 {value}": "整包 {value}",
 }
 
 export default messages

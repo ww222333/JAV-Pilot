@@ -30,7 +30,7 @@ function draw(postedMagnet?: string) {
   const submit = vi.fn()
   render(
     <ToastProvider>
-      <WorkMagnetList magnets={[magnet]} sites={[]} states={{}} onDownload={submit} onOpenDownloads={vi.fn()} sort="discovered" />
+      <WorkMagnetList forumFallbackTitle="Fixture" magnets={[magnet]} sites={[]} states={{}} onDownload={submit} onOpenDownloads={vi.fn()} sort="discovered" />
     </ToastProvider>,
   )
   return { magnet, submit }

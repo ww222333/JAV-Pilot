@@ -2461,6 +2461,10 @@ const messages: Record<string, string> = {
   "按站点": "By site",
   "原站详情": "Original site",
   "本站未提供标题": "No title from this site",
+  "种子名称未知": "Unknown torrent name",
+  "约 {value} · 帖子标注": "About {value} · reported in post",
+  "最大视频 · {value}": "Largest video · {value}",
+  "整包 {value}": "Full torrent {value}",
 }
 
 export default messages

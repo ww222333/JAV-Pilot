@@ -621,10 +621,18 @@ export interface WorkSource {
   episode_text?: string | null
 }
 
+export interface TorrentVideoPreview {
+  name: string
+  size_bytes: number
+}
+
 export interface MagnetSourceRef {
   source_id: string
   uri: string
   posted_magnet?: string
+  attachment_name?: string
+  post_size_bytes?: number
+  torrent_video?: TorrentVideoPreview
   display_name: string | null
   reported_size_text: string | null
   reported_size_bytes: number | null
@@ -914,6 +922,7 @@ export interface DownloadResult {
   tags: string
   metadata_warning?: string
   replacement_warning?: string
+  torrent_video?: TorrentVideoPreview
   replacement?: DownloadReplacementOutcome
   organize?: {
     id: string

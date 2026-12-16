@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from collections import Counter
+from decimal import Decimal
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from ..torrent.magnet import parse_magnet_text
 
@@ -75,6 +78,10 @@ def torrent_attachments(html: str) -> tuple[TorrentAttachment, ...]:
               if (m := re.search(r"/?forum-([0-9]+)-[0-9]+[.]html$", a["href"]))]
     if boards and boards[-1] not in {str(fid) for fid in BOARDS.values()}:
         raise ValueError("98堂帖子已移到不支持的版块")
+    return _post_attachments(post)
+
+
+def _post_attachments(post: Tag) -> tuple[TorrentAttachment, ...]:
     wrapper = post.find_parent(id=re.compile(r"^post_[0-9]+$"))
     links: dict[str, TorrentAttachment] = {}
     for node in post.find_all_next(["a", "td", "div"]):
@@ -106,6 +113,78 @@ def torrent_attachments(html: str) -> tuple[TorrentAttachment, ...]:
     return tuple(links.values())
 
 
+_POST_SIZE_RE = re.compile(
+    r"(?:^|\n)[ \t]*(?:[【\[][ \t]*)?(?:影片|视频|視頻|文件|檔案)(?:容量|大小)"
+    r"[ \t]*(?:[】\]])?\s*:\s*([0-9]{1,7}(?:[.,][0-9]{1,3})?)"
+    r"[ \t]*([GMT](?:I?B)?)(?=[ \t]*(?:$|\n|[【\[]))",
+    re.I,
+)
+
+
+def _post_size_bytes(text: str) -> int | None:
+    sizes = set()
+    normalized = unicodedata.normalize("NFKC", text)
+    for amount, unit in _POST_SIZE_RE.findall(normalized):
+        power = {"M": 2, "G": 3, "T": 4}[unit.upper()[0]]
+        size = int(Decimal(amount.replace(",", ".")) * 1024 ** power)
+        if 0 < size <= 10**16:
+            sizes.add(size)
+    return next(iter(sizes)) if len(sizes) == 1 else None
+
+
+def safe_attachment_label(value: object) -> str:
+    name = value.strip() if isinstance(value, str) else ""
+    stem = name[:-8].strip()
+    if not name.lower().endswith(".torrent") or not stem:
+        return ""
+    if re.fullmatch(r"[0-9a-f]{40}|[a-z2-7]{32}", stem, flags=re.I):
+        return ""
+    if any(char in r'/\:*?"<>|%' or unicodedata.category(char).startswith("C") for char in name):
+        return ""
+    return name if len(name.encode("utf-8")) <= 255 else ""
+
+
+def _normalized_name(value: str) -> str:
+    normal = unicodedata.normalize("NFKC", value).strip().casefold()
+    if normal.endswith(".torrent"):
+        normal = normal[:-8]
+    return " ".join(normal.split())
+
+
+def torrent_display_metadata(
+    magnets: list[str],
+    attachments: tuple[TorrentAttachment, ...],
+    body: str,
+) -> dict[str, dict]:
+    """Associate display-only post metadata without requesting any attachments."""
+    by_hash = {}
+    for magnet in parse_magnet_text(" ".join(value for value in magnets if isinstance(value, str))):
+        by_hash.setdefault(magnet.info_hash, magnet)
+    if not by_hash:
+        return {}
+    labels = [safe_attachment_label(item.filename) for item in attachments]
+    size = _post_size_bytes(body) if len(by_hash) == 1 and len(attachments) <= 1 else None
+    by_name = {}
+    for name in filter(None, labels):
+        by_name.setdefault(_normalized_name(name), []).append(name)
+    names = Counter(_normalized_name(item.display_name or "") for item in by_hash.values())
+    output = {}
+    for info_hash, item in by_hash.items():
+        values = {}
+        if len(by_hash) == 1 and len(attachments) == 1 and labels[0]:
+            values["attachment_name"] = labels[0]
+        else:
+            key = _normalized_name(item.display_name or "")
+            candidates = by_name.get(key, [])
+            if key and names[key] == 1 and len(candidates) == 1:
+                values["attachment_name"] = candidates[0]
+        if size and not (item.exact_length and item.exact_length > 0):
+            values["post_size_bytes"] = size
+        if values:
+            output[info_hash] = values
+    return output
+
+
 def parse_detail(html: str, channel: str) -> dict:
     soup = BeautifulSoup(html, "html.parser")
     title = soup.select_one("#thread_subject")
@@ -133,6 +212,7 @@ def parse_detail(html: str, channel: str) -> dict:
         "title": title.get_text(" ", strip=True),
         "description": body[:8000],
         "magnets": magnets,
+        "forum_torrent_meta": torrent_display_metadata(magnets, _post_attachments(post), body),
         "cover_url": images[0] if images else "",
         "images": images[:40],
     }

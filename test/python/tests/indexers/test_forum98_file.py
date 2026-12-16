@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+from collections import OrderedDict
 from dataclasses import replace
 from unittest.mock import Mock, MagicMock, patch
 
@@ -11,9 +12,10 @@ from jav_pilot.api.services.torrents import submit_qb_download
 from jav_pilot.config.app_config import QbittorrentConfig
 from jav_pilot.core.models import SearchBounds
 from jav_pilot.indexers.forum98 import Forum98AttachmentError, ForumBrowser, resolve, result_for
-from jav_pilot.indexers.torznab import TorznabError, parse_torrent, torrent_v1_infohash
+from jav_pilot.indexers.torznab import TorznabError, inspect_torrent_video, parse_torrent, torrent_v1_infohash
 from jav_pilot.library import cloud_download
-from jav_pilot.manju_collect.forum98 import ORIGIN, thread_url, torrent_attachments
+from jav_pilot.manju_collect.forum98 import ORIGIN, parse_detail, thread_url, torrent_attachments
+from jav_pilot.manju_collect.store import ManjuCollectStore
 from jav_pilot.net.browser_fetcher import BrowserInteractionRequired
 from jav_pilot.search.engine import aggregate_results
 from jav_pilot.torrent.magnet import parse_magnet
@@ -41,6 +43,149 @@ REQUEST = AddDownloadRequest(
     magnet=result_for(ROW, from_collection=True).magnets[0].uri,
     auto_organize=False, magnet_info={"source_id": "98tang"},
 )
+
+
+def test_reading_the_post_adds_display_metadata_but_keeps_download_identity():
+    browser = Mock()
+    browser.fetch.return_value = HTML.replace(
+        f'{MAGNET}\n', f'<span>【影片容量】：</span><strong>2.75G</strong>\n{MAGNET}\n', 1
+    )
+    live = resolve(browser, result_for({**ROW, "magnets": []}))
+    (magnet,) = live.magnets
+    assert magnet.uri == REQUEST.magnet
+    assert magnet.posted_magnet == MAGNET
+    assert magnet.display_name is None and magnet.exact_length is None
+    assert magnet.attachment_name == "example.TORRENT"
+    assert magnet.post_size_bytes == int(2.75 * 1024**3)
+    (work,) = aggregate_results((live,))
+    assert work.magnets[0].size_bytes is None  # A post estimate is not exact metadata.
+    ref = work.magnets[0].source_refs[0].to_dict()
+    assert ref["attachment_name"] == "example.TORRENT"
+    assert ref["post_size_bytes"] == magnet.post_size_bytes
+    browser.attachment.assert_not_called()
+
+
+def test_multiple_attachments_only_match_a_unique_declared_name_and_never_infer_size():
+    other_hash = "f" * 40
+    other_magnet = "magnet:?xt=urn:btih:" + other_hash
+    target = MAGNET + "&dn=Verified%20Label"
+    other_attachment = ANCHOR.replace("YWJjZA", "second").replace("example.TORRENT", "Verified Label.torrent")
+    html = HTML.replace(MAGNET + "\n", "【影片容量】：1.50G\n" + other_magnet + "\n" + target + "\n", 1)
+    html = html.replace(f'<div class="pattl">{ANCHOR}</div>', f'<div class="pattl">{ANCHOR}{other_attachment}</div>')
+    assert parse_detail(html, "cn-original")["forum_torrent_meta"] == {
+        HASH: {"attachment_name": "Verified Label.torrent"},
+    }
+    assert not parse_detail(html.replace("Verified%20Label", "Unmatched"), "cn-original")["forum_torrent_meta"]
+    assert not parse_detail(html.replace("example.TORRENT", "Verified Label.torrent"), "cn-original")["forum_torrent_meta"]
+
+
+@pytest.mark.parametrize("text", [
+    "20.8 KB, downloaded 25 times",
+    "【文件大小】：40 KB",
+    "【影片容量】：2.75G + 1G",
+    "【影片容量】：2.75G\n【文件大小】：1.25G",
+])
+def test_capacity_requires_a_single_clear_media_size(text):
+    html = HTML.replace(MAGNET + "\n", text + "\n" + MAGNET + "\n", 1)
+    assert "post_size_bytes" not in parse_detail(html, "cn-original")["forum_torrent_meta"][HASH]
+
+
+def test_exact_size_precedes_post_size_and_unsafe_filename_is_not_a_label():
+    html = HTML.replace(MAGNET + "\n", "【影片容量】：2.75G\n" + MAGNET + "&xl=999\n", 1)
+    html = html.replace("example.TORRENT", "../unsafe.torrent")
+    detail = parse_detail(html, "cn-original")
+    assert detail["forum_torrent_meta"] == {}
+    result = result_for({**ROW, "magnets": detail["magnets"], "forum_torrent_meta": detail["forum_torrent_meta"]})
+    assert result.magnets[0].exact_length == 999
+
+
+def test_collection_reads_old_body_and_new_attachment_names(tmp_path, monkeypatch):
+    monkeypatch.setattr("jav_pilot.manju_collect.store.runtime_data_dir", lambda: tmp_path)
+    store = ManjuCollectStore(tmp_path / "fixture.sqlite3")
+    title = "Catalog fixture"
+    detail = parse_detail(HTML.replace(MAGNET + "\n", "【影片容量】：1.25G\n" + MAGNET + "\n", 1), "cn-original")
+    for tid, payload in [("101", {"magnets": [MAGNET]}), ("102", detail)]:
+        store.upsert_title(
+            site_id="98tang", content_type="domestic", content_kind="cn-original", external_id=tid, title=title,
+            description=detail["description"], detail_payload=payload, mark_detail=True,
+        )
+    rows = store.forum98_matches("Catalog", limit=10, offset=0)
+    data = {row["external_id"]: result_for(row, from_collection=True) for row in rows}
+    assert data["101"].magnets[0].display_name is None and data["101"].magnets[0].attachment_name is None
+    assert data["101"].magnets[0].post_size_bytes == data["102"].magnets[0].post_size_bytes == int(1.25 * 1024**3)
+    assert data["102"].magnets[0].attachment_name == "example.TORRENT"
+    assert "aid=" not in str(rows)
+
+
+def _bencode(value):
+    if isinstance(value, bytes):
+        return str(len(value)).encode() + b":" + value
+    if isinstance(value, int):
+        return b"i" + str(value).encode() + b"e"
+    if isinstance(value, list):
+        return b"l" + b"".join(map(_bencode, value)) + b"e"
+    return b"d" + b"".join(_bencode(k) + _bencode(value[k]) for k in sorted(value)) + b"e"
+
+
+def _media_fixture(items, *, filename=b"Bundle"):
+    piece_size = 1024
+    info = {b"name": filename, b"piece length": piece_size}
+    if isinstance(items, int):
+        total = items
+        info[b"length"] = total
+    else:
+        total = sum(item[b"length"] for item in items)
+        info[b"files"] = items
+    info[b"pieces"] = b"x" * (20 * ((total + piece_size - 1) // piece_size))
+    return _bencode({b"info": info}), hashlib.sha1(_bencode(info), usedforsecurity=False).hexdigest()
+
+
+def test_torrent_preview_uses_largest_video_basename_and_stable_first_tie():
+    blob, expected_hash = _media_fixture([
+        {b"length": 2400, b"path": [b"larger-not-video.zip"]},
+        {b"length": 20, b"path": [b"sample.mp4"]},
+        {b"length": 900, b"path": [b"C:\\private\\First.MKV"]},
+        {b"length": 900, b"path": [b"subfolder", b"Later.mp4"]},
+    ])
+    info_hash, video = inspect_torrent_video(blob)
+    assert info_hash == expected_hash
+    assert video.to_dict() == {"name": "First.MKV", "size_bytes": 900}
+    assert parse_torrent(blob).exact_length == 4220  # The full torrent size is unchanged.
+
+
+@pytest.mark.parametrize("filename,expected", [
+    (b"/private/movies/Only.m4v", {"name": "Only.m4v", "size_bytes": 12}),
+    (b"Readme.txt", None),
+    (b"fake.mp4.txt", None),
+])
+def test_preview_handles_single_file_and_non_video(filename, expected):
+    body, expected_hash = _media_fixture(12, filename=filename)
+    info_hash, video = inspect_torrent_video(body)
+    assert info_hash == expected_hash
+    assert (video.to_dict() if video else None) == expected
+
+
+def test_qb_preserves_attachment_filename_and_verified_preview_is_cached_by_hash(monkeypatch):
+    monkeypatch.setattr("jav_pilot.indexers.forum98._VIDEO_CACHE", OrderedDict())
+    body, expected_hash = _media_fixture(123, filename=b"Verified movie.mp4")
+    magnet = f"magnet:?xt=urn:btih:{expected_hash}&x.98tang=101"
+    request = replace(REQUEST, magnet=magnet)
+    client = Mock()
+    client.add_torrent_file.return_value = {"ok": True, "info_hash": expected_hash}
+    with patch("jav_pilot.indexers.forum98.ForumBrowser") as factory:
+        browser = factory.return_value.__enter__.return_value
+        browser.fetch.return_value = HTML
+        browser.attachment.return_value = body
+        (before,) = result_for({**ROW, "magnets": [magnet]}).magnets
+        assert before.torrent_video is None
+        result = submit_qb_download(request, client=client)
+    assert result["torrent_video"] == {"name": "Verified movie.mp4", "size_bytes": 123}
+    assert client.add_torrent_file.call_args.args[0] == body
+    assert client.add_torrent_file.call_args.kwargs["filename"] == "example.TORRENT"
+    client.add_magnet.assert_not_called()
+    (after,) = result_for({**ROW, "magnets": [magnet]}, from_collection=True).magnets
+    assert after.torrent_video.to_dict() == result["torrent_video"]
+    assert result_for(ROW).magnets[0].torrent_video is None  # A different hash cannot borrow it.
 
 
 def test_first_post_attachment_only():

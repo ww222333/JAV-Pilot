@@ -144,6 +144,7 @@ export function SearchResultCard({
         workCode={result.canonical_code || result.code}
         rowKey={site ? siteResultMagnetKey : undefined}
         stateKey={site ? siteResultMagnetKey : undefined}
+        forumFallbackTitle={result.sources.find((source) => source.source_id === '98tang')?.title}
         onDownload={onDownload}
         onOpenDownloads={onOpenDownloads}
       />

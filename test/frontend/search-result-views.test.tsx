@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../frontend/src/components/ToastProvider'
 import { coverImageUrl } from '../../frontend/src/lib/api'
+import { rememberForumTorrentVideo } from '../../frontend/src/lib/forumTorrentVideo'
 import { SearchResultCard } from '../../frontend/src/pages/SearchResultCard'
 import { searchResultRows, SearchResultViewToggle, useSearchResultView } from '../../frontend/src/pages/SearchResultsView'
 import type { MagnetSourceRef, WorkMagnet, WorkResult, WorkSource } from '../../frontend/src/types'
@@ -54,13 +55,13 @@ const work: WorkResult = {
 }
 const onDownload = vi.fn<(m: WorkMagnet) => void>()
 
-function Screen() {
+function Screen({ works = [work] }: { works?: WorkResult[] } = {}) {
   const [view, setView] = useSearchResultView()
   return (
     <MemoryRouter>
       <ToastProvider>
         <SearchResultViewToggle value={view} onChange={setView} />
-        {searchResultRows([work], view).map(({ key, result, site }) => (
+        {searchResultRows(works, view).map(({ key, result, site }) => (
           <SearchResultCard
             key={key} rowId={key} result={result} site={site}
             sites={[]} detailHref="/details" detailState={{}} rating={null}
@@ -124,6 +125,74 @@ describe('search result view', () => {
     fireEvent.click(buttonsA[1])
     fireEvent.click(buttonsB[0])
     expect(onDownload.mock.calls.map(([magnet]) => magnet.source_refs)).toEqual([[listingA], [listingB], [listingC]])
+  })
+
+  it('keeps 98tang attachment names and marked size estimates in both views', () => {
+    const postedSource = source('98tang', 'Local forum title')
+    const attachment = {
+      ...ref('98tang', 'ignore'), uri: 'magnet:?xt=urn:btih:' + hash + '&x.98tang=51',
+      display_name: null, attachment_name: 'Archive sample.torrent', post_size_bytes: 2.75 * 1024**3,
+    }
+    const bundled: WorkResult = {
+      ...work,
+      sources: [...work.sources, postedSource],
+      magnets: [...work.magnets, { info_hash: hash, display_name: null, size_bytes: null, source_refs: [attachment] }],
+    }
+    const page = render(<Screen works={[bundled]} />)
+    expect(screen.getByText('Archive sample.torrent')).toBeTruthy()
+    expect(screen.getByText(/2[.]75 GB.*reported in post|2[.]75 GB.*帖子标注/)).toBeTruthy()
+    pick(true)
+    expect(within(card('Local forum title')).getByText('Archive sample.torrent')).toBeTruthy()
+    expect(within(card('Alpha title')).queryByText('Archive sample.torrent')).toBeNull()
+    const cached = {
+      ...bundled,
+      magnets: [...work.magnets, {
+        info_hash: hash, display_name: null, size_bytes: null,
+        source_refs: [{ ...attachment, attachment_name: undefined }],
+      }],
+    }
+    page.rerender(<Screen works={[cached]} />)
+    expect(within(card('Local forum title')).getByTitle('Local forum title')).toBeTruthy()
+    expect(screen.queryByText(hash)).toBeNull()
+    page.rerender(<Screen works={[{
+      ...bundled,
+      magnets: [...work.magnets, {
+        info_hash: hash, display_name: null, size_bytes: 1024**3, size_is_exact: true,
+        source_refs: [attachment],
+      }],
+    }]} />)
+    expect(within(card('Local forum title')).getByText('1.00 GB')).toBeTruthy()
+    expect(screen.queryByText(/2[.]75 GB/)).toBeNull()
+  })
+
+  it('updates only the matching 98tang row after obtaining a verified video and keeps the full size separate', () => {
+    const otherHash = '3'.repeat(40)
+    const videoHash = '4'.repeat(40)
+    const forumMagnet = (infoHash: string, filename: string): WorkMagnet => ({
+      info_hash: infoHash, size_bytes: 1024**3, size_is_exact: true, display_name: null,
+      source_refs: [{
+        ...ref('98tang', 'unused'), uri: 'magnet:?xt=urn:btih:' + infoHash + '&x.98tang=51',
+        attachment_name: filename,
+      }],
+    })
+    const bundled: WorkResult = {
+      ...work,
+      sources: [...work.sources, source('98tang', 'Preview forum title')],
+      magnets: [...work.magnets, forumMagnet(videoHash, 'Verified download.torrent'), forumMagnet(otherHash, 'Different file.torrent')],
+    }
+    render(<Screen works={[bundled]} />)
+    expect(screen.getByText('Verified download.torrent')).toBeTruthy()
+    act(() => rememberForumTorrentVideo({
+      ok: true, info_hash: videoHash, display_name: 'App task title', category: '', save_path: '', tags: '',
+      torrent_video: { name: 'Main video.mkv', size_bytes: 512 * 1024**2 },
+    }))
+    expect(screen.getByText('Main video.mkv')).toBeTruthy()
+    expect(screen.getByText(/Largest video.*512 MB|最大视频.*512 MB/)).toBeTruthy()
+    expect(screen.getByText(/Full torrent 1[.]00 GB|整包 1[.]00 GB/)).toBeTruthy()
+    expect(screen.getByText('Different file.torrent')).toBeTruthy()
+    pick(true)
+    expect(within(card('Preview forum title')).getByText('Main video.mkv')).toBeTruthy()
+    expect(within(card('Alpha title')).queryByText('Main video.mkv')).toBeNull()
   })
 
   it('restores the selected view on the next visit', () => {

@@ -55,6 +55,7 @@ import {
   workCover,
 } from './WorkUi'
 import { t } from '../lib/i18n'
+import { rememberForumTorrentVideo } from '../lib/forumTorrentVideo'
 import { artworkUrls, DetailGalleries, DetailImage, readyArtworkSources } from './DetailArtwork'
 import '../styles/detail.css'
 import '../styles/watching.css'
@@ -1126,6 +1127,7 @@ export function DetailPage() {
     setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'adding' }))
     try {
       const added = await api.addDownload(request)
+      rememberForumTorrentVideo(added)
       setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'added' }))
       const message = magnetDownloadAddedMessage(added, work)
       toast.push(message.text, message.tone)
@@ -1797,6 +1799,7 @@ export function DetailPage() {
           states={downloadStates}
           sort={magnetSort}
           workCode={work.canonical_code || work.code}
+          forumFallbackTitle={work.sources.find((source) => source.source_id === '98tang')?.title}
           probeItems={probeItems}
           selectionItems={selectionItems}
           onDownload={(magnet) => requestMagnetDownload(magnet)}
