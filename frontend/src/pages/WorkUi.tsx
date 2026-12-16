@@ -598,6 +598,7 @@ export function WorkMagnetList({
         const selection = selectionItems?.[magnet.info_hash]
         const privateListing = isPrivateTorrentMagnet(magnet, sites)
         const forumFile = isForumTorrent(magnet)
+        const forumSource = sourceIds.includes("98tang")
         const preparation = forumPreparation(magnet, forumPreparations)
         const forumReady = preparation?.phase === 'ready'
         const video = forumFile
@@ -607,9 +608,9 @@ export function WorkMagnetList({
           .find((value) => value && !/^(?:[0-9a-f]{40}|[a-z2-7]{32})(?:[.]torrent)?$/i.test(value))
         const name = forumFile
           ? video?.name || forumName || t('种子名称未知')
-          : magnet.display_name || primary?.display_name || magnet.info_hash
+          : magnet.display_name || primary?.display_name || (forumSource ? forumName : undefined) || magnet.info_hash
         const accessibleName = forumFile ? name : magnet.display_name || primary?.display_name || magnet.info_hash.slice(0, 12)
-        const postSize = forumFile && (!magnet.size_bytes || magnet.size_is_exact === false)
+        const postSize = forumSource && (!magnet.size_bytes || magnet.size_is_exact === false)
           ? primary?.post_size_bytes
           : undefined
         const packageSize = postSize && postSize > 0
