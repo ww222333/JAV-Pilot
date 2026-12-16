@@ -15,6 +15,7 @@ _HUANGGUOAI_HOSTS = frozenset(
 
 # Channel ids match each site's list path segment.
 COLLECT_CHANNELS_BY_SITE: dict[str, tuple[str, ...]] = {
+    "98tang": ("cn-original", "asia-uncensored"),
     "huangguoai": ("ai-duanju", "ai-manju"),
     "aihuangdou": ("ai-duanju", "ai-manju"),
     "crdj91": ("duanju", "manju"),
@@ -44,6 +45,9 @@ def resolve_collect_origin(site_id: str, base_url: str = "") -> str:
     profile = str(site_id or "").strip()
     raw = str(base_url or "").strip().rstrip("/")
     host = (urlsplit(raw).hostname or "").lower() if raw else ""
+    if profile == "98tang":
+        from .forum98 import ORIGIN
+        return ORIGIN
     if profile == "crdj91":
         if host in _CRDJ91_HOSTS or not host:
             return "https://91crdjai.com"

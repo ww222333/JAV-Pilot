@@ -21,6 +21,7 @@ from ..indexers.manju_cover_crypto import (
 )
 from ..net.proxy_policy import urllib_proxy_handler
 from ..translation.chinese import to_simplified
+from . import forum98
 from .parser import (
     DEFAULT_LIST_ORIGIN,
     list_page_url,
@@ -187,7 +188,7 @@ class ManjuCollectRunner:
                         tags = [to_simplified(tag) for tag in tags]
                     self.store.upsert_title(
                         site_id=str(job["site_id"]),
-                        content_type=str(job.get("content_type") or "tv"),
+                        content_type=forum98.TYPES[channel] if site_id == "98tang" else str(job.get("content_type") or "tv"),
                         content_kind=channel,
                         external_id=external_id,
                         title=title,
@@ -203,6 +204,8 @@ class ManjuCollectRunner:
                     done += 1
                     self.store.update_job(self.job_id, progress_done=done)
                 next_hint = parsed.get("next_page")
+                if site_id == "98tang" and next_hint is None:
+                    break
                 if new_on_page == 0:
                     break
                 page += 1
@@ -219,7 +222,7 @@ class ManjuCollectRunner:
         rows = self.store.titles_for_detail(
             site_id=str(job["site_id"]),
             channels=channels,
-            content_type=str(job.get("content_type") or ""),
+            content_type="" if job["site_id"] == "98tang" else str(job.get("content_type") or ""),
             force=bool(job["force_detail"]),
         )
         total = len(rows)
@@ -243,9 +246,10 @@ class ManjuCollectRunner:
                 progress_message=f"详情 {row.get('title') or row.get('external_id')}",
             )
             # Prefer the job's site origin so detail stays on the same brand domain.
-            fetch_url = detail_url
+            forum = job["site_id"] == "98tang"
+            fetch_url = forum98.thread_url(str(row["external_id"])) if forum else detail_url
             path = urlsplit(detail_url).path
-            if path.startswith(
+            if not forum and path.startswith(
                 (
                     "/video/",
                     "/drama/",
@@ -259,11 +263,14 @@ class ManjuCollectRunner:
                 fetch_url = f"{self.list_origin}{path}"
             html = self._fetch_text(fetch_url)
             request_count = self._after_request(job, request_count)
-            detail = parse_detail_html(html, detail_url=fetch_url)
+            if forum:
+                detail = forum98.parse_detail(html, str(row["content_kind"]))
+            else:
+                detail = parse_detail_html(html, detail_url=fetch_url)
             # Manju sites expose per-episode titles on /api/videos/{id}; HTML often
             # only has numbered buttons.
             video_id = str(detail.get("external_id") or row.get("external_id") or "")
-            if video_id.isdigit():
+            if not forum and video_id.isdigit():
                 api_data = self._fetch_video_api(video_id)
                 request_count = self._after_request(job, request_count)
                 if api_data:
@@ -307,7 +314,7 @@ class ManjuCollectRunner:
                 detail = {**detail, "episodes": episodes, "episode_text": episode_text}
             self.store.upsert_title(
                 site_id=site_id,
-                content_type=str(
+                content_type=forum98.TYPES[str(row["content_kind"])] if forum else str(
                     job.get("content_type") or row.get("content_type") or "tv"
                 ),
                 content_kind=str(row["content_kind"]),
@@ -363,6 +370,11 @@ class ManjuCollectRunner:
         )
 
     def _fetch_text(self, url: str) -> str:
+        if self.store.get_job(self.job_id)["site_id"] == "98tang":
+            from ..net.site_fetch import fetch_browser_text
+            return fetch_browser_text(
+                url, timeout=40, max_bytes=8 * 1024 * 1024, allowed_origins=(forum98.ORIGIN,)
+            )
         request = urllib.request.Request(
             url,
             headers={
@@ -418,20 +430,28 @@ class ManjuCollectRunner:
     def _save_cover(
         self, site_id: str, channel: str, external_id: str, cover_url: str
     ) -> str:
-        request = urllib.request.Request(
-            cover_url,
-            headers={
-                "User-Agent": _UA,
-                "Accept": "image/*,*/*;q=0.8",
-                "Referer": f"{self.list_origin}/",
-            },
-        )
-        opener = self._opener_for_site(site_id)
-        try:
-            with opener.open(request, timeout=30) as response:
-                body = response.read(6 * 1024 * 1024)
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError):
-            return ""
+        if site_id == "98tang":
+            from ..search.cover_proxy import CoverRequestError, CoverUpstreamError, fetch_cover
+
+            try:
+                body = fetch_cover(site_id, cover_url, max_bytes=6 * 1024 * 1024).body
+            except (CoverRequestError, CoverUpstreamError):
+                return ""
+        else:
+            request = urllib.request.Request(
+                cover_url,
+                headers={
+                    "User-Agent": _UA,
+                    "Accept": "image/*,*/*;q=0.8",
+                    "Referer": f"{self.list_origin}/",
+                },
+            )
+            opener = self._opener_for_site(site_id)
+            try:
+                with opener.open(request, timeout=30) as response:
+                    body = response.read(6 * 1024 * 1024)
+            except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError):
+                return ""
         if not body:
             return ""
         host = urlsplit(cover_url).hostname or ""

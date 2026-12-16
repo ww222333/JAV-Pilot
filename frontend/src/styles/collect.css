@@ -235,3 +235,6 @@
   font-size: 11px;
   line-height: 1.4;
 }
+
+.collect-magnet { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.collect-magnet input { flex: 1 1 130px; min-width: 0; width: 100%; font-size: 12px; }

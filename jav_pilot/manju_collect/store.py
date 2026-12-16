@@ -731,6 +731,12 @@ def _title_row(row: sqlite3.Row) -> dict[str, object]:
             {**item, "title": to_simplified(str(item.get("title") or ""))}
             for item in episodes
         ]
+    magnets = []
+    if site_id == "98tang":
+        from .forum98 import extract_magnets
+
+        saved = detail_payload.get("magnets") if isinstance(detail_payload, dict) else None
+        magnets = saved if isinstance(saved, list) else extract_magnets(description)
     return {
         "id": int(row["id"]),
         "site_id": site_id,
@@ -747,6 +753,7 @@ def _title_row(row: sqlite3.Row) -> dict[str, object]:
         "episode_text": episode_text,
         "episode_count": episode_count,
         "episodes": episodes,
+        "magnets": magnets,
         "views": row["views"],
         "tags": tag_list,
         "detail_url": row["detail_url"],

@@ -1068,6 +1068,7 @@ export interface ManjuCollectTitle {
   episode_text: string
   episode_count?: number
   episodes?: ManjuCollectEpisode[]
+  magnets?: string[]
   views: string
   tags: string[]
   detail_url: string

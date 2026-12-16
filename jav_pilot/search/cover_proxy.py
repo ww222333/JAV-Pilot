@@ -755,6 +755,17 @@ def _policy_for_source(
     url: str,
     settings: dict[str, Any],
 ) -> _CoverPolicy:
+    if source == "98tang":
+        from ..manju_collect.forum98 import IMAGE_HOST, ORIGIN
+
+        target = _split_http_url(url)
+        if _origin(target) != ("https", IMAGE_HOST, 443):
+            raise CoverRequestError("cover URL is outside the configured source")
+        return _CoverPolicy(
+            origin=_origin(target), referer=ORIGIN + "/",
+            path_pattern=re.compile(r"/[a-zA-Z0-9_./-]+[.](?:png|jpe?g|webp|gif)", re.I),
+            use_proxy=True,
+        )
     if source.startswith("ranking:"):
         from .rankings import ranking_cover_referer
         target = _split_http_url(url)

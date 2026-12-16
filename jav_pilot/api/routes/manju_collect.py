@@ -26,6 +26,9 @@ _MAX_COVER_BYTES = 6 * 1024 * 1024
 
 
 def _site_by_id(settings: dict, site_id: str) -> dict | None:
+    if site_id == "98tang":
+        return {"id": site_id, "enabled": True, "capabilities": ["collection"],
+                "content_types": ["domestic", "jav"]}
     return next(
         (
             item

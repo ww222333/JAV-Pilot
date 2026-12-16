@@ -17,6 +17,8 @@ import type {
 } from '../types'
 import { StableImage } from './WorkUi'
 
+type CollectionSite = Pick<SiteSettings, 'id' | 'name' | 'content_types'>
+
 const CONTENT_TYPE_OPTIONS = [
   { id: 'jav', label: 'JAV' },
   { id: 'domestic', label: '国产' },
@@ -24,6 +26,12 @@ const CONTENT_TYPE_OPTIONS = [
 ] as const
 
 function channelOptionsForSite(siteId: string): Array<{ id: string; label: string }> {
+  if (siteId === '98tang') {
+    return [
+      { id: 'cn-original', label: '国产原创' },
+      { id: 'asia-uncensored', label: '亚洲无码原创' },
+    ]
+  }
   if (siteId === 'crdj91') {
     return [
       { id: 'duanju', label: '短剧' },
@@ -50,6 +58,8 @@ function contentTypeLabel(value: string): string {
 }
 
 function channelLabel(value: string): string {
+  if (value === 'cn-original') return '国产原创'
+  if (value === 'asia-uncensored') return '亚洲无码原创'
   if (value === 'ai-manju') return t('漫剧（ai-manju）')
   if (value === 'manju') return t('漫剧')
   if (value === 'ai-duanju') return t('短剧（ai-duanju）')
@@ -59,7 +69,7 @@ function channelLabel(value: string): string {
   return value
 }
 
-function defaultContentType(site: SiteSettings | undefined): 'jav' | 'domestic' | 'tv' {
+function defaultContentType(site: CollectionSite | undefined): 'jav' | 'domestic' | 'tv' {
   const first = site?.content_types?.[0]
   if (first === 'jav' || first === 'domestic' || first === 'tv') return first
   return 'tv'
@@ -153,11 +163,15 @@ function formatTime(value: number): string {
   }
 }
 
-function collectionSites(sites: readonly SiteSettings[]): SiteSettings[] {
-  return sites.filter((site) => site.enabled && site.capabilities.includes('collection'))
+function collectionSites(sites: readonly SiteSettings[]): CollectionSite[] {
+  return [
+    ...sites.filter((site) => site.enabled && site.capabilities.includes('collection') && site.id !== '98tang'),
+    { id: '98tang', name: '98堂', content_types: ['domestic', 'jav'] },
+  ]
 }
 
 function siteDisplayName(sites: readonly SiteSettings[], siteId: string): string {
+  if (siteId === '98tang') return '98堂'
   const match = sites.find((site) => site.id === siteId)
   const name = match?.name?.trim()
   if (!name) return siteId
@@ -474,6 +488,33 @@ function CollectEpisodeCell({
   )
 }
 
+function MagnetCopy({ uri, index }: { uri: string; index: number }) {
+  const toast = useToast()
+  const input = useRef<HTMLInputElement>(null)
+  async function copy() {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(uri)
+      } else {
+        // LAN HTTP deployments often lack the Clipboard API.
+        input.current?.select()
+        if (!document.execCommand('copy')) throw new Error()
+      }
+      toast.push(t('磁力链接已复制'), 'success')
+    } catch {
+      input.current?.select()
+      toast.push(t('请手动复制选中的磁力链接'), 'error')
+    }
+  }
+  return (
+    <div className="collect-magnet">
+      <input ref={input} readOnly value={uri} aria-label={t('磁力链接') + ' ' + index}
+        onFocus={event => event.currentTarget.select()} />
+      <Button type="button" size="small" onClick={copy}>{t('复制磁力链接')}</Button>
+    </div>
+  )
+}
+
 function CollectDetailFieldsCell({ item }: { item: ManjuCollectTitle }) {
   if (!(item.detail_collected_at > 0)) {
     return <span className="collect-muted">{t('未采详情')}</span>
@@ -482,7 +523,8 @@ function CollectDetailFieldsCell({ item }: { item: ManjuCollectTitle }) {
   const episodes = Array.isArray(item.episodes) ? item.episodes : []
   const description = item.description.trim()
   const views = item.views.trim()
-  const hasBody = Boolean(description || tags.length || episodes.length || views)
+  const magnets = item.magnets ?? []
+  const hasBody = Boolean(magnets.length || description || tags.length || episodes.length || views)
   if (!hasBody) {
     return (
       <div className="collect-stack">
@@ -498,6 +540,7 @@ function CollectDetailFieldsCell({ item }: { item: ManjuCollectTitle }) {
   const moreEpisodes = episodes.length > 8 ? ` (+${episodes.length - 8})` : ''
   return (
     <div className="collect-detail-fields">
+      {magnets.map((uri, index) => <MagnetCopy key={uri} uri={uri} index={index + 1} />)}
       {description ? (
         <p className="collect-detail-desc" title={description}>
           {description}
@@ -551,7 +594,9 @@ function JobRow({
     <tr>
       <td>{formatTime(job.created_at)}</td>
       <td title={job.site_id}>{siteDisplayName(sites, job.site_id)}</td>
-      <td>{contentTypeLabel(job.content_type)}</td>
+      <td>{job.site_id === '98tang'
+        ? job.channels.map(channel => channel === 'cn-original' ? '国产' : 'JAV').join(' / ')
+        : contentTypeLabel(job.content_type)}</td>
       <td>{job.mode === 'detail' ? t('详情') : t('列表')}</td>
       <td>{job.channels.map((channel) => channelLabel(channel)).join(' / ')}</td>
       <td>
@@ -608,7 +653,7 @@ function ClearCollectDialog({
   onCleared,
 }: {
   open: boolean
-  sites: SiteSettings[]
+  sites: CollectionSite[]
   onClose: () => void
   onCleared: () => Promise<void>
 }) {
@@ -751,7 +796,7 @@ function CollectDialog({
   onSaved,
 }: {
   open: boolean
-  sites: SiteSettings[]
+  sites: CollectionSite[]
   editingJob: ManjuCollectJob | null
   onClose: () => void
   onSaved: () => Promise<void>
@@ -898,6 +943,9 @@ function CollectDialog({
               ))}
             </select>
           </Field>
+          {siteId === '98tang' ? (
+            <Field label={t('入库类型')}><span>国产原创 → 国产，亚洲无码原创 → JAV</span></Field>
+          ) : (
           <Field label={t('入库类型')} hint={t('与媒体库一致：JAV / 国产 / 电视剧')}>
             <select
               value={contentType}
@@ -908,7 +956,8 @@ function CollectDialog({
               ))}
             </select>
           </Field>
-          <Field label={t('站点频道')} className="field-span-full" hint={t('按站点列表路径选择；与入库类型无关')}>
+          )}
+          <Field label={t('站点频道')} className="field-span-full" hint={siteId === '98tang' ? '先采集列表，再采集首帖详情' : t('按站点列表路径选择；与入库类型无关')}>
             <div className="site-content-type-options" role="group">
               {channelOptions.map((option) => (
                 <label key={option.id}>

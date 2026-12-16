@@ -151,6 +151,9 @@ def list_page_url(
     page_number = max(1, int(page))
     profile = str(site_id or "").strip()
 
+    if profile == "98tang":
+        from .forum98 import BOARDS, ORIGIN
+        return f"{ORIGIN}/forum-{BOARDS[clean]}-{page_number}.html"
     if profile == "javday-manju" or clean == "aiav":
         if clean != "aiav":
             raise ValueError(f"unsupported collect channel: {channel}")
@@ -197,6 +200,9 @@ def parse_list_html(
 ) -> dict:
     text = str(html or "")
     profile = str(site_id or "").strip()
+    if profile == "98tang":
+        from .forum98 import parse_list
+        return parse_list(text, channel)
     if profile == "javday-manju" or channel == "aiav":
         items = _parse_javday_cards(text, channel=channel, origin=origin)
         next_page = _next_page_javday(text, channel=channel)

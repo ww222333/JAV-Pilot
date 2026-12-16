@@ -296,6 +296,18 @@ class BrowserPageFetcher:
                     min(wait_ms, max(1, int((deadline - time.monotonic()) * 1000)))
                 )
             html = self._read_html(deadline)
+            if self._session_origin == "https://ianx.t5zcq.com" and (
+                "static/safe/js/" in html or "确认访问" in html
+            ):
+                ready = "#thread_subject" if "/thread-" in url else "#threadlist"
+                self._page.wait_for_selector(
+                    f"{ready}, :text-is('确认访问 / Continue')",
+                    timeout=max(1, int((deadline - time.monotonic()) * 1000)),
+                )
+                if not self._page.locator(ready).count():
+                    self._page.get_by_text("确认访问 / Continue", exact=True).click(timeout=3000)
+                    self._page.wait_for_selector(ready, timeout=max(1, int((deadline - time.monotonic()) * 1000)))
+                html = self._read_html(deadline)
             clicked = False
             age_clicked = False
             started = time.monotonic()
