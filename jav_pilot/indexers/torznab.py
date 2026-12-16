@@ -528,8 +528,13 @@ def parse_torznab_feed(
     return tuple(root.findall("./channel/item")[:200])
 
 
-def parse_torrent(body: bytes, *, secret: str = "") -> MagnetInfo:
-    """Compute the v1 BTIH from the original bencoded info bytes, not a re-encode."""
+def torrent_v1_infohash(body: bytes) -> str:
+    """Validate file metainfo and hash the raw v1 info dictionary, without creating a magnet."""
+    _, info_hash, _, _, _ = _torrent_metainfo(body)
+    return info_hash
+
+
+def _torrent_metainfo(body: bytes) -> tuple[dict[bytes, Any], str, str, int, bool]:
     reader = _BencodeReader(body)
     payload = reader.read()
     if (
@@ -581,14 +586,19 @@ def parse_torrent(body: bytes, *, secret: str = "") -> MagnetInfo:
         or len(pieces) // 20 != (size + piece_length - 1) // piece_length
     ):
         raise TorznabError("Torrent size and piece count do not agree")
-    if info.get(b"private") == 1:
+    start, end = reader.info_span
+    info_hash = hashlib.sha1(body[start:end], usedforsecurity=False).hexdigest()
+    return payload, info_hash, name, size, info.get(b"private") == 1
+
+
+def parse_torrent(body: bytes, *, secret: str = "") -> MagnetInfo:
+    payload, info_hash, name, size, is_private = _torrent_metainfo(body)
+    if is_private:
         # Converting private metainfo to a public DHT magnet loses its access
         # contract. The first supported indexers publish public torrents only.
         raise TorznabError(
             "Private torrent files require a dedicated download workflow"
         )
-    start, end = reader.info_span
-    info_hash = hashlib.sha1(body[start:end], usedforsecurity=False).hexdigest()
     trackers: list[str] = []
     announce = _torrent_text(payload.get(b"announce"))
     if announce:

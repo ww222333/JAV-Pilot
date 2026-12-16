@@ -5,7 +5,7 @@ import { useToast } from './ToastProvider'
 import { Button, IconButton } from './ui'
 import { t } from '../lib/i18n'
 
-export function CopyTextButton({ text, label }: { text: string; label: string }) {
+export function CopyTextButton({ text, label, buttonText }: { text: string; label: string; buttonText?: string }) {
   const toast = useToast()
   const [manual, setManual] = useState(false)
   const [copying, setCopying] = useState(false)
@@ -43,9 +43,15 @@ export function CopyTextButton({ text, label }: { text: string; label: string })
 
   return (
     <span className="copy-text-control" ref={trigger}>
-      <IconButton type="button" label={label} size="small" disabled={!text || copying} aria-expanded={manual} onClick={() => void copy()}>
-        <Clipboard aria-hidden="true" />
-      </IconButton>
+      {buttonText ? (
+        <Button type="button" aria-label={label} size="small" disabled={!text || copying} aria-expanded={manual} onClick={() => void copy()}>
+          <Clipboard aria-hidden="true" />{buttonText}
+        </Button>
+      ) : (
+        <IconButton type="button" label={label} size="small" disabled={!text || copying} aria-expanded={manual} onClick={() => void copy()}>
+          <Clipboard aria-hidden="true" />
+        </IconButton>
+      )}
       {manual ? (
         <span className="manual-copy" onKeyDown={(event) => {
           if (event.key === 'Escape') { event.preventDefault(); close() }

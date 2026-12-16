@@ -2246,6 +2246,7 @@ const messages: Record<string, string> = {
   "qB 已存在": "qB に既存",
   "画质 {quality_label}": "画質 {quality_label}",
   "智能选中": "スマート選択",
+  "复制磁链": "マグネットをコピー",
   "复制磁链：{accessibleName}": "マグネットをコピー：{accessibleName}",
   "{value}：{accessibleName}": "{value}：{accessibleName}",
   "查看任务": "タスクを表示",

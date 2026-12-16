@@ -138,10 +138,12 @@ class MagnetInfo:
     reported_seeders: int | None = None
     reported_leechers: int | None = None
     reported_at: str | None = None
+    posted_magnet: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "uri": self.uri,
+            **({"posted_magnet": self.posted_magnet} if self.posted_magnet else {}),
             "info_hash": self.info_hash,
             "display_name": self.display_name,
             "trackers": list(self.trackers),
@@ -477,11 +479,13 @@ class MagnetSourceRef:
     reported_seeders: int | None = None
     reported_leechers: int | None = None
     reported_at: str | None = None
+    posted_magnet: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "source_id": self.source_id,
             "uri": self.uri,
+            **({"posted_magnet": self.posted_magnet} if self.posted_magnet else {}),
             "display_name": self.display_name,
             "reported_size_text": self.reported_size_text,
             "reported_size_bytes": self.reported_size_bytes,

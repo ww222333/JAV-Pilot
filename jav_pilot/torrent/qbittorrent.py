@@ -290,6 +290,7 @@ class QbittorrentClient:
         request: AddDownloadRequest,
         *,
         before_submit: Callable[[str], None] | None = None,
+        filename: str = "",
     ) -> dict[str, object]:
         """Upload a .torrent file to qBittorrent (multipart)."""
         self._require_config()
@@ -332,6 +333,7 @@ class QbittorrentClient:
             form_fields,
             torrent_body,
             parsed.info_hash,
+            filename=filename,
         )
         if outcome == "failed":
             raise DownloaderError("qBittorrent did not accept the torrent file")
@@ -997,6 +999,7 @@ class QbittorrentClient:
         torrent_body: bytes,
         info_hash: str,
         *,
+        filename: str = "",
         timeout_seconds: float = 30.0,
     ) -> str:
         boundary = f"----javpilot{uuid.uuid4().hex}"
@@ -1008,7 +1011,7 @@ class QbittorrentClient:
             )
             chunks.append(str(value).encode("utf-8"))
             chunks.append(b"\r\n")
-        filename = f"{info_hash}.torrent"
+        filename = _torrent_upload_filename(filename, info_hash)
         chunks.append(f"--{boundary}\r\n".encode())
         chunks.append(
             (
@@ -1888,6 +1891,24 @@ def _normalize_probe_magnets(magnets: list[str] | tuple[str, ...]) -> tuple[str,
     if not uris:
         raise DownloaderError("at least one unique probe magnet is required")
     return tuple(uris)
+
+
+def _torrent_upload_filename(filename: str, info_hash: str) -> str:
+    fallback = f"{info_hash}.torrent"
+    safe = filename.strip(" ") if isinstance(filename, str) else ""
+    if not safe.lower().endswith(".torrent") or len(safe) <= len(".torrent"):
+        return fallback
+    if any(
+        char in r'/\:*?"<>|%' or unicodedata.category(char).startswith("C")
+        or unicodedata.category(char) in {"Zl", "Zp"}
+        for char in safe
+    ):
+        return fallback
+    stem = safe.split(".", 1)[0].rstrip()
+    reserved = r"(?i:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])"
+    if not stem or re.fullmatch(reserved, stem) or len(safe.encode("utf-8")) > 255:
+        return fallback
+    return safe
 
 
 def _require_supported_qb_magnet(magnet: MagnetInfo) -> None:

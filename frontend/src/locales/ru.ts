@@ -2246,6 +2246,7 @@ const messages: Record<string, string> = {
   "qB 已存在": "Уже в qB",
   "画质 {quality_label}": "Качество {quality_label}",
   "智能选中": "Умный выбор",
+  "复制磁链": "Скопировать magnet",
   "复制磁链：{accessibleName}": "Копировать magnet: {accessibleName}",
   "{value}：{accessibleName}": "{value}: {accessibleName}",
   "查看任务": "Открыть задачу",

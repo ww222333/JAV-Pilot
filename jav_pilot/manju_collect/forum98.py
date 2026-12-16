@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
@@ -58,7 +59,13 @@ def extract_magnets(text: str) -> list[str]:
     return list(unique.values())
 
 
-def torrent_attachments(html: str) -> tuple[str, ...]:
+@dataclass(frozen=True)
+class TorrentAttachment:
+    url: str
+    filename: str
+
+
+def torrent_attachments(html: str) -> tuple[TorrentAttachment, ...]:
     """Only follow Discuz links from the first post, including its attachment panel."""
     soup = BeautifulSoup(html, "html.parser")
     post = soup.select_one('td[id^="postmessage_"]')
@@ -69,7 +76,7 @@ def torrent_attachments(html: str) -> tuple[str, ...]:
     if boards and boards[-1] not in {str(fid) for fid in BOARDS.values()}:
         raise ValueError("98堂帖子已移到不支持的版块")
     wrapper = post.find_parent(id=re.compile(r"^post_[0-9]+$"))
-    links = []
+    links: dict[str, TorrentAttachment] = {}
     for node in post.find_all_next(["a", "td", "div"]):
         node_id = node.get("id", "")
         if node_id.startswith("postmessage_") or re.fullmatch(r"post_[0-9]+", node_id):
@@ -78,7 +85,8 @@ def torrent_attachments(html: str) -> tuple[str, ...]:
             break
         if node.name != "a" or not node.has_attr("href") or node.find_parent(class_="quote"):
             continue
-        if not node.get_text("", strip=True).lower().endswith(".torrent"):
+        filename = node.get_text().strip()
+        if not filename.lower().endswith(".torrent"):
             continue
         try:
             url = urlsplit(urljoin(ORIGIN, node["href"]))
@@ -92,11 +100,10 @@ def torrent_attachments(html: str) -> tuple[str, ...]:
             continue
         # Never forward arbitrary parameters, fragments or external destinations.
         link = ORIGIN + "/forum.php?" + urlencode({"mod": "attachment", "aid": aids[0]})
-        if link not in links:
-            links.append(link)
+        links.setdefault(link, TorrentAttachment(url=link, filename=filename))
         if len(links) >= 8:
             break
-    return tuple(links)
+    return tuple(links.values())
 
 
 def parse_detail(html: str, channel: str) -> dict:

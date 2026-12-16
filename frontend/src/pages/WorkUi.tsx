@@ -444,9 +444,11 @@ export function StableImage({
   )
 }
 
+const NO_EXCLUDED_TORRENTS: readonly ExcludedTorrent[] = []
+
 export function WorkMagnetList({
   magnets,
-  excludedTorrents = [],
+  excludedTorrents = NO_EXCLUDED_TORRENTS,
   sites,
   initialLimit,
   states,
@@ -582,7 +584,8 @@ export function WorkMagnetList({
         const accessibleName = magnet.display_name || primary?.display_name || magnet.info_hash.slice(0, 12)
         const privateListing = isPrivateTorrentMagnet(magnet, sites)
         const forumFile = primary?.source_id === '98tang'
-        const downloadLabel = forumFile ? t('种子下载') : privateListing ? tc('按钮', 'PT 下载') : tc('按钮', 'BT 下载')
+        const copyUri = forumFile ? primary?.posted_magnet : (privateListing ? '' : action.uri)
+        const downloadLabel = privateListing && !forumFile ? tc('按钮', 'PT 下载') : tc('按钮', 'BT 下载')
         return (
           <div className="work-magnet-row" key={downloadRowKey(magnet)}>
             <div className="work-magnet-main">
@@ -632,8 +635,12 @@ export function WorkMagnetList({
               </div>
             </div>
             <div className="work-magnet-actions">
-              {!privateListing ? (
-                <CopyTextButton text={action.uri} label={t('复制磁链：{accessibleName}', { accessibleName })} />
+              {copyUri ? (
+                <CopyTextButton
+                  text={copyUri}
+                  label={t('复制磁链：{accessibleName}', { accessibleName })}
+                  buttonText={forumFile ? t('复制磁链') : undefined}
+                />
               ) : null}
               <Button
                 type="button"

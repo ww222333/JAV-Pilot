@@ -1,10 +1,11 @@
 """Keyword and magnet search for the two supported 98堂 boards."""
 from __future__ import annotations
 
+import base64
 import re
 import time
-from dataclasses import replace
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
+from dataclasses import dataclass, replace
+from urllib.parse import parse_qsl, unquote_plus, urlencode, urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
@@ -13,10 +14,105 @@ from ..core.catalog_code import title_catalog_code
 from ..core.models import MagnetInfo, SearchBounds, SearchResult
 from ..manju_collect.forum98 import BOARDS, ORIGIN, TYPES, parse_detail, thread_url, torrent_attachments
 from ..manju_collect.store import manju_collect_store
-from ..net.browser_fetcher import BrowserFetchError, BrowserPageFetcher
+from ..net.browser_fetcher import BrowserFetchError, BrowserInteractionRequired, BrowserPageFetcher
+from ..net.challenges import is_challenge, is_firewall_block
 from ..torrent.magnet import parse_magnet, parse_magnet_text
-from .torznab import TorznabError, parse_torrent
 from .base import Indexer
+from .torznab import TorznabError, torrent_v1_infohash
+
+
+_MAX_TORRENT_BYTES = 4 * 1024 * 1024
+
+
+class Forum98AttachmentError(ValueError):
+    pass
+
+
+# Use the active forum page's browser transport and its existing credentials.
+# Fetch's same-origin mode blocks cross-origin redirects before following them.
+# Nothing here clicks forms, solves verification or imports the user's cookies.
+_FETCH_ATTACHMENT = r"""
+async ({ url, referer, timeout, limit }) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+        const response = await fetch(url, {
+            credentials: "same-origin", mode: "same-origin", redirect: "follow",
+            referrer: referer, referrerPolicy: "same-origin", cache: "no-store",
+            signal: controller.signal,
+        });
+        const status = response.status;
+        const finalUrl = response.url;
+        const reader = response.body?.getReader();
+        if (!reader) return { status, finalUrl, body: "" };
+        const chunks = [];
+        const readLimit = status === 200 ? limit : 64 * 1024;
+        let size = 0;
+        if (status === 200 && Number(response.headers.get("content-length")) > limit) {
+            return { status, finalUrl, issue: "too_large" };
+        }
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const available = readLimit - size;
+            if (status === 200 && value.length > available) {
+                return { status, finalUrl, issue: "too_large" };
+            }
+            chunks.push(value.subarray(0, available));
+            size += Math.min(value.length, available);
+            if (status !== 200 && size >= readLimit) break;
+        }
+        let raw = "";
+        for (const chunk of chunks) {
+            for (let offset = 0; offset < chunk.length; offset += 8192) {
+                raw += String.fromCharCode(...chunk.subarray(offset, offset + 8192));
+            }
+        }
+        return { status, finalUrl, body: btoa(raw) };
+    } catch (_) {
+        return { issue: controller.signal.aborted ? "timeout" : "network" };
+    } finally {
+        controller.abort();
+        clearTimeout(timer);
+    }
+}
+"""
+
+
+def _attachment_error(body: bytes, *, status: int = 200, final_url: str = "") -> Forum98AttachmentError:
+    parsed = urlsplit(final_url)
+    query = dict(parse_qsl(parsed.query))
+    text = body[:65536].decode("utf-8-sig", errors="replace")
+    if "\ufffd" in text:
+        text = body[:65536].decode("gb18030", errors="replace")
+    if is_firewall_block(text):
+        return Forum98AttachmentError("98堂拦截了 Pilot 所在设备的网络请求")
+    if is_challenge(text):
+        return Forum98AttachmentError("98堂要求 Pilot 的浏览会话进行人工验证；可先在浏览器下载种子，再导入 qBittorrent")
+    login_page = parsed.path == "/member.php" and query.get("mod") == "logging"
+    if login_page or status == 401:
+        return Forum98AttachmentError("98堂要求 Pilot 的浏览会话登录；你的普通浏览器登录不会自动共享")
+    confirm_page = parsed.path == "/forum.php" and query.get("mod") == "misc" and query.get("action") in {"attachcredit", "attachpay"}
+    if confirm_page:
+        return Forum98AttachmentError("98堂要求手动确认或使用积分；请在站内下载种子后导入 qBittorrent")
+    if status in {404, 410}:
+        return Forum98AttachmentError(f"98堂附件已找不到（HTTP {status}）")
+    if status == 403:
+        return Forum98AttachmentError("98堂拒绝 Pilot 的附件请求（HTTP 403）；请检查容器网络或附件权限")
+    if status != 200:
+        return Forum98AttachmentError(f"98堂附件请求失败（HTTP {status}）")
+    if text.lstrip().startswith("<"):
+        soup = BeautifulSoup(text, "html.parser")
+        message = soup.select_one("#messagetext")
+        text = message.get_text(" ", strip=True) if message else ""
+        if re.search(r"(?:请|請|需要|必须|必須).{0,12}(?:登录|登入|登錄)|(?:登录|登入|登錄)[后後].{0,12}(?:下载|下載)|log\s*in to", text, re.I):
+            return Forum98AttachmentError("98堂要求 Pilot 的浏览会话登录；你的普通浏览器登录不会自动共享")
+        if re.search(r"没有权限|沒有權限|下载权限|下載權限|not have permission", text, re.I):
+            return Forum98AttachmentError("98堂报告 Pilot 的浏览会话没有附件下载权限")
+        if re.search(r"附件.{0,12}(?:过期|過期|不存在)", text):
+            return Forum98AttachmentError("98堂报告附件链接已失效")
+        return Forum98AttachmentError("98堂返回的是网页，不是 .torrent 文件；可在原帖手动下载后导入 qBittorrent")
+    return Forum98AttachmentError("98堂返回的附件不是可验证的 .torrent 文件")
 
 
 def parse_hits(html: str) -> list[dict]:
@@ -53,20 +149,38 @@ class ForumBrowser(BrowserPageFetcher):
         return self
 
     def attachment(self, url: str, referer: str) -> bytes:
-        # Share the thread session, but never follow a redirect to a login page or another host.
-        if not self._navigation_allowed(url):
-            raise BrowserFetchError("98堂附件地址无效")
-        response = self._context.request.get(
-            url, headers={"Referer": referer}, max_redirects=0, timeout=self._remaining_ms()
-        )
+        if not self._page or not self._navigation_allowed(url) or not self._navigation_allowed(referer):
+            raise Forum98AttachmentError("98堂附件地址无效")
         try:
-            if response.status != 200 or "text/html" in response.headers.get("content-type", "").lower():
-                raise BrowserFetchError("98堂附件不可用，请检查登录状态和下载权限")
-            if int(response.headers.get("content-length") or 0) > 4 * 1024 * 1024:
-                raise BrowserFetchError("98堂种子文件过大")
-            return response.body()
-        finally:
-            response.dispose()
+            response = self._page.evaluate(
+                _FETCH_ATTACHMENT, {"url": url, "referer": referer,
+                                    "timeout": self._remaining_ms(), "limit": _MAX_TORRENT_BYTES},
+            )
+        except Exception:
+            raise Forum98AttachmentError("Pilot 的浏览器未能读取 98堂附件") from None
+        issue = response.get("issue")
+        if issue == "too_large":
+            raise Forum98AttachmentError("98堂返回的种子文件超过 4 MB")
+        if issue == "timeout":
+            raise Forum98AttachmentError("98堂附件请求超时")
+        if issue == "network":
+            raise Forum98AttachmentError("98堂附件请求失败或转到了其他站点")
+        try:
+            status = int(response["status"])
+            final_url = response["finalUrl"]
+            body = base64.b64decode(response["body"], validate=True)
+        except (ValueError, KeyError, TypeError):
+            raise Forum98AttachmentError("98堂附件响应格式无效") from None
+        if not final_url or not self._navigation_allowed(final_url):
+            raise Forum98AttachmentError("98堂附件转到了其他站点，已停止")
+        if status != 200:
+            raise _attachment_error(body, status=status, final_url=final_url)
+        if len(body) > _MAX_TORRENT_BYTES:
+            raise Forum98AttachmentError("98堂返回的种子文件超过 4 MB")
+        # Trust the validated bytes below, not the server's Content-Type label.
+        if body.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"<"):
+            raise _attachment_error(body, final_url=final_url)
+        return body
 
     def search_forum(self, query: str, number: int, search_url: str = "") -> str:
         if search_url:
@@ -103,42 +217,79 @@ class ForumBrowser(BrowserPageFetcher):
         return self._page_html()
 
 
+def _posted_magnet(magnet: MagnetInfo) -> str:
+    # Keep the posted tracker, display name and other fields; never carry Pilot routing keys.
+    internal = {"x.98tang", "x.ptlisting"}
+    uri = magnet.uri
+    if not any(key.casefold() in internal for key in magnet.params):
+        return uri
+    parts = urlsplit(uri)
+    query = "&".join(
+        segment for segment in parts.query.split("&")
+        if unquote_plus(segment.partition("=")[0]).casefold() not in internal
+    )
+    return urlunsplit(parts._replace(query=query))
+
+
 def _file_handles(tid: str, magnets: list[str]) -> tuple[MagnetInfo, ...]:
     # Only the hash and thread number travel to the UI, never an expiring Discuz aid.
     thread_url(tid)
     return tuple(
         replace(parse_magnet(f"magnet:?xt=urn:btih:{m.info_hash}&x.98tang={tid}"),
-                display_name=m.display_name, exact_length=m.exact_length)
+                display_name=m.display_name, exact_length=m.exact_length,
+                posted_magnet=_posted_magnet(m))
         for m in parse_magnet_text(" ".join(magnets))
     )
 
 
-def download_torrent(tid: str, info_hash: str) -> bytes:
+@dataclass(frozen=True)
+class ForumTorrentFile:
+    body: bytes
+    filename: str
+
+
+def download_torrent(tid: str, info_hash: str) -> ForumTorrentFile:
     url = thread_url(tid)
+    errors: list[Forum98AttachmentError] = []
     mismatch = False
     try:
         with ForumBrowser(SearchBounds(timeout_seconds=30), session_origin=ORIGIN,
                           allowed_origins=(ORIGIN,)) as browser:
-            links = torrent_attachments(browser.fetch(url))
+            html = browser.fetch(url, allow_interstitial_clicks=False)
+            try:
+                links = torrent_attachments(html)
+            except ValueError as exc:
+                # A missing post often means the thread itself has gated access.
+                if not BeautifulSoup(html, "html.parser").select_one("#thread_subject"):
+                    raise _attachment_error(html.encode(), final_url=browser._page.url) from None
+                raise Forum98AttachmentError(str(exc)) from None
             if not links:
-                raise ValueError("98堂首帖没有可用的 .torrent 附件，请检查下载权限")
-            for link in links:
+                raise Forum98AttachmentError("98堂首帖未显示可用的 .torrent 附件")
+            for attachment in links:
                 try:
-                    body = browser.attachment(link, url)
-                    verified = parse_torrent(body)
-                except (BrowserFetchError, TorznabError, ValueError):
+                    body = browser.attachment(attachment.url, url)
+                    verified_hash = torrent_v1_infohash(body)
+                except Forum98AttachmentError as exc:
+                    errors.append(exc)
                     continue
-                if verified.info_hash == info_hash:
-                    return body
+                except TorznabError:
+                    errors.append(_attachment_error(body))
+                    continue
+                if verified_hash == info_hash:
+                    return ForumTorrentFile(body, attachment.filename)
                 mismatch = True
+    except BrowserInteractionRequired:
+        raise Forum98AttachmentError("98堂要求 Pilot 的浏览会话手动验证；可先在浏览器下载种子，再导入 qBittorrent") from None
     except ValueError:
         raise
     except Exception:
-        # Browser errors may include a session-specific attachment URL.
-        raise ValueError("98堂种子读取失败，请检查网络、登录状态及下载权限") from None
+        # Browser errors may include a session-specific URL; keep them out of user messages.
+        raise Forum98AttachmentError("Pilot 无法读取 98堂帖子，请检查容器到站点的网络") from None
     if mismatch:
-        raise ValueError("98堂种子与所选资源的哈希不一致，已停止下载")
-    raise ValueError("98堂种子附件无效或没有下载权限，请检查登录状态")
+        raise Forum98AttachmentError("98堂种子与所选资源的哈希不一致，已停止下载")
+    if errors:
+        raise errors[0]
+    raise Forum98AttachmentError("98堂首帖未显示可用的 .torrent 附件")
 
 
 def result_for(row: dict, *, from_collection: bool = False) -> SearchResult:

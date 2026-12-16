@@ -35,6 +35,10 @@ class BrowserFetchError(RuntimeError):
     pass
 
 
+class BrowserInteractionRequired(BrowserFetchError):
+    pass
+
+
 class BrowserWaitTimeout(BrowserFetchError):
     pass
 
@@ -295,7 +299,7 @@ class BrowserPageFetcher:
             self._document_status = response.status
             self._document_generation += 1
 
-    def fetch(self, url: str) -> str:
+    def fetch(self, url: str, *, allow_interstitial_clicks: bool = True) -> str:
         if not self._page:
             raise BrowserFetchError("browser fetcher is not started")
 
@@ -329,6 +333,8 @@ class BrowserPageFetcher:
                     timeout=max(1, int((deadline - time.monotonic()) * 1000)),
                 )
                 if not self._page.locator(ready).count():
+                    if not allow_interstitial_clicks:
+                        raise BrowserInteractionRequired("site requires browser confirmation")
                     self._page.get_by_text("确认访问 / Continue", exact=True).click(timeout=3000)
                     self._page.wait_for_selector(ready, timeout=max(1, int((deadline - time.monotonic()) * 1000)))
                 html = self._read_html(deadline)
@@ -352,6 +358,8 @@ class BrowserPageFetcher:
                 gate = age_gate(html, self._page.url)
                 pending = is_challenge(html) or gate is not None
                 if pending:
+                    if not allow_interstitial_clicks:
+                        raise BrowserInteractionRequired("site requires manual verification")
                     stable_since = None
                     if gate and not age_clicked:
                         age_clicked = try_age_confirmation(self._page, gate, deadline)
@@ -377,6 +385,8 @@ class BrowserPageFetcher:
             )
             if status >= 400:
                 raise BrowserFetchError(f"HTTP {status}")
+        except BrowserFetchError:
+            raise
         except Exception as exc:  # noqa: BLE001 - Playwright wraps browser failures.
             raise BrowserFetchError(str(exc)) from exc
 

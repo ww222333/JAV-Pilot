@@ -624,6 +624,7 @@ export interface WorkSource {
 export interface MagnetSourceRef {
   source_id: string
   uri: string
+  posted_magnet?: string
   display_name: string | null
   reported_size_text: string | null
   reported_size_bytes: number | null

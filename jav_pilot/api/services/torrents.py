@@ -219,8 +219,10 @@ def submit_qb_download(
             raise DownloaderError("98堂帖子标识丢失，请刷新搜索结果后重试")
         from ...indexers.forum98 import download_torrent
 
-        body = download_torrent(thread_ids[0], parsed_magnet.info_hash)
-        result = downloader.add_torrent_file(body, request, before_submit=before_submit)
+        torrent = download_torrent(thread_ids[0], parsed_magnet.info_hash)
+        result = downloader.add_torrent_file(
+            torrent.body, request, before_submit=before_submit, filename=torrent.filename
+        )
         result["mode"] = "torrent_file"
     else:
         result = None

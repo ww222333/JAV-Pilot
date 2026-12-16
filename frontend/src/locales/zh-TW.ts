@@ -2284,6 +2284,7 @@ const messages: Record<string, string> = {
   "qB 已存在": "qB 已存在",
   "画质 {quality_label}": "畫質 {quality_label}",
   "智能选中": "智慧選中",
+  "复制磁链": "複製磁力連結",
   "复制磁链：{accessibleName}": "複製磁力連結：{accessibleName}",
   "{value}：{accessibleName}": "{value}：{accessibleName}",
   "查看任务": "檢視任務",
