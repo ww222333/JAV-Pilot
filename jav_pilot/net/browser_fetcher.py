@@ -27,7 +27,7 @@ from .network_guard import PublicHostResolver
 
 
 BROWSER_SLOTS = threading.BoundedSemaphore(value=1)
-BROWSER_QUEUE_TIMEOUT_SECONDS = 10.0
+BROWSER_QUEUE_TIMEOUT_SECONDS = 30.0
 _LOCAL_RESOURCE_SCHEMES = frozenset({"about", "blob", "data"})
 
 
@@ -73,12 +73,13 @@ class BrowserPageFetcher:
         self._playwright_timeout_error: type[BaseException] = TimeoutError
 
     def __enter__(self) -> "BrowserPageFetcher":
-        if self._session_origin:
-            self._deadline = time.monotonic() + self.bounds.timeout_seconds
-        wait_seconds = min(self.bounds.timeout_seconds, BROWSER_QUEUE_TIMEOUT_SECONDS)
+        wait_seconds = BROWSER_QUEUE_TIMEOUT_SECONDS
         if not BROWSER_SLOTS.acquire(timeout=wait_seconds):
             raise BrowserFetchError("browser fetch capacity is busy")
         self._browser_slot_acquired = True
+        if self._session_origin:
+            # Queue time must not consume Chromium's startup and navigation budget.
+            self._deadline = time.monotonic() + self.bounds.timeout_seconds
         try:
             from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
             from playwright.sync_api import sync_playwright
@@ -88,6 +89,7 @@ class BrowserPageFetcher:
                 "Playwright is not available; install playwright to use browser fetch"
             ) from exc
 
+        startup_stage = "driver"
         try:
             self._playwright_timeout_error = PlaywrightTimeoutError
             self._playwright = sync_playwright().start()
@@ -96,6 +98,7 @@ class BrowserPageFetcher:
                 or os.environ.get("HTTPS_PROXY")
                 or os.environ.get("ALL_PROXY")
             )
+            startup_stage = "profile"
             if self._session_origin:
                 key = hashlib.sha256(
                     repr((_http_origin(self._session_origin), proxy)).encode()
@@ -129,6 +132,7 @@ class BrowserPageFetcher:
             if proxy:
                 kwargs["proxy"] = {"server": proxy}
 
+            startup_stage = "chromium"
             try:
                 self._context = self._playwright.chromium.launch_persistent_context(
                     channel=channel, **kwargs
@@ -140,6 +144,7 @@ class BrowserPageFetcher:
                     **kwargs
                 )
 
+            startup_stage = "context"
             self._context.route("**/*", self._route_request)
             route_web_socket = getattr(self._context, "route_web_socket", None)
             if not callable(route_web_socket):
@@ -179,7 +184,22 @@ class BrowserPageFetcher:
                 pass
             if isinstance(exc, BrowserFetchError):
                 raise
-            raise BrowserFetchError("browser runtime could not start") from exc
+            message = str(exc).lower()
+            if isinstance(exc, PermissionError) or "permission denied" in message:
+                reason = "permission denied"
+            elif "executable doesn" in message or "executable not found" in message:
+                reason = "browser executable missing"
+            elif "display" in message or "xserver" in message:
+                reason = "display server unavailable"
+            elif "timeout" in message or "timed out" in message:
+                reason = "startup timed out"
+            elif "singleton" in message or "profile" in message and "lock" in message:
+                reason = "browser profile locked"
+            else:
+                reason = type(exc).__name__
+            raise BrowserFetchError(
+                f"browser startup failed at {startup_stage}: {reason}"
+            ) from exc
         return self
 
     def __exit__(
@@ -240,7 +260,7 @@ class BrowserPageFetcher:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             handle.close()
-            raise BrowserFetchError("browser fetch capacity is busy") from exc
+            raise BrowserFetchError("browser profile locked by another request") from exc
         self._profile_lock = handle
         if os.name != "nt":
             for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):

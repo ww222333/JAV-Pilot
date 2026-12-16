@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.168
+ARG PT_VERSION=0.3.16-pt.169
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
@@ -39,3 +39,15 @@ LABEL org.opencontainers.image.title="JAV Pilot (private PT)" \
 ENV JAV_PILOT_FORK_VERSION=${PT_VERSION}
 
 USER pwuser
+
+
+# Check the runtime browser with the same unprivileged user as production.
+RUN cd /tmp && python - <<'PYTEST'
+from playwright.sync_api import sync_playwright
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(headless=True)
+    page = browser.new_page()
+    page.set_content("<title>browser-ready</title>")
+    assert page.title() == "browser-ready"
+    browser.close()
+PYTEST
