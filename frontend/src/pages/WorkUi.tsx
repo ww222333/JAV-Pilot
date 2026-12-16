@@ -195,7 +195,13 @@ export function canonicalMagnetAction(magnet: WorkMagnet): CanonicalMagnetAction
   return { primary, trackers, uri: replaceTrackers(primary.uri, trackers) }
 }
 
-/** Private PT magnets are internal download handles (cached .torrent), not shareable. */
+/** A forum file and a public magnet can share a hash, but not a download action. */
+export function downloadRowKey(magnet: WorkMagnet): string {
+  const ref = magnet.source_refs.find((source) => source.source_id === '98tang')
+  return ref ? '98tang:' + ref.uri : magnet.info_hash
+}
+
+/** PT and forum files are internal download handles, not shareable magnet links. */
 export function isPrivateTorrentMagnet(
   magnet: WorkMagnet,
   sites: readonly SiteSettings[] = [],
@@ -204,7 +210,7 @@ export function isPrivateTorrentMagnet(
     sites.filter((site) => site.parser_profile === 'torznab-private').map((site) => site.id),
   )
   return magnet.source_refs.some((source) => {
-    if (privateSiteIds.has(source.source_id)) return true
+    if (source.source_id === '98tang' || privateSiteIds.has(source.source_id)) return true
     try {
       const parsed = new URL(source.uri)
       return parsed.protocol === 'magnet:' && parsed.searchParams.has('x.ptlisting')
@@ -499,9 +505,9 @@ export function WorkMagnetList({
 
   const displayMagnets = useMemo(() => {
     const byHash = new Map<string, WorkMagnet>()
-    for (const magnet of magnets) byHash.set(magnet.info_hash, magnet)
+    for (const magnet of magnets) byHash.set(downloadRowKey(magnet), magnet)
     for (const magnet of Object.values(resolvedMagnets)) {
-      if (!byHash.has(magnet.info_hash)) byHash.set(magnet.info_hash, magnet)
+      if (!byHash.has(downloadRowKey(magnet))) byHash.set(downloadRowKey(magnet), magnet)
     }
     return [...byHash.values()]
   }, [magnets, resolvedMagnets])
@@ -575,9 +581,10 @@ export function WorkMagnetList({
         const selection = selectionItems?.[magnet.info_hash]
         const accessibleName = magnet.display_name || primary?.display_name || magnet.info_hash.slice(0, 12)
         const privateListing = isPrivateTorrentMagnet(magnet, sites)
-        const downloadLabel = privateListing ? tc('按钮', 'PT 下载') : tc('按钮', 'BT 下载')
+        const forumFile = primary?.source_id === '98tang'
+        const downloadLabel = forumFile ? t('种子下载') : privateListing ? tc('按钮', 'PT 下载') : tc('按钮', 'BT 下载')
         return (
-          <div className="work-magnet-row" key={magnet.info_hash}>
+          <div className="work-magnet-row" key={downloadRowKey(magnet)}>
             <div className="work-magnet-main">
               <strong title={magnet.display_name || primary?.display_name || magnet.info_hash}>
                 {magnet.display_name || primary?.display_name || magnet.info_hash}
@@ -601,7 +608,7 @@ export function WorkMagnetList({
                     {badge}
                   </StatusBadge>
                 ))}
-                {privateListing ? <StatusBadge tone="info">{t('私有种子文件')}</StatusBadge> : null}
+                {privateListing ? <StatusBadge tone="info">{forumFile ? t('帖子种子附件') : t('私有种子文件')}</StatusBadge> : null}
                 {probe ? (
                   <StatusBadge tone={probe.seed_status === 'available' ? 'success' : probe.seed_status === 'none_observed' ? 'warning' : 'neutral'}>
                     {probe.seed_status === 'available'

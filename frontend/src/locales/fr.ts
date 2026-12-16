@@ -2383,6 +2383,7 @@ const messages: Record<string, string> = {
   "目标媒体库": "Bibliothèque cible",
   "下载确认": "Confirmation du téléchargement",
   "确认下载": "Confirmer le téléchargement",
+  "采集库": "Bibliothèque locale",
 }
 
 export default messages

@@ -18,6 +18,7 @@ from ...torrent.inputs import (
     ParsedDownloadInput,
     enrich_download_inputs_from_probe,
 )
+from ...torrent.magnet import parse_magnet
 from ...torrent.magnet_probe import MagnetProbeConflictError
 from ...torrent.organizer import apply_organizer
 from ...torrent.pt_import import (
@@ -210,24 +211,34 @@ def submit_qb_download(
 
         before_submit = persist_metadata
     downloader = client or QbittorrentClient(AppConfig.from_env().qbittorrent)
-    result = None
-    try:
-        from ...torrent.magnet import parse_magnet
-        from ...torrent.private_cache import load_torrent
+    parsed_magnet = parse_magnet(request.magnet)
+    thread_ids = parsed_magnet.params.get("x.98tang")
+    if thread_ids is not None or request.magnet_info.get("source_id") == "98tang":
+        # Fail closed, including stale search results, rejected files and qB errors.
+        if not thread_ids or len(thread_ids) != 1:
+            raise DownloaderError("98堂帖子标识丢失，请刷新搜索结果后重试")
+        from ...indexers.forum98 import download_torrent
 
-        parsed_magnet = parse_magnet(request.magnet)
-        listing_values = (parsed_magnet.params or {}).get("x.ptlisting") or []
-        listing_id = str(listing_values[0] or "").strip() if listing_values else None
-        cached = load_torrent(parsed_magnet.info_hash, listing_id=listing_id)
-        if cached:
-            tagged = replace(request, tags=merge_pt_tags(request.tags or downloader.config.tags))
-            result = downloader.add_torrent_file(
-                cached, tagged, before_submit=before_submit
-            )
-    except Exception:
+        body = download_torrent(thread_ids[0], parsed_magnet.info_hash)
+        result = downloader.add_torrent_file(body, request, before_submit=before_submit)
+        result["mode"] = "torrent_file"
+    else:
         result = None
-    if result is None:
-        result = downloader.add_magnet(request, before_submit=before_submit)
+        try:
+            from ...torrent.private_cache import load_torrent
+
+            listing_values = parsed_magnet.params.get("x.ptlisting") or []
+            listing_id = str(listing_values[0] or "").strip() if listing_values else None
+            cached = load_torrent(parsed_magnet.info_hash, listing_id=listing_id)
+            if cached:
+                tagged = replace(request, tags=merge_pt_tags(request.tags or downloader.config.tags))
+                result = downloader.add_torrent_file(
+                    cached, tagged, before_submit=before_submit
+                )
+        except Exception:
+            result = None
+        if result is None:
+            result = downloader.add_magnet(request, before_submit=before_submit)
     invalidate_torrent_history_cache()
     if organize_match:
         result["organize"] = organize_match

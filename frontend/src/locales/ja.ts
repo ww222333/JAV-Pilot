@@ -2383,6 +2383,7 @@ const messages: Record<string, string> = {
   "目标媒体库": "対象ライブラリ",
   "下载确认": "ダウンロード確認",
   "确认下载": "ダウンロードを確定",
+  "采集库": "収集ライブラリ",
 }
 
 export default messages

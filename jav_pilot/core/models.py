@@ -440,6 +440,7 @@ class WorkSource:
     detail_provider: str | None = None
     detail_identity_verified: bool = False
     description: str | None = None
+    from_collection: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -460,6 +461,7 @@ class WorkSource:
             "detail_provider": self.detail_provider,
             "detail_identity_verified": self.detail_identity_verified,
             "description": self.description,
+            **({"from_collection": True} if self.from_collection else {}),
         }
 
 

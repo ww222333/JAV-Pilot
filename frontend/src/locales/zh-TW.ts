@@ -2440,6 +2440,7 @@ const messages: Record<string, string> = {
   "目标媒体库": "目標媒體庫",
   "下载确认": "下載確認",
   "确认下载": "確認下載",
+  "采集库": "採集庫",
 }
 
 export default messages

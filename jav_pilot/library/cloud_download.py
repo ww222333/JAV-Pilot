@@ -43,6 +43,8 @@ def _call(method, path, form=None):
 
 def submit(uri):
     magnet = parse_magnet(uri)
+    if "x.98tang" in magnet.params:
+        raise ValueError("98堂仅支持通过种子文件提交到 qBittorrent")
     # Only the content hash is needed; private tracker parameters stay local.
     result = _call(
         "POST",

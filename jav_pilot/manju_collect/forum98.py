@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -56,6 +56,47 @@ def extract_magnets(text: str) -> list[str]:
     for magnet in parse_magnet_text(re.sub(r"[，。；、）】]", " ", text)):
         unique.setdefault(magnet.info_hash, magnet.uri)
     return list(unique.values())
+
+
+def torrent_attachments(html: str) -> tuple[str, ...]:
+    """Only follow Discuz links from the first post, including its attachment panel."""
+    soup = BeautifulSoup(html, "html.parser")
+    post = soup.select_one('td[id^="postmessage_"]')
+    if not post or not soup.select_one("#thread_subject"):
+        raise ValueError("98堂无法读取首帖，请检查登录状态和访问权限")
+    boards = [m[1] for a in soup.select("#pt a[href]")
+              if (m := re.search(r"/?forum-([0-9]+)-[0-9]+[.]html$", a["href"]))]
+    if boards and boards[-1] not in {str(fid) for fid in BOARDS.values()}:
+        raise ValueError("98堂帖子已移到不支持的版块")
+    wrapper = post.find_parent(id=re.compile(r"^post_[0-9]+$"))
+    links = []
+    for node in post.find_all_next(["a", "td", "div"]):
+        node_id = node.get("id", "")
+        if node_id.startswith("postmessage_") or re.fullmatch(r"post_[0-9]+", node_id):
+            break
+        if wrapper and not any(p is wrapper for p in node.parents):
+            break
+        if node.name != "a" or not node.has_attr("href") or node.find_parent(class_="quote"):
+            continue
+        if not node.get_text("", strip=True).lower().endswith(".torrent"):
+            continue
+        try:
+            url = urlsplit(urljoin(ORIGIN, node["href"]))
+            params = parse_qs(url.query, keep_blank_values=True, max_num_fields=8)
+        except ValueError:
+            continue
+        aids = params.get("aid", [])
+        if (url.scheme != "https" or url.netloc != urlsplit(ORIGIN).netloc
+                or url.path != "/forum.php" or params.get("mod") != ["attachment"]
+                or len(aids) != 1 or not re.fullmatch(r"[a-zA-Z0-9_+/=-]{1,1024}", aids[0])):
+            continue
+        # Never forward arbitrary parameters, fragments or external destinations.
+        link = ORIGIN + "/forum.php?" + urlencode({"mod": "attachment", "aid": aids[0]})
+        if link not in links:
+            links.append(link)
+        if len(links) >= 8:
+            break
+    return tuple(links)
 
 
 def parse_detail(html: str, channel: str) -> dict:

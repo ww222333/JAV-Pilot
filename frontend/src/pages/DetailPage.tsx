@@ -41,6 +41,7 @@ import { createWebDownloadIntentKey, currentWebDownloadJob, WEB_DOWNLOAD_HISTORY
 import type { DownloadReselection, MagnetProbePayload, MagnetSelectionPayload, ManjuCollectTitle, RelatedRef, SiteSettings, WebDownloadBatch, WebDownloadJob, WebDownloadListPayload, WorkMagnet, WorkResult, WorkSource, WorkSourceDetails } from '../types'
 import {
   canonicalMagnetAction,
+  downloadRowKey,
   isPrivateTorrentMagnet,
   loadMagnetSort,
   MagnetSortSelect,
@@ -1240,13 +1241,14 @@ export function DetailPage() {
         const combined = new Map<string, WorkMagnet>()
         for (const magnet of original.magnets) {
           const refs = magnet.source_refs.filter(ref=>ref.source_id!==source.source_id || source.magnet_error || source.error)
-          if (refs.length) combined.set(magnet.info_hash,{...magnet,source_refs:refs})
+          if (refs.length) combined.set(downloadRowKey({...magnet,source_refs:refs}),{...magnet,source_refs:refs})
         }
         for (const magnet of magnets) {
           const refs=magnet.source_refs.filter(ref=>ref.source_id===source.source_id)
           if (!refs.length) continue
-          const existing=combined.get(magnet.info_hash)
-          combined.set(magnet.info_hash,{...(existing || magnet),source_refs:[...(existing?.source_refs || []).filter(ref=>ref.source_id!==source.source_id),...refs]})
+          const key = downloadRowKey({...magnet, source_refs: refs})
+          const existing=combined.get(key)
+          combined.set(key,{...(existing || magnet),source_refs:[...(existing?.source_refs || []).filter(ref=>ref.source_id!==source.source_id),...refs]})
         }
         return {...original,sources:original.sources.map(s=>s.source_id===source.source_id?source:s),magnets:[...combined.values()]}
       })
@@ -1804,7 +1806,7 @@ export function DetailPage() {
               const original = previous || work
               if (!original) return original
               const magnets = [...original.magnets]
-              if (!magnets.some((item) => item.info_hash === magnet.info_hash)) magnets.push(magnet)
+              if (!magnets.some((item) => downloadRowKey(item) === downloadRowKey(magnet))) magnets.push(magnet)
               const excluded = (original.excluded_torrents || []).filter((item) => {
                 if (listing.listing_id && item.listing_id === listing.listing_id && item.source_id === listing.source_id) {
                   return false

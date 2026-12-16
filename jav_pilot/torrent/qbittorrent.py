@@ -291,7 +291,7 @@ class QbittorrentClient:
         *,
         before_submit: Callable[[str], None] | None = None,
     ) -> dict[str, object]:
-        """Upload a private .torrent file to qBittorrent (multipart)."""
+        """Upload a .torrent file to qBittorrent (multipart)."""
         self._require_config()
         if not isinstance(torrent_body, bytes) or not 1 <= len(torrent_body) <= 4 * 1024 * 1024:
             raise DownloaderError("Torrent file payload is invalid")
@@ -1891,6 +1891,8 @@ def _normalize_probe_magnets(magnets: list[str] | tuple[str, ...]) -> tuple[str,
 
 
 def _require_supported_qb_magnet(magnet: MagnetInfo) -> None:
+    if "x.98tang" in magnet.params:
+        raise DownloaderError("98堂只支持通过种子文件下载，不支持磁链测速或智能选择")
     xt_values = magnet.params.get("xt", [])
     if any(str(value).lower().startswith("urn:btmh:") for value in xt_values):
         raise DownloaderError("hybrid v1/v2 magnets are not supported")

@@ -10,11 +10,12 @@ from bs4 import BeautifulSoup
 
 from ..core.search_diagnostics import search_event
 from ..core.catalog_code import title_catalog_code
-from ..core.models import SearchBounds, SearchResult
-from ..manju_collect.forum98 import BOARDS, ORIGIN, TYPES, parse_detail, thread_url
+from ..core.models import MagnetInfo, SearchBounds, SearchResult
+from ..manju_collect.forum98 import BOARDS, ORIGIN, TYPES, parse_detail, thread_url, torrent_attachments
 from ..manju_collect.store import manju_collect_store
 from ..net.browser_fetcher import BrowserFetchError, BrowserPageFetcher
-from ..torrent.magnet import parse_magnet_text
+from ..torrent.magnet import parse_magnet, parse_magnet_text
+from .torznab import TorznabError, parse_torrent
 from .base import Indexer
 
 
@@ -51,6 +52,22 @@ class ForumBrowser(BrowserPageFetcher):
         self._deadline = time.monotonic() + search_bounds.timeout_seconds
         return self
 
+    def attachment(self, url: str, referer: str) -> bytes:
+        # Share the thread session, but never follow a redirect to a login page or another host.
+        if not self._navigation_allowed(url):
+            raise BrowserFetchError("98堂附件地址无效")
+        response = self._context.request.get(
+            url, headers={"Referer": referer}, max_redirects=0, timeout=self._remaining_ms()
+        )
+        try:
+            if response.status != 200 or "text/html" in response.headers.get("content-type", "").lower():
+                raise BrowserFetchError("98堂附件不可用，请检查登录状态和下载权限")
+            if int(response.headers.get("content-length") or 0) > 4 * 1024 * 1024:
+                raise BrowserFetchError("98堂种子文件过大")
+            return response.body()
+        finally:
+            response.dispose()
+
     def search_forum(self, query: str, number: int, search_url: str = "") -> str:
         if search_url:
             parsed = urlsplit(search_url)
@@ -86,14 +103,57 @@ class ForumBrowser(BrowserPageFetcher):
         return self._page_html()
 
 
-def result_for(row: dict) -> SearchResult:
+def _file_handles(tid: str, magnets: list[str]) -> tuple[MagnetInfo, ...]:
+    # Only the hash and thread number travel to the UI, never an expiring Discuz aid.
+    thread_url(tid)
+    return tuple(
+        replace(parse_magnet(f"magnet:?xt=urn:btih:{m.info_hash}&x.98tang={tid}"),
+                display_name=m.display_name, exact_length=m.exact_length)
+        for m in parse_magnet_text(" ".join(magnets))
+    )
+
+
+def download_torrent(tid: str, info_hash: str) -> bytes:
+    url = thread_url(tid)
+    mismatch = False
+    try:
+        with ForumBrowser(SearchBounds(timeout_seconds=30), session_origin=ORIGIN,
+                          allowed_origins=(ORIGIN,)) as browser:
+            links = torrent_attachments(browser.fetch(url))
+            if not links:
+                raise ValueError("98堂首帖没有可用的 .torrent 附件，请检查下载权限")
+            for link in links:
+                try:
+                    body = browser.attachment(link, url)
+                    verified = parse_torrent(body)
+                except (BrowserFetchError, TorznabError, ValueError):
+                    continue
+                if verified.info_hash == info_hash:
+                    return body
+                mismatch = True
+    except ValueError:
+        raise
+    except Exception:
+        # Browser errors may include a session-specific attachment URL.
+        raise ValueError("98堂种子读取失败，请检查网络、登录状态及下载权限") from None
+    if mismatch:
+        raise ValueError("98堂种子与所选资源的哈希不一致，已停止下载")
+    raise ValueError("98堂种子附件无效或没有下载权限，请检查登录状态")
+
+
+def result_for(row: dict, *, from_collection: bool = False) -> SearchResult:
     channel = row["content_kind"]
-    magnets = tuple(parse_magnet_text(" ".join(row["magnets"])))
+    magnets = _file_handles(row["external_id"], row["magnets"])
     return SearchResult(
         source="98tang", title=row["title"], code=title_catalog_code(row["title"]),
         url=thread_url(row["external_id"]), magnets=magnets,
         magnet_hint="available" if magnets else "unknown",
-        metadata={"content_type": TYPES[channel], "channel": channel, "cover": row.get("cover_url") or ""},
+        metadata={
+            "content_type": TYPES[channel],
+            "channel": channel,
+            "cover": row.get("cover_url") or "",
+            "from_collection": from_collection,
+        },
     )
 
 
@@ -112,7 +172,8 @@ def resolve(browser, result: SearchResult) -> SearchResult:
     if not channel:
         raise ValueError("帖子不属于已支持的版块")
     detail = parse_detail(html, channel)
-    magnets = tuple(parse_magnet_text(" ".join(detail["magnets"])))
+    tid = urlsplit(result.url).path.split("-")[1]
+    magnets = _file_handles(tid, detail["magnets"])
     search_event("98tang", identity, "thread_magnets",
                  f"首帖解析完成，磁链 {len(magnets)} 条，图片 {len(detail['images'])} 张",
                  magnet_count=len(magnets))
@@ -143,7 +204,10 @@ class Forum98Indexer(Indexer):
         rows = manju_collect_store().forum98_matches(
             query, limit=bounds.limit, offset=(bounds.page - 1) * bounds.limit,
         )
-        results = {row["external_id"]: result_for(row) for row in rows}
+        results = {
+            row["external_id"]: result_for(row, from_collection=True)
+            for row in rows
+        }
         if len(results) == bounds.limit and all(item.magnets for item in results.values()):
             return tuple(results.values())
         try:

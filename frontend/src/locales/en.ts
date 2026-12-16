@@ -2454,6 +2454,7 @@ const messages: Record<string, string> = {
   "目标媒体库": "Target library",
   "下载确认": "Download confirmation",
   "确认下载": "Confirm download",
+  "采集库": "Collected library",
 }
 
 export default messages

@@ -600,6 +600,7 @@ export interface FieldSource extends FieldSourceOrigin {
 
 export interface WorkSource {
   source_id: string
+  from_collection?: boolean
   title: string
   detail_url: string | null
   raw_code: string | null

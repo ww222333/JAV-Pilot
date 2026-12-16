@@ -61,7 +61,12 @@ export function SearchResultCard({
           <div className="result-code-line">
             <strong><Link data-focus-return-key={'code:'+result.work_id} className="result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>{code}</Link></strong>
             {result.code && <InventoryStatus code={result.code}/>}
-            {result.sources.map((source) => <StatusBadge key={source.source_id}>{sourceName(source.source_id, sites)}</StatusBadge>)}
+            {result.sources.map((source) => (
+              <StatusBadge key={source.source_id}>
+                {sourceName(source.source_id, sites)}
+                {source.source_id === '98tang' && source.from_collection ? ' · ' + t('采集库') : ''}
+              </StatusBadge>
+            ))}
           </div>
           <h3><Link data-focus-return-key={'title:'+result.work_id} className="result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>{titleContent ?? result.title}</Link></h3>
         </div>

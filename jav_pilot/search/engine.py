@@ -1294,6 +1294,9 @@ class _WorkBuilder:
             # when titles match; never collapse two torrents into one button.
             listing_values = (magnet.params or {}).get("x.ptlisting") or []
             listing_id = str(listing_values[0] or "").strip() if listing_values else ""
+            if source_id == "98tang":
+                # Do not let another source with the same hash replace the attachment action.
+                listing_id = "98tang:" + ((magnet.params or {}).get("x.98tang") or [""])[0]
             group_key = (
                 f"{info_hash}:{listing_id}"
                 if listing_id
@@ -1316,6 +1319,9 @@ class _WorkBuilder:
         for index, existing in enumerate(self.sources):
             if existing.source_id != source_id:
                 continue
+            if not existing.from_collection and _from_collection(source_id, result):
+                existing = replace(existing, from_collection=True)
+                self.sources[index] = existing
             if result.magnets and existing.magnet_error:
                 self.sources[index] = replace(
                     existing,
@@ -1510,6 +1516,14 @@ def _aggregation_code(raw_code: str | None) -> str | None:
     return f"{simple_match.group(1)}{int(simple_match.group(2))}"
 
 
+def _from_collection(source_id: str, result: SearchResult) -> bool:
+    return (
+        source_id == "98tang"
+        and isinstance(result.metadata, dict)
+        and result.metadata.get("from_collection") is True
+    )
+
+
 def _work_source(source_id: str, result: SearchResult) -> WorkSource:
     metadata = result.metadata if isinstance(result.metadata, dict) else {}
     image_error = sanitize_source_error(metadata.get("images_error"))
@@ -1556,6 +1570,7 @@ def _work_source(source_id: str, result: SearchResult) -> WorkSource:
         detail_provider=_optional_text(metadata.get("detail_provider")),
         detail_identity_verified=metadata.get("detail_identity_verified") is True,
         description=_optional_text(metadata.get("description")),
+        from_collection=_from_collection(source_id, result),
     )
 
 
