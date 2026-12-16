@@ -78,7 +78,7 @@ def result_for(row: dict) -> SearchResult:
         source="98tang", title=row["title"], code=title_catalog_code(row["title"]),
         url=thread_url(row["external_id"]), magnets=magnets,
         magnet_hint="available" if magnets else "unknown",
-        metadata={"content_type": TYPES[channel], "channel": channel},
+        metadata={"content_type": TYPES[channel], "channel": channel, "cover": row.get("cover_url") or ""},
     )
 
 
@@ -93,7 +93,12 @@ def resolve(browser, result: SearchResult) -> SearchResult:
     magnets = tuple(parse_magnet_text(" ".join(detail["magnets"])))
     return replace(result, magnets=magnets,
                    magnet_hint="available" if magnets else "unavailable",
-                   metadata={**result.metadata, "magnet_checked": True})
+                   metadata={
+                       **result.metadata, "magnet_checked": True, "magnet_error": None,
+                       "cover": detail["cover_url"],
+                       "images": [{"kind": "sample", "url": url} for url in detail["images"]],
+                       "images_resolved": True, "images_error": None,
+                   })
 
 
 class Forum98Indexer(Indexer):
@@ -141,8 +146,10 @@ class Forum98Indexer(Indexer):
                         budget -= 1
                         try:
                             results[tid] = resolve(browser, result)
-                        except (BrowserFetchError, ValueError):
-                            continue
+                        except (BrowserFetchError, ValueError) as exc:
+                            results[tid] = replace(result, metadata={
+                                **result.metadata, "magnet_error": str(exc)[:300],
+                            })
         except Exception:
             if not results:
                 raise
@@ -151,17 +158,20 @@ class Forum98Indexer(Indexer):
     def enrich_results(self, results, bounds, *, include_images=False, detail_limit=None, cancelled=None):
         budget = bounds.detail_limit if detail_limit is None else detail_limit
         output = list(results)
-        if not budget or all(result.magnets for result in results):
+        if not budget or (not include_images and all(result.magnets for result in results)):
             return results
         with ForumBrowser(bounds, session_origin=ORIGIN, allowed_origins=(ORIGIN,)) as browser:
             for index, result in enumerate(results):
                 if budget <= 0 or (cancelled and cancelled()):
                     break
-                if result.magnets or not self.detail_url_allowed(result.url or ""):
+                if (result.magnets and not include_images) or not self.detail_url_allowed(result.url or ""):
                     continue
                 budget -= 1
                 try:
                     output[index] = resolve(browser, result)
-                except (BrowserFetchError, ValueError):
-                    continue
+                except (BrowserFetchError, ValueError) as exc:
+                    output[index] = replace(result, metadata={
+                        **result.metadata, "magnet_error": str(exc)[:300],
+                        "images_error": str(exc)[:300],
+                    })
         return tuple(output)
