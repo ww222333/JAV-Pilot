@@ -8,6 +8,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
+from ..core.search_diagnostics import search_event
 from ..core.catalog_code import title_catalog_code
 from ..core.models import SearchBounds, SearchResult
 from ..manju_collect.forum98 import BOARDS, ORIGIN, TYPES, parse_detail, thread_url
@@ -38,6 +39,18 @@ def parse_hits(html: str) -> list[dict]:
 
 
 class ForumBrowser(BrowserPageFetcher):
+    def __enter__(self):
+        search_bounds = self.bounds
+        # Persistent Chromium profiles can take longer on NAS-mounted storage.
+        self.bounds = replace(search_bounds, timeout_seconds=max(60.0, search_bounds.timeout_seconds))
+        try:
+            super().__enter__()
+        finally:
+            self.bounds = search_bounds
+        # Startup gets its own budget before verification and search begin.
+        self._deadline = time.monotonic() + search_bounds.timeout_seconds
+        return self
+
     def search_forum(self, query: str, number: int, search_url: str = "") -> str:
         if search_url:
             parsed = urlsplit(search_url)
@@ -46,7 +59,9 @@ class ForumBrowser(BrowserPageFetcher):
             params = dict(parse_qsl(parsed.query))
             params["page"] = str(number)
             return self.fetch(ORIGIN + "/search.php?" + urlencode(params))
+        search_event("98tang", query, "forum_connection_started", "开始连接论坛并检查访问验证")
         self.fetch(ORIGIN + "/forum.php?gid=1")
+        search_event("98tang", query, "forum_connection_ready", "论坛可访问，开始提交搜索关键词")
         page = self._page
         field = page.locator("#scbar_txt")
         field.fill(query, timeout=self._remaining_ms())
@@ -83,7 +98,14 @@ def result_for(row: dict) -> SearchResult:
 
 
 def resolve(browser, result: SearchResult) -> SearchResult:
-    html = browser.fetch(result.url)
+    identity = result.code or result.title
+    search_event("98tang", identity, "thread_started", "开始读取帖子首帖")
+    try:
+        html = browser.fetch(result.url)
+    except Exception as exc:
+        search_event("98tang", identity, "thread_failed", "帖子详情无法访问", error=exc)
+        raise
+    search_event("98tang", identity, "thread_received", "帖子详情已读取，开始解析正文和磁链")
     board = BeautifulSoup(html, "html.parser").select_one('#pt a[href*="forum-"]')
     path = urlsplit(urljoin(ORIGIN, board["href"])).path if board else ""
     channel = next((key for key, fid in BOARDS.items() if path == f"/forum-{fid}-1.html"), None)
@@ -91,6 +113,9 @@ def resolve(browser, result: SearchResult) -> SearchResult:
         raise ValueError("帖子不属于已支持的版块")
     detail = parse_detail(html, channel)
     magnets = tuple(parse_magnet_text(" ".join(detail["magnets"])))
+    search_event("98tang", identity, "thread_magnets",
+                 f"首帖解析完成，磁链 {len(magnets)} 条，图片 {len(detail['images'])} 张",
+                 magnet_count=len(magnets))
     return replace(result, magnets=magnets,
                    magnet_hint="available" if magnets else "unavailable",
                    metadata={

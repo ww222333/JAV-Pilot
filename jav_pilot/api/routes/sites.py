@@ -85,7 +85,19 @@ class SiteDiagnosticRoutes(BaseHandler):
             # persisted sites so probing one site cannot hide previous results.
             statuses = store.list()
         except (ValueError, WebDownloadError) as exc:
-            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            messages = {
+                "site diagnostic site is invalid": "当前服务版本不支持该站点测试，请刷新页面并确认镜像版本",
+                "site diagnostic adapter is unavailable": "当前服务缺少该站点测试适配器，请检查镜像版本",
+                "site diagnostic code is invalid": "测试番号格式无效，请分别填写 JAV 番号和 FC2 番号",
+                "the second acceptance code must be an FC2 code": "FC2 测试栏必须填写 FC2 番号",
+                "the first acceptance code must be a JAV code": "JAV 测试栏请填写普通 JAV 番号，FC2 番号请填入 FC2 栏",
+                "site diagnostic stages are invalid": "站点测试项目无效，请刷新页面后重试",
+                "site diagnostic stage is unsupported": "当前服务不支持选择的测试项目，请刷新页面",
+            }
+            self._send_json(
+                {"ok": False, "error": messages.get(str(exc), "站点测试请求失败，请检查测试番号和服务日志")},
+                HTTPStatus.BAD_REQUEST,
+            )
             return
         except (OSError, sqlite3.Error, SiteDiagnosticStoreError):
             self._send_json(

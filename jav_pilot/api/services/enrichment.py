@@ -167,7 +167,28 @@ def remember_works(
             state.WORK_CACHE.set(work_cache_key(work.work_id, cache_sources), work)
 
 
-def _enrich_stream_result(
+def _enrich_stream_result(result, registry, bounds, javdb_fetcher, **kwargs):
+    from ...core.search_diagnostics import search_event
+
+    identity = result.code or result.title
+    search_event(result.source, identity, "detail_started", "开始读取详情和解析磁链")
+    try:
+        output = _enrich_stream_result_impl(result, registry, bounds, javdb_fetcher, **kwargs)
+    except Exception as exc:
+        search_event(result.source, identity, "detail_failed", "详情请求或解析失败", error=exc)
+        raise
+    for stage, key in (("详情", "details_error"), ("图片", "images_error"), ("磁链", "magnet_error")):
+        if output.metadata.get(key):
+            search_event(result.source, identity, "detail_stage_failed", stage + "处理失败", error=output.metadata[key])
+    search_event(
+        result.source, identity, "detail_completed",
+        f"详情处理结束，磁链 {len(output.magnets)} 条，状态 {output.magnet_hint}",
+        magnet_count=len(output.magnets), magnet_status=output.magnet_hint,
+    )
+    return output
+
+
+def _enrich_stream_result_impl(
     result: SearchResult,
     registry: dict[str, object],
     bounds: SearchBounds,

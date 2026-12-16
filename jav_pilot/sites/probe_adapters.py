@@ -431,7 +431,7 @@ def build_site_probe_adapters(
     if site_by_id("98tang", settings) is not None:
         probe98 = _Forum98Probe("98tang", codes.for_site("fc2"), settings)
         adapters.append(FunctionalProbeAdapter(
-            "98tang", ("configuration", "dns", "connection", "search"), probe98.stage,
+            "98tang", ("configuration", "dns", "connection", "search", "detail", "image"), probe98.stage,
         ))
     for site_id in ("javbus", "javdb", "fc2", *METADATA_CATALOG):
         if site_by_id(site_id, settings) is None:
@@ -679,23 +679,74 @@ __all__ = [
 
 
 class _Forum98Probe(_ConfiguredProbe):
+    def __init__(self, site_id, code, settings):
+        super().__init__(site_id, code, settings)
+        self._hits = None
+        self._detail = None
+        self._failure = None
+
     def stage(self, stage: str) -> None:
         if stage in {"configuration", "dns"}:
             getattr(self, stage)()
             return
-        from ..indexers.forum98 import ForumBrowser, ORIGIN, parse_hits
+        from ..indexers.forum98 import ForumBrowser, ORIGIN, parse_hits, result_for, resolve
         from ..net.browser_fetcher import BrowserFetchError
+        from ..core.search_diagnostics import search_event
 
+        identity = self.code or "fc2"
+        search_event("98tang", identity, "diagnostic_started", "开始站点测试 " + stage)
+        if self._failure and stage != "connection":
+            raise SiteDiagnosticError(self._failure)
         try:
-            with ForumBrowser(
-                SearchBounds(timeout_seconds=30), session_origin=ORIGIN,
-                allowed_origins=(ORIGIN,),
-            ) as browser:
-                if stage == "connection":
-                    html = browser.fetch(ORIGIN + "/forum.php?gid=1")
-                    if 'scbar_txt' not in html:
-                        raise SiteDiagnosticError("parse_drift")
-                else:
-                    parse_hits(browser.search_forum(self.code or "fc2", 1))
+            if stage == "image":
+                if self._detail is None:
+                    self.stage("detail")
+                cover = self._detail.metadata.get("cover")
+                if not cover:
+                    raise SiteDiagnosticError("image_invalid")
+                image = fetch_cover("98tang", cover, settings=self.settings, timeout=15, max_bytes=5 * 1024 * 1024)
+                try:
+                    with Image.open(BytesIO(image.body)) as opened:
+                        opened.verify()
+                except (UnidentifiedImageError, OSError, ValueError) as exc:
+                    raise SiteDiagnosticError("image_invalid") from exc
+            else:
+                if stage == "detail" and self._detail is not None:
+                    return
+                if stage == "search" and self._hits is not None:
+                    return
+                with ForumBrowser(
+                    SearchBounds(timeout_seconds=30), session_origin=ORIGIN,
+                    allowed_origins=(ORIGIN,),
+                ) as browser:
+                    if stage == "connection":
+                        html = browser.fetch(ORIGIN + "/forum.php?gid=1")
+                        if 'scbar_txt' not in html:
+                            raise SiteDiagnosticError("parse_drift")
+                    else:
+                        if self._hits is None:
+                            hits = parse_hits(browser.search_forum(identity, 1))
+                            self._hits = [
+                                hit for hit in hits
+                                if canonical_catalog_code(result_for(hit).code) == self.code_key
+                            ] if self.code_key else hits
+                        if not self._hits:
+                            raise SiteDiagnosticError("code_mismatch")
+                        if stage == "detail":
+                            self._detail = resolve(browser, result_for(self._hits[0]))
+                            search_event(
+                                "98tang", identity, "diagnostic_magnets",
+                                f"首帖详情可读取，磁链 {len(self._detail.magnets)} 条",
+                                magnet_count=len(self._detail.magnets),
+                            )
         except BrowserFetchError as exc:
-            raise SiteDiagnosticError(_upstream_error_code(str(exc))) from exc
+            self._failure = _upstream_error_code(str(exc))
+            search_event("98tang", identity, "diagnostic_failed", stage + "测试失败", error=exc)
+            raise SiteDiagnosticError(self._failure) from exc
+        except CoverProxyError as exc:
+            search_event("98tang", identity, "diagnostic_failed", "图片获取失败", error=exc)
+            raise SiteDiagnosticError("image_invalid") from exc
+        except ValueError as exc:
+            search_event("98tang", identity, "diagnostic_failed", stage + "解析失败", error=exc)
+            raise SiteDiagnosticError("parse_drift") from exc
+        search_event("98tang", identity, "diagnostic_completed", stage + "测试成功")

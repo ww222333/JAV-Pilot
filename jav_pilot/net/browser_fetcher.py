@@ -113,7 +113,9 @@ class BrowserPageFetcher:
                 profile_path = self._tmpdir.name
 
             headless = os.environ.get(
-                "JAV_PILOT_BROWSER_HEADLESS", "0" if os.environ.get("DISPLAY") else "1"
+                "JAV_PILOT_BROWSER_HEADLESS",
+                "1" if self._session_origin == "https://ianx.t5zcq.com"
+                else ("0" if os.environ.get("DISPLAY") else "1"),
             ).lower() not in {"0", "false", "no"}
             channel = (
                 os.environ.get("JAV_PILOT_BROWSER_CHANNEL", "chrome").strip() or None

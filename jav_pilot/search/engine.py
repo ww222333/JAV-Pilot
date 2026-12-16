@@ -20,6 +20,7 @@ from ..core.catalog_code import (
     query_code_pattern,
     normalize_catalog_code,
 )
+from ..core.search_diagnostics import search_event
 from ..core.diagnostic_log import record_diagnostic, record_source_errors
 from ..core.guards import looks_like_catalog_query, normalize_query
 from ..core.observability import current_correlation_id
@@ -1081,11 +1082,13 @@ def _search_indexer_pages(
             max_pages=1,
             detail_limit=remaining_detail_budget,
         )
+        search_event(source_id, query, "source_page_started", f"开始请求第 {page} 页", page=page)
         try:
             page_results = indexer.search(query, page_bounds)[
                 :MAX_UPSTREAM_PAGE_RESULTS
             ]
         except Exception as exc:
+            search_event(source_id, query, "source_page_failed", f"第 {page} 页请求失败", error=exc, page=page)
             if cancelled is not None and cancelled():
                 break
             if on_page is not None:
@@ -1098,6 +1101,17 @@ def _search_indexer_pages(
         if cancelled is not None and cancelled():
             break
         pages_scanned += 1
+        magnet_count = sum(len(result.magnets) for result in page_results)
+        checked = sum(result.metadata.get("magnet_checked") is True for result in page_results)
+        search_event(
+            source_id, query, "source_page_received",
+            f"第 {page} 页返回 {len(page_results)} 条结果，已检查磁链 {checked} 条，取得磁链 {magnet_count} 条",
+            page=page, result_count=len(page_results), magnet_count=magnet_count,
+        )
+        for result in page_results:
+            for stage, key in (("详情", "details_error"), ("图片", "images_error"), ("磁链", "magnet_error")):
+                if result.metadata.get(key):
+                    search_event(source_id, result.code or query, "source_stage_failed", stage + "处理失败", error=result.metadata[key])
         page_fingerprint = tuple(
             (result.source, result.code, result.url, result.title, result.date)
             for result in page_results
@@ -1133,6 +1147,13 @@ def _search_indexer_pages(
         ):
             break
         if source_done:
+            reason = "翻页返回重复内容" if repeated_page else (
+                "本页没有匹配结果" if not page_results else (
+                    "找到精确番号" if _uses_exact_matching(bounds, query) and _has_exact_result(page_results, query)
+                    else "达到本次搜索数量或翻页上限"
+                )
+            )
+            search_event(source_id, query, "source_scan_stopped", reason, page=page)
             break
     return _SourceSearchOutput(tuple(results), pages_scanned)
 
