@@ -7,6 +7,7 @@ import { Button, StatusBadge } from '../components/ui'
 import { api } from '../lib/api'
 import { formatBytes } from '../lib/format'
 import { useForumTorrentVideos } from '../lib/forumTorrentVideo'
+import { forumPreparation, forumTorrentKey, isForumTorrent, parseForumTorrent, useForumTorrentPreparations } from '../lib/forumTorrentPreparation'
 import { MERGED_SOURCE_ID } from '../lib/sourceMerge'
 import type { DownloadRequest, DownloadResult, ExcludedTorrent, MagnetProbeItem, MagnetSelectionItem, SiteSettings, WorkImage, WorkMagnet, WorkResult } from '../types'
 import { t, tc } from '../lib/i18n'
@@ -111,11 +112,14 @@ function sortWorkMagnets(
   magnets: readonly WorkMagnet[],
   sort: MagnetSort,
   sites: readonly SiteSettings[],
+  waiting: (magnet: WorkMagnet) => boolean,
 ): WorkMagnet[] {
-  if (sort === 'discovered' || magnets.length < 2) return [...magnets]
+  if (magnets.length < 2) return [...magnets]
   return magnets
     .map((magnet, index) => ({ magnet, index }))
     .sort((left, right) => {
+      const unverified = Number(waiting(left.magnet)) - Number(waiting(right.magnet))
+      if (unverified || sort === 'discovered') return unverified || left.index - right.index
       if (sort === 'seeders_desc') {
         const delta = magnetReportedSeeders(right.magnet) - magnetReportedSeeders(left.magnet)
         return delta || left.index - right.index
@@ -230,7 +234,7 @@ export function magnetDownloadRequest(
 ): DownloadRequest | null {
   const action = canonicalMagnetAction(magnet)
   const source = action.primary
-  if (!source || !action.uri) return null
+  if (!source || !action.uri || (isForumTorrent(magnet) && forumPreparation(magnet)?.phase !== 'ready')) return null
   return {
     magnet: action.uri,
     name: magnet.display_name || source.display_name || work.code || work.title,
@@ -485,6 +489,7 @@ export function WorkMagnetList({
 }) {
   const toast = useToast()
   const forumVideos = useForumTorrentVideos()
+  const forumPreparations = useForumTorrentPreparations()
   const [expanded, setExpanded] = useState(false)
   const [excludedOpen, setExcludedOpen] = useState(false)
   const [localSort, setLocalSort] = useState<MagnetSort>(() => loadMagnetSort())
@@ -524,8 +529,9 @@ export function WorkMagnetList({
   }, [magnets, resolvedMagnets, rowKey])
 
   const ordered = useMemo(
-    () => sortWorkMagnets(displayMagnets, magnetSort, sites),
-    [magnetSort, displayMagnets, sites],
+    () => sortWorkMagnets(displayMagnets, magnetSort, sites, (magnet) =>
+      isForumTorrent(magnet) && forumPreparation(magnet, forumPreparations)?.phase !== 'ready'),
+    [magnetSort, displayMagnets, sites, forumPreparations],
   )
   const visible = initialLimit && !expanded ? ordered.slice(0, initialLimit) : ordered
 
@@ -585,14 +591,18 @@ export function WorkMagnetList({
       {visible.map((magnet) => {
         const action = canonicalMagnetAction(magnet)
         const primary = action.primary
-        const state = states[stateKey ? stateKey(magnet) : magnet.info_hash]
+        const state = states[(stateKey ?? downloadRowKey)(magnet)]
         const badges = Array.from(new Set(magnet.source_refs.flatMap((source) => source.badges)))
         const sourceIds = Array.from(new Set(magnet.source_refs.map((source) => source.source_id)))
         const probe = probeItems?.[magnet.info_hash]
         const selection = selectionItems?.[magnet.info_hash]
         const privateListing = isPrivateTorrentMagnet(magnet, sites)
-        const forumFile = primary?.source_id === '98tang'
-        const video = forumFile ? forumVideos.get(magnet.info_hash) ?? primary?.torrent_video : undefined
+        const forumFile = isForumTorrent(magnet)
+        const preparation = forumPreparation(magnet, forumPreparations)
+        const forumReady = preparation?.phase === 'ready'
+        const video = forumFile
+          ? (forumReady ? preparation.video : undefined) ?? forumVideos.get(magnet.info_hash) ?? primary?.torrent_video
+          : undefined
         const forumName = [primary?.attachment_name, forumFallbackTitle].map((value) => value?.trim())
           .find((value) => value && !/^(?:[0-9a-f]{40}|[a-z2-7]{32})(?:[.]torrent)?$/i.test(value))
         const name = forumFile
@@ -634,6 +644,12 @@ export function WorkMagnetList({
                   </StatusBadge>
                 ))}
                 {privateListing ? <StatusBadge tone="info">{forumFile ? t('帖子种子附件') : t('私有种子文件')}</StatusBadge> : null}
+                {forumFile ? (
+                  <StatusBadge tone={forumReady ? 'success' : preparation?.phase === 'error' ? 'warning' : 'neutral'}>
+                    {forumReady ? t('种子已解析') : preparation?.phase === 'error' ? t('种子解析失败') : preparation?.phase === 'loading' ? t('正在解析') : t('种子待解析')}
+                  </StatusBadge>
+                ) : null}
+                {preparation?.phase === 'error' ? <span className="meta-warning" role="status">{preparation.error}</span> : null}
                 {probe ? (
                   <StatusBadge tone={probe.seed_status === 'available' ? 'success' : probe.seed_status === 'none_observed' ? 'warning' : 'neutral'}>
                     {probe.seed_status === 'available'
@@ -664,7 +680,13 @@ export function WorkMagnetList({
                   buttonText={forumFile ? t('复制磁链') : undefined}
                 />
               ) : null}
-              <Button
+              {forumFile && !forumReady && state !== 'added' ? (
+                <Button type="button" size="small" variant="secondary"
+                  disabled={!forumTorrentKey(magnet) || preparation?.phase === 'loading'}
+                  onClick={() => void parseForumTorrent(magnet)}>
+                  {preparation?.phase === 'loading' ? t('正在解析') : t('解析种子')}
+                </Button>
+              ) : <Button
                 type="button"
                 size="small"
                 variant={state === 'added' ? 'secondary' : 'primary'}
@@ -674,14 +696,16 @@ export function WorkMagnetList({
               >
                 {state === 'adding' ? <LoaderCircle className="spin" aria-hidden="true" /> : state === 'added' ? <Check aria-hidden="true" /> : <Download aria-hidden="true" />}
                 {state === 'adding' ? t('添加中') : state === 'added' ? t('查看任务') : downloadLabel}
-              </Button>
+              </Button>}
             </div>
           </div>
         )
       })}
       {initialLimit && displayMagnets.length > initialLimit ? (
         <Button type="button" variant="ghost" size="small" className="magnet-expand" onClick={() => setExpanded((value) => !value)}>
-          {expanded ? t('收起磁链') : t('展开全部 {count} 条磁链', { count: displayMagnets.length })}
+          {displayMagnets.some(isForumTorrent)
+            ? (expanded ? t('收起资源') : t('展开全部 {count} 条资源', { count: displayMagnets.length }))
+            : (expanded ? t('收起磁链') : t('展开全部 {count} 条磁链', { count: displayMagnets.length }))}
         </Button>
       ) : null}
       {displayExcluded.length ? (

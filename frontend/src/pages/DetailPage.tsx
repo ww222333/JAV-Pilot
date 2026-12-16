@@ -56,6 +56,7 @@ import {
 } from './WorkUi'
 import { t } from '../lib/i18n'
 import { rememberForumTorrentVideo } from '../lib/forumTorrentVideo'
+import { clearExpiredForumTorrent, forumPreparation, isForumTorrent, useForumTorrentPreparations } from '../lib/forumTorrentPreparation'
 import { artworkUrls, DetailGalleries, DetailImage, readyArtworkSources } from './DetailArtwork'
 import '../styles/detail.css'
 import '../styles/watching.css'
@@ -497,6 +498,7 @@ async function loadWorkFromCollectLibrary(
 }
 
 export function DetailPage() {
+  const forumPreparations = useForumTorrentPreparations()
   const params = useParams()
   const routeWorkId = params.workId || ''
   const metaKind = isMetaKind(params.kind) ? params.kind : null
@@ -1123,17 +1125,19 @@ export function DetailPage() {
       setPendingMagnet(null)
       return
     }
+    const stateKey = downloadRowKey(magnet)
     setConfirmingMagnet(true)
-    setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'adding' }))
+    setDownloadStates((current) => ({ ...current, [stateKey]: 'adding' }))
     try {
       const added = await api.addDownload(request)
       rememberForumTorrentVideo(added)
-      setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'added' }))
+      setDownloadStates((current) => ({ ...current, [stateKey]: 'added' }))
       const message = magnetDownloadAddedMessage(added, work)
       toast.push(message.text, message.tone)
       setPendingMagnet(null)
     } catch (error) {
-      setDownloadStates((current) => ({ ...current, [magnet.info_hash]: 'error' }))
+      if (clearExpiredForumTorrent(magnet, error)) setPendingMagnet(null)
+      setDownloadStates((current) => ({ ...current, [stateKey]: 'error' }))
       toast.push((error as Error).message, 'error')
     } finally {
       setConfirmingMagnet(false)
@@ -1456,7 +1460,7 @@ export function DetailPage() {
                 </dd>
               </div>
             ) : (
-              <div><dt>{t('磁链数量')}</dt><dd>{work.magnets.length}</dd></div>
+              <div><dt>{t('磁链数量')}</dt><dd>{work.magnets.filter((magnet) => !isForumTorrent(magnet)).length}</dd></div>
             )}
           </dl>
           {metaKind === 'tv' && (tvEpisodes.length > 0 || tvEpisodesQuery.isFetching || tvEpisodesQuery.isError) ? (
@@ -1752,7 +1756,10 @@ export function DetailPage() {
         <div className="detail-section-heading">
           <div>
             <h2 id="work-magnets-title">{t('完整磁链')}</h2>
-            <span>{t('{count} 条去重资源', { count: work.magnets.length })}</span>
+            <span>{t('{count} 条可下载资源', {
+              count: work.magnets.filter((magnet) =>
+                !isForumTorrent(magnet) || forumPreparation(magnet, forumPreparations)?.phase === 'ready').length,
+            })}</span>
           </div>
           <div className="detail-section-actions">
             {work.magnets.length > 1 ? (
@@ -1762,7 +1769,7 @@ export function DetailPage() {
               type="button"
               size="small"
               variant="secondary"
-              disabled={!work.magnets.length || probeActive || selectionActive}
+              disabled={!work.magnets.some((magnet) => !isPrivateTorrentMagnet(magnet, sites)) || probeActive || selectionActive}
               onClick={() => void startMagnetProbe()}
             >
               {probeActive ? <LoaderCircle className="spin" aria-hidden="true" /> : <RadioTower aria-hidden="true" />}
@@ -1772,7 +1779,7 @@ export function DetailPage() {
               type="button"
               size="small"
               variant="primary"
-              disabled={!work.magnets.length || probeActive || selectionActive}
+              disabled={!work.magnets.some((magnet) => !isPrivateTorrentMagnet(magnet, sites)) || probeActive || selectionActive}
               onClick={() => void startMagnetSelection()}
             >
               {selectionActive ? <LoaderCircle className="spin" aria-hidden="true" /> : <WandSparkles aria-hidden="true" />}

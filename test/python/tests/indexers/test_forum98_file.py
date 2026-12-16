@@ -5,15 +5,18 @@ import html
 import http.server
 import threading
 from collections import OrderedDict
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from unittest.mock import Mock, MagicMock, patch
 
 import pytest
 
+from jav_pilot.api.routes.downloads import DownloadRoutes
 from jav_pilot.api.services.torrents import submit_qb_download
 from jav_pilot.config.app_config import QbittorrentConfig
 from jav_pilot.core.models import SearchBounds
-from jav_pilot.indexers.forum98 import Forum98AttachmentError, Forum98Indexer, ForumBrowser, parse_hits, resolve, result_for
+from jav_pilot.indexers import forum98
+from jav_pilot.indexers.forum98 import Forum98AttachmentError, Forum98Indexer, Forum98PreparationRequired, ForumBrowser, parse_hits, prepare_torrent, resolve, result_for
 from jav_pilot.indexers.torznab import TorznabError, inspect_torrent_video, parse_torrent, torrent_v1_infohash
 from jav_pilot.library import cloud_download
 from jav_pilot.manju_collect.forum98 import ORIGIN, parse_detail, parse_list, thread_url, torrent_attachments
@@ -50,6 +53,75 @@ REQUEST = AddDownloadRequest(
     magnet=result_for(ROW, from_collection=True).magnets[0].uri,
     auto_organize=False, magnet_info={"source_id": "98tang"},
 )
+
+
+@pytest.fixture(autouse=True)
+def isolated_preparations(monkeypatch):
+    monkeypatch.setattr(forum98, "_PREPARED", OrderedDict())
+    monkeypatch.setattr(forum98, "_PREPARING", {})
+
+
+def test_prepare_route_fetches_once_and_download_reuses_real_bytes():
+    handler, client = Mock(), Mock()
+    handler._read_json_body.return_value = {"magnet": REQUEST.magnet}
+    client.add_torrent_file.return_value = {"ok": True}
+    with patch("jav_pilot.indexers.forum98.ForumBrowser") as factory:
+        with pytest.raises(Forum98PreparationRequired):
+            submit_qb_download(REQUEST, client=client)
+        factory.assert_not_called()
+        browser = factory.return_value.__enter__.return_value
+        browser.fetch.return_value = HTML
+        browser.attachment.return_value = BODY
+        DownloadRoutes._handle_prepare_forum98(handler)
+        DownloadRoutes._handle_prepare_forum98(handler)
+        for call in handler._send_json.call_args_list:
+            assert call.args[0]["ok"] and call.args[0]["info_hash"] == HASH
+        assert handler._send_json.call_count == 2
+        client.add_torrent_file.assert_not_called()
+        another_thread = replace(REQUEST, magnet=REQUEST.magnet.replace("=101", "=102"))
+        with pytest.raises(Forum98PreparationRequired):
+            submit_qb_download(another_thread, client=client)
+        submit_qb_download(REQUEST, client=client)
+        browser.attachment.assert_called_once()
+        client.add_torrent_file.assert_called_once()
+        client.add_magnet.assert_not_called()
+        key = ("101", HASH)
+        forum98._PREPARED[key] = (0.0, forum98._PREPARED[key][1])
+        with pytest.raises(Forum98PreparationRequired):
+            submit_qb_download(REQUEST, client=client)
+        browser.attachment.assert_called_once()
+
+
+def test_concurrent_prepares_of_same_thread_and_hash_share_pending_fetch(monkeypatch):
+    entered, waiting, release = threading.Event(), threading.Event(), threading.Event()
+
+    class WitnessFuture(Future):
+        def result(self, timeout=None):
+            waiting.set()
+            return super().result(timeout)
+
+    def attachment(*_args):
+        entered.set()
+        assert release.wait(3)
+        return BODY
+
+    monkeypatch.setattr(forum98, "Future", WitnessFuture)
+    with patch("jav_pilot.indexers.forum98.ForumBrowser") as factory:
+        browser = factory.return_value.__enter__.return_value
+        browser.fetch.return_value = HTML
+        browser.attachment.side_effect = attachment
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            magnet = parse_magnet(REQUEST.magnet)
+            first = executor.submit(prepare_torrent, magnet)
+            try:
+                assert entered.wait(3)
+                second = executor.submit(prepare_torrent, magnet)
+                assert waiting.wait(3)
+            finally:
+                release.set()
+            assert first.result(timeout=3)["ok"]
+            assert second.result(timeout=3)["ok"]
+        browser.attachment.assert_called_once()
 
 
 def test_reading_the_post_adds_display_metadata_but_keeps_download_identity():
@@ -185,6 +257,7 @@ def test_qb_preserves_attachment_filename_and_verified_preview_is_cached_by_hash
         browser.attachment.return_value = body
         (before,) = result_for({**ROW, "magnets": [magnet]}).magnets
         assert before.torrent_video is None
+        assert prepare_torrent(parse_magnet(request.magnet))["ok"]
         result = submit_qb_download(request, client=client)
     assert result["torrent_video"] == {"name": "Verified movie.mp4", "size_bytes": 123}
     assert client.add_torrent_file.call_args.args[0] == body
@@ -310,6 +383,7 @@ def test_qb_receives_exact_torrent_bytes_and_no_magnet():
         browser = factory.return_value.__enter__.return_value
         browser.fetch.return_value = HTML
         browser.attachment.return_value = BODY
+        assert prepare_torrent(parse_magnet(REQUEST.magnet))["ok"]
         result = submit_qb_download(replace(REQUEST, name="Explicit task name"), client=client)
     assert result["mode"] == "torrent_file" and result["info_hash"] == HASH
     assert client._opener.open.call_count == 1
@@ -338,6 +412,8 @@ def test_missing_or_invalid_attachments_never_fall_back(page, body):
         browser._page.url = thread_url("101")
         browser.attachment.return_value = body
         with pytest.raises(ValueError):
+            prepare_torrent(parse_magnet(REQUEST.magnet))
+        with pytest.raises(Forum98PreparationRequired):
             submit_qb_download(REQUEST, client=client)
     client.add_magnet.assert_not_called()
     client.add_torrent_file.assert_not_called()
@@ -377,6 +453,7 @@ def test_multiple_files_fetch_only_the_identified_attachment_even_if_qb_fails():
             MAGNET + "\n", MAGNET + "&dn=example\n", 1
         )
         browser.attachment.return_value = BODY
+        assert prepare_torrent(parse_magnet(REQUEST.magnet))["ok"]
         with pytest.raises(DownloaderError, match="rejected"):
             submit_qb_download(REQUEST, client=client)
     browser.attachment.assert_called_once_with(torrent_attachments(HTML)[0].url, thread_url("101"))
@@ -416,7 +493,7 @@ def test_ambiguous_attachments_do_not_make_a_download_request():
         browser = factory.return_value.__enter__.return_value
         browser.fetch.return_value = HTML.replace(ANCHOR, other + ANCHOR)
         with pytest.raises(Forum98AttachmentError, match="多个附件"):
-            submit_qb_download(REQUEST, client=client)
+            prepare_torrent(parse_magnet(REQUEST.magnet))
     browser.attachment.assert_not_called()
     client.add_torrent_file.assert_not_called()
     client.add_magnet.assert_not_called()
@@ -441,7 +518,7 @@ def test_transport_failure_is_specific_and_no_second_fetch_or_qb_job(kind, messa
         browser.attachment.side_effect = real.attachment
         with patch("jav_pilot.indexers.forum98.fetch_attachment", side_effect=AttachmentTransportError(kind)) as fetch:
             with pytest.raises(Forum98AttachmentError, match=message):
-                submit_qb_download(REQUEST, client=client)
+                prepare_torrent(parse_magnet(REQUEST.magnet))
     fetch.assert_called_once()
     client.add_torrent_file.assert_not_called()
     client.add_magnet.assert_not_called()
@@ -591,6 +668,7 @@ def test_verified_forum_cdn_uses_clean_pinned_connection_and_uploads_original_by
         browser = browser_factory.return_value.__enter__.return_value
         browser.fetch.return_value = HTML
         browser.attachment.side_effect = real.attachment
+        assert prepare_torrent(parse_magnet(REQUEST.magnet))["ok"]
         result = submit_qb_download(REQUEST, client=client)
 
     assert result["mode"] == "torrent_file" and result["info_hash"] == HASH
@@ -739,6 +817,7 @@ def test_private_file_can_be_uploaded_without_exporting_its_magnet():
         browser = factory.return_value.__enter__.return_value
         browser.fetch.return_value = HTML
         browser.attachment.return_value = torrent
+        assert prepare_torrent(parse_magnet(request.magnet))["ok"]
         submit_qb_download(request, client=client)
     assert client.add_torrent_file.call_args.args[0] == torrent
     client.add_magnet.assert_not_called()
@@ -750,6 +829,8 @@ def test_site_verification_is_not_clicked_and_no_qb_submission():
         browser = factory.return_value.__enter__.return_value
         browser.fetch.side_effect = BrowserInteractionRequired("manual")
         with pytest.raises(Forum98AttachmentError, match="手动验证"):
+            prepare_torrent(parse_magnet(REQUEST.magnet))
+        with pytest.raises(Forum98PreparationRequired):
             submit_qb_download(REQUEST, client=client)
     browser.fetch.assert_called_once_with(thread_url("101"), allow_interstitial_clicks=False)
     browser.attachment.assert_not_called()

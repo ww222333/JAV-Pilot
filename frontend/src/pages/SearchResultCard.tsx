@@ -6,6 +6,7 @@ import { StatusBadge } from '../components/ui'
 import { InventoryStatus } from '../components/WorkStatus'
 import { WatchLink } from '../components/WatchActions'
 import { coverImageUrl } from '../lib/api'
+import { forumPreparation, isForumTorrent, useForumTorrentPreparations } from '../lib/forumTorrentPreparation'
 import { externalHttpUrl } from '../lib/format'
 import { workOffersWebActions } from '../lib/sources'
 import type { SiteSettings, WorkMagnet, WorkResult, WorkSource } from '../types'
@@ -52,6 +53,10 @@ export function SearchResultCard({
   site,
   rowId = result.work_id,
 }: SearchResultCardProps) {
+  const forumPreparations = useForumTorrentPreparations()
+  const forumRows = result.magnets.filter(isForumTorrent)
+  const pendingForum = forumRows.filter((magnet) => forumPreparation(magnet, forumPreparations)?.phase !== 'ready').length
+  const available = result.magnets.length - pendingForum
   const code = result.code || result.canonical_code || t('未知番号')
   const cover = workCover(result)
   const coverUrl = cover ? coverImageUrl(cover.sourceId, cover.url) : ''
@@ -109,12 +114,14 @@ export function SearchResultCard({
       <Link data-focus-return-key={'meta:'+rowId} className="result-meta result-detail-content" to={detailHref} state={detailState} tabIndex={-1}>
         <span>{result.release_date || t('日期未知')}</span>
         <span>
-          {result.magnets.length
-            ? t('{count} 条磁链', { count: result.magnets.length })
+          {available
+            ? (forumRows.length
+              ? t('{count} 条可下载资源', { count: available })
+              : t('{count} 条磁链', { count: available }))
               + ((result.excluded_torrents?.length || 0)
                 ? t(' · {count} 条未解析', { count: result.excluded_torrents!.length })
                 : '')
-            : (result.excluded_torrents?.length
+            : pendingForum && !result.excluded_torrents?.length ? null : (result.excluded_torrents?.length
               ? t('{count} 条未解析', { count: result.excluded_torrents.length })
               : result.sources.map((source) => source.magnet_error).find(Boolean)
                 || (result.magnet_hint === 'available'
@@ -123,6 +130,7 @@ export function SearchResultCard({
                     ? t('未标记磁链')
                     : t('磁链状态未知')))}
         </span>
+        {pendingForum ? <span>{t('{count} 条种子待解析', { count: pendingForum })}</span> : null}
         {rating ? <span>{t('{value} 评分 {fivePointRating} / 5', { value: sourceName(rating.sourceId, sites), fivePointRating: formatFivePointRating(rating.value) })}</span> : null}
         {siteRating && (siteRating.text || siteRating.value != null) && !rating ? <span>{siteRating.text || siteRating.value}</span> : null}
         {siteDuration ? <span>{siteDuration}</span> : null}

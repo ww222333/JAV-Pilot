@@ -6,6 +6,7 @@ import time
 import re
 import time
 from collections import OrderedDict
+from concurrent.futures import Future
 from dataclasses import dataclass, replace
 from threading import Lock
 from urllib.parse import parse_qsl, unquote_plus, urlencode, urljoin, urlsplit, urlunsplit
@@ -253,6 +254,90 @@ class ForumTorrentFile:
     video: TorrentVideoPreview | None = None
 
 
+
+# Only explicitly requested and validated attachments enter this short-lived cache.
+# Cache the bytes, never a signed attachment URL, so submitting to qB costs no second GET.
+_PREPARED_SECONDS = 15 * 60
+_PREPARED_LIMIT = 16  # At most 16 * _MAX_TORRENT_BYTES bytes.
+_PENDING_LIMIT = 4
+_PreparedKey = tuple[str, str]
+_PreparedValue = tuple[float, ForumTorrentFile]
+_PREPARED: OrderedDict[_PreparedKey, _PreparedValue] = OrderedDict()
+_PREPARING: dict[_PreparedKey, Future[_PreparedValue]] = {}
+_PREPARED_LOCK = Lock()
+
+
+class Forum98PreparationRequired(Forum98AttachmentError):
+    pass
+
+
+def _prepared_key(magnet: MagnetInfo) -> _PreparedKey:
+    values = magnet.params.get("x.98tang")
+    if not values or len(values) != 1 or "x.ptlisting" in magnet.params:
+        raise Forum98AttachmentError("缺少有效的 98 堂附件标识")
+    thread_url(values[0])  # Accept only an internal numeric thread ID, never an input URL.
+    if not re.fullmatch(r"[0-9a-f]{40}", magnet.info_hash):
+        raise Forum98AttachmentError("98堂种子哈希无效")
+    return values[0], magnet.info_hash
+
+
+def _get_prepared(key: _PreparedKey) -> _PreparedValue | None:
+    # Called under _PREPARED_LOCK, including by qB submission.
+    cached = _PREPARED.get(key)
+    if cached and cached[0] > time.monotonic():
+        _PREPARED.move_to_end(key)
+        return cached
+    _PREPARED.pop(key, None)
+    return None
+
+
+def prepare_torrent(magnet: MagnetInfo) -> dict[str, object]:
+    key = _prepared_key(magnet)
+    with _PREPARED_LOCK:
+        cached = _get_prepared(key)
+        pending = _PREPARING.get(key)
+        owner = not cached and pending is None
+        if owner:
+            if len(_PREPARING) >= _PENDING_LIMIT:
+                raise Forum98AttachmentError("当前解析任务过多，请稍后再试")
+            pending = _PREPARING[key] = Future()
+    if cached is None:
+        assert pending is not None
+        if owner:
+            try:
+                torrent = download_torrent(*key)
+                cached = (time.monotonic() + _PREPARED_SECONDS, torrent)
+                with _PREPARED_LOCK:
+                    _PREPARED[key] = cached
+                    while len(_PREPARED) > _PREPARED_LIMIT:
+                        _PREPARED.popitem(last=False)
+                pending.set_result(cached)
+            except BaseException as exc:
+                pending.set_exception(exc)
+                raise
+            finally:
+                with _PREPARED_LOCK:
+                    _PREPARING.pop(key, None)
+        else:
+            cached = pending.result()
+    expires, torrent = cached
+    return {
+        "ok": True,
+        "info_hash": key[1],
+        "expires_in_seconds": max(1, int(expires - time.monotonic())),
+        "torrent_video": torrent.video.to_dict() if torrent.video else None,
+    }
+
+
+def require_prepared_torrent(magnet: MagnetInfo) -> ForumTorrentFile:
+    key = _prepared_key(magnet)
+    with _PREPARED_LOCK:
+        cached = _get_prepared(key)
+    if cached is None:
+        raise Forum98PreparationRequired("98堂种子尚未解析或已过期，请先解析种子")
+    return cached[1]
+
+
 def download_torrent(tid: str, info_hash: str) -> ForumTorrentFile:
     url = thread_url(tid)
     try:
@@ -291,7 +376,7 @@ def result_for(row: dict, *, from_collection: bool = False) -> SearchResult:
     return SearchResult(
         source="98tang", title=row["title"], code=title_catalog_code(row["title"]),
         url=thread_url(row["external_id"]), magnets=magnets,
-        magnet_hint="available" if magnets else "unknown",
+        magnet_hint="unknown",
         metadata={
             "content_type": TYPES[channel],
             "channel": channel,
@@ -319,7 +404,7 @@ def resolve(browser, result: SearchResult) -> SearchResult:
                  f"首帖解析完成，磁链 {len(magnets)} 条，图片 {len(detail['images'])} 张",
                  magnet_count=len(magnets))
     return replace(result, magnets=magnets,
-                   magnet_hint="available" if magnets else "unavailable",
+                   magnet_hint="unknown" if magnets else "unavailable",
                    metadata={
                        **result.metadata, "magnet_checked": True, "magnet_error": None,
                        "cover": detail["cover_url"],

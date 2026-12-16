@@ -2394,6 +2394,14 @@ const messages: Record<string, string> = {
   "约 {value} · 帖子标注": "Aprox. {value} · indicado en la publicación",
   "最大视频 · {value}": "Vídeo más grande · {value}",
   "整包 {value}": "Torrent completo {value}",
+  "种子解析失败": "Error al analizar el torrente",
+  "种子待解析": "Torrente sin verificar",
+  "种子已解析": "Torrente verificado",
+  "解析种子": "Analizar el torrente",
+  "收起资源": "Ocultar recursos",
+  "展开全部 {count} 条资源": "Mostrar los {count} recursos",
+  "{count} 条可下载资源": "{count} recursos descargables",
+  "{count} 条种子待解析": "{count} torrentes por verificar",
 }
 
 export default messages

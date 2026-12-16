@@ -2465,6 +2465,14 @@ const messages: Record<string, string> = {
   "约 {value} · 帖子标注": "About {value} · reported in post",
   "最大视频 · {value}": "Largest video · {value}",
   "整包 {value}": "Full torrent {value}",
+  "种子解析失败": "Torrent parsing failed",
+  "种子待解析": "Torrent not yet verified",
+  "种子已解析": "Torrent verified",
+  "解析种子": "Parse torrent",
+  "收起资源": "Hide resources",
+  "展开全部 {count} 条资源": "Show all {count} resources",
+  "{count} 条可下载资源": "{count} downloadable resources",
+  "{count} 条种子待解析": "{count} torrents need verification",
 }
 
 export default messages

@@ -27,6 +27,7 @@ import type {
   FailedDownloadDispositionPreviewPayload,
   DownloadRequest,
   DownloadResult,
+  TorrentVideoPreview,
   DetailPrefetchBatch,
   DiagnosticLogPayload,
   HistoryCleanupPayload,
@@ -1006,6 +1007,12 @@ export const api = {
     requestJson<DownloadResult>('/api/download', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  prepareForumTorrent: (magnet: string) =>
+    requestJson<{ ok: boolean; info_hash: string; expires_in_seconds: number; torrent_video?: TorrentVideoPreview | null }>('/api/magnets/prepare-forum98', {
+      method: 'POST',
+      body: JSON.stringify({ magnet }),
+      timeoutMs: LONG_REQUEST_TIMEOUT_MS,
     }),
   startMagnetProbe: (magnets: string[]) =>
     requestJson<MagnetProbePayload>('/api/magnets/probe', {

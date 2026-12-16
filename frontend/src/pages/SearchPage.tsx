@@ -50,6 +50,7 @@ import { searchResultRows, SearchResultViewToggle, siteResultMagnetKey, useSearc
 import { SearchSourceSummary, summarizeSources } from './SearchSourceSummary'
 import '../styles/search.css'
 import {
+  downloadRowKey,
   type DownloadState,
   loadMagnetSort,
   MagnetSortSelect,
@@ -59,6 +60,7 @@ import {
 } from './WorkUi'
 import { t } from '../lib/i18n'
 import { rememberForumTorrentVideo } from '../lib/forumTorrentVideo'
+import { clearExpiredForumTorrent } from '../lib/forumTorrentPreparation'
 
 const WebCatalogWorkspace = lazy(() => recoverableImport(
   'src/pages/WatchPage.tsx',
@@ -778,7 +780,7 @@ export function SearchPage() {
   }
 
   function requestDownload(result: WorkResult, magnet: WorkMagnet, siteScoped = false) {
-    setPendingDownload({ result, magnet, stateKey: siteScoped ? siteResultMagnetKey(magnet) : magnet.info_hash })
+    setPendingDownload({ result, magnet, stateKey: siteScoped ? siteResultMagnetKey(magnet) : downloadRowKey(magnet) })
   }
 
   async function confirmPendingDownload() {
@@ -801,6 +803,7 @@ export function SearchPage() {
       toast.push(message.text, message.tone)
       setPendingDownload(null)
     } catch (error) {
+      if (clearExpiredForumTorrent(magnet, error)) setPendingDownload(null)
       setDownloadStates((current) => ({ ...current, [stateKey]: 'error' }))
       toast.push((error as Error).message, 'error')
     } finally {

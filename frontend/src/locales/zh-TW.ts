@@ -2451,6 +2451,14 @@ const messages: Record<string, string> = {
   "约 {value} · 帖子标注": "約 {value} · 貼文標註",
   "最大视频 · {value}": "最大影片 · {value}",
   "整包 {value}": "整包 {value}",
+  "种子解析失败": "種子解析失敗",
+  "种子待解析": "種子待解析",
+  "种子已解析": "種子已解析",
+  "解析种子": "解析種子",
+  "收起资源": "收合資源",
+  "展开全部 {count} 条资源": "展開全部 {count} 筆資源",
+  "{count} 条可下载资源": "{count} 筆可下載資源",
+  "{count} 条种子待解析": "{count} 筆種子待解析",
 }
 
 export default messages

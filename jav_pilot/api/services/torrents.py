@@ -217,9 +217,9 @@ def submit_qb_download(
         # Fail closed, including stale search results, rejected files and qB errors.
         if not thread_ids or len(thread_ids) != 1:
             raise DownloaderError("98堂帖子标识丢失，请刷新搜索结果后重试")
-        from ...indexers.forum98 import download_torrent
+        from ...indexers.forum98 import require_prepared_torrent
 
-        torrent = download_torrent(thread_ids[0], parsed_magnet.info_hash)
+        torrent = require_prepared_torrent(parsed_magnet)
         result = downloader.add_torrent_file(
             torrent.body, request, before_submit=before_submit, filename=torrent.filename
         )

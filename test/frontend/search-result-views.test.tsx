@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../frontend/src/components/ToastProvider'
-import { coverImageUrl } from '../../frontend/src/lib/api'
+import { api, coverImageUrl } from '../../frontend/src/lib/api'
 import { rememberForumTorrentVideo } from '../../frontend/src/lib/forumTorrentVideo'
 import { SearchResultCard } from '../../frontend/src/pages/SearchResultCard'
 import { searchResultRows, SearchResultViewToggle, useSearchResultView } from '../../frontend/src/pages/SearchResultsView'
@@ -84,7 +84,10 @@ beforeEach(() => {
   localStorage.clear()
   onDownload.mockClear()
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 describe('search result view', () => {
   it('switches between one aggregated work and distinct source cards without borrowing images or metadata', () => {
@@ -125,6 +128,39 @@ describe('search result view', () => {
     fireEvent.click(buttonsA[1])
     fireEvent.click(buttonsB[0])
     expect(onDownload.mock.calls.map(([magnet]) => magnet.source_refs)).toEqual([[listingA], [listingB], [listingC]])
+  })
+
+  it('keeps unverified 98tang out of download actions and counts in both views without hiding PT', async () => {
+    const candidate: WorkMagnet = {
+      info_hash: hash, size_bytes: null, display_name: 'Forum candidate',
+      source_refs: [{ ...ref('98tang', 'ignore'), uri: 'magnet:?xt=urn:btih:' + hash + '&x.98tang=800' }],
+    }
+    const postedSource = source('98tang', 'Forum attachment card')
+    const otherHash = '2'.repeat(40)
+    const other = { ...work.magnets[1], info_hash: otherHash, source_refs: [{ ...listingB, uri: listingB.uri.replace(hash, otherHash) }] }
+    const mixed = { ...work, sources: [...work.sources, postedSource], magnets: [candidate, work.magnets[0], other] }
+    const prepare = vi.spyOn(api, 'prepareForumTorrent').mockResolvedValueOnce({
+      ok: true, info_hash: hash, expires_in_seconds: 30,
+    })
+    render(<Screen works={[mixed]} />)
+    const aggregated = within(card('Merged title'))
+    expect(aggregated.queryByRole('button', { name: /BT/ })).toBeNull()
+    expect(aggregated.getAllByRole('button', { name: /PT Download|PT 下载/i })).toHaveLength(2)
+    expect(aggregated.getByText(/2 .*downloadable resources|2 条可下载资源/)).toBeTruthy()
+    expect(prepare).not.toHaveBeenCalled()
+    pick(true)
+    const forum = within(card('Forum attachment card'))
+    expect(forum.queryByRole('button', { name: /BT/ })).toBeNull()
+    fireEvent.click(forum.getByRole('button', { name: /Parse torrent|解析种子/ }))
+    expect(await forum.findByRole('button', { name: /BT/ })).toBeTruthy()
+    expect(forum.getByText(/1 .*downloadable resources|1 条可下载资源/)).toBeTruthy()
+    expect(onDownload).not.toHaveBeenCalled()
+    pick(false)
+    const aggregatedReady = within(card('Merged title'))
+    expect(aggregatedReady.getByText(/3 .*downloadable resources|3 条可下载资源/)).toBeTruthy()
+    fireEvent.click(aggregatedReady.getByRole('button', { name: /BT/ }))
+    expect(onDownload).toHaveBeenCalledWith(candidate)
+    expect(prepare).toHaveBeenCalledOnce()
   })
 
   it('keeps 98tang attachment names and marked size estimates in both views', () => {

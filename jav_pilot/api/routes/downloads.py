@@ -332,7 +332,23 @@ class DownloadRoutes(CommonErrorResponses):
             return
         self._send_json(result)
 
+    def _handle_prepare_forum98(self) -> None:
+        from ...indexers.forum98 import prepare_torrent
+
+        try:
+            payload = self._read_json_body(4096)
+            magnet = payload.get("magnet")
+            if set(payload) != {"magnet"} or not isinstance(magnet, str):
+                raise ValueError("缺少有效的 98 堂附件标识")
+            result = prepare_torrent(parse_magnet(magnet))
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        self._send_json(result)
+
     def _handle_download(self) -> None:
+        from ...indexers.forum98 import Forum98PreparationRequired
+
         try:
             raw = self._read_body(512 * 1024)
             request = parse_add_download_payload(raw)
@@ -355,6 +371,9 @@ class DownloadRoutes(CommonErrorResponses):
             return
         except DownloadReplacementError as exc:
             self._send_download_replacement_error(exc)
+            return
+        except Forum98PreparationRequired as exc:
+            self._send_json({"ok": False, "error": str(exc), "code": "forum98_prepare_required"}, HTTPStatus.CONFLICT)
             return
         except (ValueError, DownloaderError) as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
