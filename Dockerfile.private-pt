@@ -11,12 +11,13 @@ RUN npm run build
 
 FROM ${BASE_IMAGE}
 
-ARG PT_VERSION=0.3.16-pt.152
+ARG PT_VERSION=0.3.16-pt.163
 
 USER root
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
 COPY jav_pilot/__init__.py /app/jav_pilot/__init__.py
 COPY jav_pilot/cli.py /app/jav_pilot/cli.py
+COPY jav_pilot/net/browser_fetcher.py /app/jav_pilot/net/browser_fetcher.py
 COPY jav_pilot/net/http_client.py /app/jav_pilot/net/http_client.py
 COPY jav_pilot/net/network_guard.py /app/jav_pilot/net/network_guard.py
 COPY jav_pilot/net/proxy_policy.py /app/jav_pilot/net/proxy_policy.py
@@ -67,6 +68,7 @@ COPY jav_pilot/media_metadata/sources.py /app/jav_pilot/media_metadata/sources.p
 COPY jav_pilot/media_metadata/custom_source.py /app/jav_pilot/media_metadata/custom_source.py
 COPY jav_pilot/media_metadata/review/manager.py /app/jav_pilot/media_metadata/review/manager.py
 COPY jav_pilot/subtitles/manager.py /app/jav_pilot/subtitles/manager.py
+COPY jav_pilot/indexers/forum98.py /app/jav_pilot/indexers/forum98.py
 COPY jav_pilot/indexers/torznab.py /app/jav_pilot/indexers/torznab.py
 COPY jav_pilot/indexers/torznab_private.py /app/jav_pilot/indexers/torznab_private.py
 COPY jav_pilot/indexers/metadata_catalog.py /app/jav_pilot/indexers/metadata_catalog.py
@@ -121,6 +123,8 @@ COPY jav_pilot/web_download/runner.py /app/jav_pilot/web_download/runner.py
 COPY jav_pilot/web_download/worker_files.py /app/jav_pilot/web_download/worker_files.py
 COPY jav_pilot/web_download/worker_task.py /app/jav_pilot/web_download/worker_task.py
 COPY jav_pilot/maintenance/archive_migration.py /app/jav_pilot/maintenance/archive_migration.py
+
+RUN cd /app && python -c "import jav_pilot.cli"
 
 # Keep the document title versioned; the in-app brand shows the live runtime version.
 RUN PT_VERSION="${PT_VERSION}" python - <<'PY'
