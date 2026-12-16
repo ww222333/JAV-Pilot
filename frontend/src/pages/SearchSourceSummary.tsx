@@ -1,6 +1,7 @@
 import type { SiteSettings, WorkResult } from '../types'
 import { sourceName } from './WorkUi'
 import { t } from '../lib/i18n'
+import { serviceErrorMessage } from '../lib/presentation'
 
 interface SourceSummaryItem {
   id: string
@@ -8,6 +9,16 @@ interface SourceSummaryItem {
   count: number
   note: string
   state: 'ok' | 'skipped' | 'unavailable' | 'pending'
+}
+
+function sourceFailure(message: string): string {
+  if (/timeout|timed out|超时/i.test(message)) return t('请求超时，请重试')
+  if (/capacity is busy|browser fetch capacity|繁忙/i.test(message)) return t('浏览器请求繁忙，请稍后重试')
+  if (/challenge|verification|验证/i.test(message)) return t('站点访问验证未完成，请重试')
+  if (/playwright|browser runtime|cannot launch/i.test(message)) return t('站点浏览器启动失败，请检查服务日志')
+  if (/搜索频率|rate.?limit|HTTP 429/i.test(message)) return t('站点限制搜索频率，请稍后重试')
+  if (/HTTP 403|firewall/i.test(message)) return t('站点拒绝访问，请检查网络或代理')
+  return serviceErrorMessage(message, t('访问失败，请检查站点测试结果或服务日志'))
 }
 
 export function summarizeSources(
@@ -24,13 +35,11 @@ export function summarizeSources(
     if (skipped[id]) return { id, name, count, note: skipped[id], state: 'skipped' }
     if (errors[id]) return {
       id, name, count,
-      note: errors[id] === 'JavDB 要求登录，请更新站点登录会话后重试'
-        ? t('JavDB 要求登录，请更新站点登录会话后重试')
-        : count ? t('部分页面暂时无法访问') : t('暂时无法访问'),
+      note: (count ? t('已返回部分结果') + ' · ' : '') + sourceFailure(errors[id]),
       state: 'unavailable',
     }
     if (busy && !count) return { id, name, count, note: t('搜索中'), state: 'pending' }
-    return { id, name, count, note: '', state: 'ok' }
+    return { id, name, count, note: !busy && !count ? t('未找到匹配结果') : '', state: 'ok' }
   })
 }
 

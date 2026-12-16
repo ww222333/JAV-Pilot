@@ -946,11 +946,14 @@ export function SearchPage() {
     sourceErrors,
     status === 'searching' || status === 'resolving',
   )
-  const emptyStateTitle = status === 'cancelled' ? t('搜索已取消') : status === 'complete' || status === 'error' ? t('未找到匹配作品') : t('输入番号或关键词')
+  const hasSourceFailures = Object.keys(sourceErrors).length > 0
+  const emptyStateTitle = status === 'cancelled' ? t('搜索已取消')
+    : (status === 'complete' || status === 'error') && hasSourceFailures ? t('搜索未完整完成')
+    : status === 'complete' || status === 'error' ? t('未找到匹配作品') : t('输入番号或关键词')
   const emptyStateDescription = status === 'idle'
     ? t('结果将在这里显示')
-    : status === 'error'
-      ? t('部分来源暂时无法访问，可稍后重新搜索')
+    : (status === 'error' || status === 'complete') && hasSourceFailures
+      ? t('请查看各来源的失败原因，重试失败站点')
       : status === 'complete'
         ? t('请尝试更换番号、关键词或搜索站点')
         : undefined

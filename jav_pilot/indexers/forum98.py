@@ -136,24 +136,27 @@ class Forum98Indexer(Indexer):
                 if html:
                     for hit in parse_hits(html):
                         results.setdefault(hit["external_id"], result_for(hit))
-                if bounds.fetch_magnets:
-                    budget = bounds.detail_limit
-                    for tid, result in list(results.items())[:bounds.limit]:
-                        if not budget:
-                            break
-                        if result.magnets:
-                            continue
-                        budget -= 1
-                        try:
-                            results[tid] = resolve(browser, result)
-                        except (BrowserFetchError, ValueError) as exc:
-                            results[tid] = replace(result, metadata={
-                                **result.metadata, "magnet_error": str(exc)[:300],
-                            })
         except Exception:
             if not results:
                 raise
-        return tuple(results.values())[:bounds.limit]
+        output = tuple(results.values())[:bounds.limit]
+        if bounds.fetch_magnets:
+            # Close the list browser before acquiring another guarded browser session.
+            pending = tuple(replace(result, metadata={
+                **result.metadata, "magnet_error": "等待详情解析，可打开详情重新解析",
+            }) if not result.magnets else result for result in output)
+            query_code = title_catalog_code(query)
+            ordered = sorted(pending, key=lambda result: bool(query_code and result.code == query_code), reverse=True)
+            try:
+                enriched = self.enrich_results(tuple(ordered), bounds)
+                by_url = {result.url: result for result in enriched}
+                output = tuple(by_url[result.url] for result in pending)
+            except (BrowserFetchError, ValueError) as exc:
+                output = tuple(replace(result, metadata={
+                    **result.metadata, "magnet_error": str(exc)[:300],
+                }) if not result.magnets else result for result in pending)
+        return output
+
 
     def enrich_results(self, results, bounds, *, include_images=False, detail_limit=None, cancelled=None):
         budget = bounds.detail_limit if detail_limit is None else detail_limit
