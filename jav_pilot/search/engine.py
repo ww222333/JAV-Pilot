@@ -560,6 +560,9 @@ def search(
                     try:
                         output = future.result()
                         source_outputs[source] = output.results
+                        if output.error:
+                            with progress_lock:
+                                errors[source] = output.error
                         legacy_pages_scanned += output.pages_scanned
                     except Exception as exc:  # noqa: BLE001 - source failures should not fail the whole search.
                         cleaned = sanitize_source_error(exc)
@@ -755,6 +758,7 @@ def _response_from_results(
 class _SourceSearchOutput:
     results: tuple[SearchResult, ...]
     pages_scanned: int
+    error: str | None = None
 
 
 class _IncrementalSearchAccumulator:
@@ -1081,11 +1085,15 @@ def _search_indexer_pages(
             page_results = indexer.search(query, page_bounds)[
                 :MAX_UPSTREAM_PAGE_RESULTS
             ]
-        except Exception:
+        except Exception as exc:
             if cancelled is not None and cancelled():
                 break
             if on_page is not None:
                 on_page(source_id, page, (), False, True)
+            if pages_scanned:
+                return _SourceSearchOutput(
+                    tuple(results), pages_scanned, error=sanitize_source_error(exc),
+                )
             raise
         if cancelled is not None and cancelled():
             break

@@ -127,6 +127,7 @@ export interface SiteSettings {
 
 /** Built-in diagnostic targets, plus enabled private PT site ids (e.g. mteam). */
 export type SiteDiagnosticSite =
+  | "98tang"
   | 'javbus'
   | 'javdb'
   | 'fc2'

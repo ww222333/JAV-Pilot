@@ -428,6 +428,11 @@ def build_site_probe_adapters(
     if not isinstance(codes, SiteDiagnosticCodes):
         codes = SiteDiagnosticCodes(jav=codes or None)
     adapters: list[FunctionalProbeAdapter] = []
+    if site_by_id("98tang", settings) is not None:
+        probe98 = _Forum98Probe("98tang", codes.for_site("fc2"), settings)
+        adapters.append(FunctionalProbeAdapter(
+            "98tang", ("configuration", "dns", "connection", "search"), probe98.stage,
+        ))
     for site_id in ("javbus", "javdb", "fc2", *METADATA_CATALOG):
         if site_by_id(site_id, settings) is None:
             continue
@@ -671,3 +676,26 @@ __all__ = [
     "diagnostic_probe_site_ids",
     "private_pt_diagnostic_site_ids",
 ]
+
+
+class _Forum98Probe(_ConfiguredProbe):
+    def stage(self, stage: str) -> None:
+        if stage in {"configuration", "dns"}:
+            getattr(self, stage)()
+            return
+        from ..indexers.forum98 import ForumBrowser, ORIGIN, parse_hits
+        from ..net.browser_fetcher import BrowserFetchError
+
+        try:
+            with ForumBrowser(
+                SearchBounds(timeout_seconds=30), session_origin=ORIGIN,
+                allowed_origins=(ORIGIN,),
+            ) as browser:
+                if stage == "connection":
+                    html = browser.fetch(ORIGIN + "/forum.php?gid=1")
+                    if 'scbar_txt' not in html:
+                        raise SiteDiagnosticError("parse_drift")
+                else:
+                    parse_hits(browser.search_forum(self.code or "fc2", 1))
+        except BrowserFetchError as exc:
+            raise SiteDiagnosticError(_upstream_error_code(str(exc))) from exc

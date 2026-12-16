@@ -74,6 +74,7 @@ const CAPABILITY_LABELS: Record<SiteCapability, string> = {
 }
 
 const BUILTIN_DIAGNOSTIC_SITES: Array<{ id: SiteDiagnosticSite; label: string; stages: SiteDiagnosticStage[] }> = [
+  { id: "98tang", label: "98堂", stages: ["configuration", "dns", "connection", "search"] },
   { id: 'javbus', label: 'JavBus', stages: ['configuration', 'dns', 'connection', 'search', 'detail', 'image'] },
   { id: 'javdb', label: 'JavDB', stages: ['configuration', 'dns', 'connection', 'search', 'detail', 'image'] },
   ...(['fc2', 'fanza', 'mgs', 'avbase', 'fc2db'] as const).map((id) => ({

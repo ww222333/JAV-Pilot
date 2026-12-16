@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import replace
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
@@ -37,16 +38,25 @@ def parse_hits(html: str) -> list[dict]:
 
 
 class ForumBrowser(BrowserPageFetcher):
-    def search_forum(self, query: str, number: int) -> str:
+    def search_forum(self, query: str, number: int, search_url: str = "") -> str:
+        if search_url:
+            parsed = urlsplit(search_url)
+            if not self._navigation_allowed(search_url) or parsed.path != "/search.php":
+                raise BrowserFetchError("98堂分页链接无效")
+            params = dict(parse_qsl(parsed.query))
+            params["page"] = str(number)
+            return self.fetch(ORIGIN + "/search.php?" + urlencode(params))
         self.fetch(ORIGIN + "/forum.php?gid=1")
         page = self._page
         field = page.locator("#scbar_txt")
         field.fill(query, timeout=self._remaining_ms())
         # Use the site's form token, keeping navigation in the guarded tab.
         field.evaluate("(input) => { input.form.target = '_self' }", timeout=self._remaining_ms())
-        page.locator("#scbar_btn").click(timeout=self._remaining_ms())
-        page.wait_for_url(ORIGIN + "/search.php**", wait_until="domcontentloaded",
-                          timeout=self._remaining_ms())
+        with page.expect_navigation(wait_until="domcontentloaded", timeout=self._remaining_ms()):
+            page.locator("#scbar_btn").click(timeout=self._remaining_ms())
+        if not self._navigation_allowed(page.url) or urlsplit(page.url).path != "/search.php":
+            raise BrowserFetchError("98堂搜索跳转异常")
+        page.wait_for_selector(".slst, .sttl, #messagetext", timeout=self._remaining_ms())
         if number > 1:
             # Use the freshly issued search id, never a user-supplied destination.
             next_link = page.locator("a.nxt").first
@@ -98,17 +108,26 @@ class Forum98Indexer(Indexer):
         query = query.strip()
         if not query:
             return ()
+        # First navigation may need to establish the forum verification session.
+        bounds = replace(bounds, timeout_seconds=max(30.0, bounds.timeout_seconds))
         rows = manju_collect_store().forum98_matches(
             query, limit=bounds.limit, offset=(bounds.page - 1) * bounds.limit,
         )
         results = {row["external_id"]: result_for(row) for row in rows}
-        if bounds.page > 1 and not results and bounds.fetch_magnets and bounds.detail_limit == 0:
-            return ()
         if len(results) == bounds.limit and all(item.magnets for item in results.values()):
             return tuple(results.values())
         try:
             with ForumBrowser(bounds, session_origin=ORIGIN, allowed_origins=(ORIGIN,)) as browser:
-                html = browser.search_forum(query, bounds.page)
+                cached = getattr(self, "_search_pages", {}).get(query)
+                search_url = cached[1] if cached and time.monotonic() - cached[0] < 120 and bounds.page > 1 else ""
+                html = browser.search_forum(query, bounds.page, search_url)
+                if html and browser._page:
+                    url = browser._page.url
+                    if urlsplit(url).path == "/search.php" and browser._navigation_allowed(url):
+                        pages = getattr(self, "_search_pages", {})
+                        pages = {key: value for key, value in pages.items() if time.monotonic() - value[0] < 120}
+                        pages[query] = (time.monotonic(), url)
+                        self._search_pages = pages
                 if html:
                     for hit in parse_hits(html):
                         results.setdefault(hit["external_id"], result_for(hit))
@@ -125,8 +144,7 @@ class Forum98Indexer(Indexer):
                         except (BrowserFetchError, ValueError):
                             continue
         except Exception:
-            # A later failed page must not discard earlier results in the search engine.
-            if not results and bounds.page == 1:
+            if not results:
                 raise
         return tuple(results.values())[:bounds.limit]
 
